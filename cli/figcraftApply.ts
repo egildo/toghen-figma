@@ -404,7 +404,12 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
         if (corner?.kind === 'token') bind(name, build.resolved.variable(corner.path).id);
       }
     }
-  } else if (has('cornerRadius')) writeDimension('cornerRadius');
+  } else if (has('cornerRadius')) {
+    // Bound over a corner that was bound on its own, `cornerRadius` leaves that corner's variable; a value written first
+    // lets it go (measured 20 December 2026, 0.20.0).
+    if (value('cornerRadius').kind === 'token') set({ cornerRadius: 0 });
+    writeDimension('cornerRadius');
+  }
 
   // A list is written whole, then its parts bound: written after a binding, a value lets it go.
   for (const list of ['fills', 'strokes'] as const) {
@@ -470,7 +475,12 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
         if (bound(v)) bind(side, build.resolved.variable(v.path).id);
       }
     }
-  } else if (has('strokeWeight')) writeDimension('strokeWeight');
+  } else if (has('strokeWeight')) {
+    // Four sides an earlier file drew stay over a `strokeWeight` written or bound after them: the list goes first, and
+    // every side's variable with it (measured 20 December 2026, 0.20.0).
+    set({ strokeSides: null });
+    writeDimension('strokeWeight');
+  }
   if (has('strokeAlign') || (anySide && 'strokeAlign' in f)) writePlain('strokeAlign');
   for (const name of ['strokeJoin', 'strokeCap']) if (has(name)) writePlain(name);
   if (has('dashPattern')) {

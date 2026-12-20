@@ -49,6 +49,45 @@ export function reportOf(style: BaseStyle): Record<string, unknown> {
   }
 }
 
+/** The receipt's name for an effect style's effects without the values their variables give: no field Figma reports. */
+const UNBOUND_EFFECTS = 'effects, unbound';
+
+/** Each effect with its bindings, and without the values they give it. */
+const unboundEffects = (effects: unknown): unknown =>
+  (effects as Array<{ boundVariables?: Record<string, unknown>; offset?: Vector }>).map(({ offset, ...effect }) => {
+    const bound = effect.boundVariables ?? {};
+    // `offsetX` and `offsetY` bind the two halves of one field.
+    const fields: Array<[string, unknown]> = [...Object.entries(effect), ['offsetX', offset?.x], ['offsetY', offset?.y]];
+    return fields.filter(([field, value]) => value !== undefined && bound[field] === undefined);
+  });
+
+/** The receipt of a style just written: what Figma reports, and what of its effects no variable gives. */
+export function styleReceipt(style: BaseStyle): Record<string, string> {
+  const reported = reportOf(style);
+  return receiptOf('effects' in reported ? { ...reported, [UNBOUND_EFFECTS]: unboundEffects(reported.effects) } : reported);
+}
+
+/** The text style fields whose variable gives part of another field Figma reports. */
+const FONT_FIELDS = ['fontFamily', 'fontStyle', 'fontWeight'];
+
+/**
+ * The fields of a stamped style that were edited since Toghen wrote them: Figma reports them otherwise than the receipt,
+ * and not because a variable they are still bound to has another value.
+ */
+export function editedFields(style: BaseStyle, receipt: Record<string, string>): { moved: string[]; edited: string[] } {
+  const reported = reportOf(style);
+  const now = receiptOf(reported);
+  const moved = Object.keys(now).filter((field) => receipt[field] !== now[field]);
+  const aliases = (reported.boundVariables ?? {}) as Record<string, unknown>;
+  const follows = (field: string): boolean => {
+    if (field === 'effects') return receipt[UNBOUND_EFFECTS] === receiptOf({ effects: unboundEffects(reported.effects) }).effects;
+    // The bindings are those Toghen wrote: an edit of a bound field by hand lets its variable go.
+    if (moved.includes('boundVariables')) return false;
+    return (field === 'fontName' ? FONT_FIELDS : [field]).some((bound) => aliases[bound] !== undefined);
+  };
+  return { moved, edited: moved.filter((field) => !follows(field)) };
+}
+
 export type StyleKind = 'TEXT' | 'EFFECT' | 'PAINT';
 
 /** A local style, with its stamp when it is Toghen's. */

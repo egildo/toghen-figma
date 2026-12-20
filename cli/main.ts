@@ -46,7 +46,7 @@ are the data an artboard file reads with (input); it is read only when an artboa
 check reads the files against the design system as the plugin's check does, with no plugin and no Figma file, prints each problem as <file>:<line>:<column> <message>, and exits 1 when a file has an error.
 members reads the files the same way and prints each one's component, members and problems as JSON, the members a build would make.
 --figcraft runs into the file FigCraft shows: its variables, its styles and the component and artboard files, through the control port it was started with (figcraft --control <port>), with no plugin.
---figcraft-file runs the same into a .figcraft file with no app, through figcraft-cli mcp (0.8.0 or later; FIGCRAFT_CLI names it, else the one on the PATH),
+--figcraft-file runs the same into a .figcraft file with no app, through figcraft-cli mcp (0.19.0 or later; FIGCRAFT_CLI names it, else the one on the PATH),
 and saves the file once the run has completed. A file that does not exist yet is made. A dry run, or a run that stops partway, saves nothing.
 --library pairs two plugins, one in the library file (named as Figma names the library) and one in the target file: the run builds in the library file,
 then writes the library's keys into the target file's lock. lock does only the second half. Publishing the library and accepting its update are a person's steps.
@@ -56,7 +56,7 @@ the target (the file FigCraft shows, or the --figcraft-file), accepts that libra
 more than once. In Figma it is the library's name, as the lock holds it; in FigCraft its .figcraft file, which the run enables and whose lock entry it
 refreshes first (a dry run neither). Without --use, every name is found in the file, as before.
 a plan prints its skips counted by cause, and lists the rows of every cause but unchanged, ten per cause and then how many more.
---verbose lists every skip, the unchanged ones too, and every patch of a component set with the fields it writes.
+--verbose lists every skip, the unchanged ones too, every style a plan writes, and every patch of a component set with the fields it writes.
 --skip-unchanged leaves unread each set and artboard whose stamp holds the fingerprint of what this run would write for it, and says it is unchanged.
 it trusts the fingerprint: a change made by hand in such a set or artboard is not looked for. Without it, every one is read and compared, as before.
 --prune says the files given are the whole system: each set and artboard Toghen made in the file that none of them declares is listed as breaking,

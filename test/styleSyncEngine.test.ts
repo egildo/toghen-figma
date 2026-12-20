@@ -734,7 +734,7 @@ describe('StyleSyncEngine — a W3C typography token, with no fontStyle', () => 
       resolutionOrder: [{ $ref: '#/sets/base' }],
     } as ResolverDocument);
 
-  it('builds the style, and says the weight it cannot hold, by name', async () => {
+  it('builds the style in the face at its weight, a literal or a referenced one, and says nothing', async () => {
     const mock = createFigmaMock().install();
     const { operations } = await new StyleSyncEngine().buildPlan(resolver(), defaultTokenTypeMap);
 
@@ -742,16 +742,11 @@ describe('StyleSyncEngine — a W3C typography token, with no fontStyle', () => 
     assert.ok(heading && heading.kind === 'CREATE_STYLE');
     assert.deepEqual(
       { family: heading.props.fontFamily, style: heading.props.fontStyle, size: heading.props.fontSize },
-      { family: 'Inter', style: 'Regular', size: 20 },
+      { family: 'Inter', style: 'Bold', size: 20 },
     );
-    const weights = operations.filter((op) => op.kind === 'WARNING' && /cannot hold/.test(op.message));
-    assert.deepEqual(
-      weights.map((op) => op.kind === 'WARNING' && op.message),
-      [
-        '"Demo.text.heading.fontWeight" is 700, which the text style cannot hold: a text style takes its weight from its font style, and the token names none, so the style is "Regular".',
-      ],
-      'neither a token that names its fontStyle nor one whose weight refers to a token',
-    );
+    const bound = operations.find((op) => op.kind === 'CREATE_STYLE' && op.tokenPath === 'Demo.text.bound');
+    assert.ok(bound && bound.kind === 'CREATE_STYLE' && bound.props.fontStyle === 'Bold');
+    assert.ok(!operations.some((op) => op.kind === 'WARNING' && /fontWeight" is/.test(op.message)));
 
     // The execute handler loads the fonts first; the runner alone does not.
     for (const style of ['Regular', 'Bold']) await figma.loadFontAsync({ family: 'Inter', style });
@@ -761,6 +756,6 @@ describe('StyleSyncEngine — a W3C typography token, with no fontStyle', () => 
       [],
     );
     const style = mock.styles('TEXT').find((candidate) => candidate.name === 'text/heading') as TextStyle | undefined;
-    assert.deepEqual({ family: style?.fontName.family, style: style?.fontName.style }, { family: 'Inter', style: 'Regular' });
+    assert.deepEqual({ family: style?.fontName.family, style: style?.fontName.style }, { family: 'Inter', style: 'Bold' });
   });
 });

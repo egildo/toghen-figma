@@ -129,7 +129,15 @@ export type Operation =
       tokenPath: string;
       bindings?: StyleBinding[];
     }
-  | { kind: 'UPDATE_STYLE'; styleId: string; props: StyleProps; tokenPath: string; bindings?: StyleBinding[] }
+  | {
+      kind: 'UPDATE_STYLE';
+      styleId: string;
+      props: StyleProps;
+      tokenPath: string;
+      bindings?: StyleBinding[];
+      /** What the style holds otherwise than the document asks, by field, for a listing; none when only its receipt is old. */
+      changes?: string[];
+    }
   /**
    * Writes the stamp of a variable or a style Toghen wrote that moved, so that it records the object's own id
    * (decisions, *Ruled: a copy carries the stamp*). Planned only where nothing else the plan writes to it stamps it;

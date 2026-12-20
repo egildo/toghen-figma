@@ -434,6 +434,10 @@ function setProps(node: Layer, props: Record<string, any>): void {
       node[key] = (value as unknown[]).map((paint) => (typeof paint === 'string' ? { type: 'solid', color: paint } : paint));
       for (const field of Object.keys(node.boundVariables ?? {}))
         if (field.startsWith(`${key}/`) || field === key.slice(0, -1)) unbind(field);
+    } else if (key === 'strokeSides' && value === null) {
+      // Measured 20 December 2026, 0.20.0: the list goes, and the variables of the sides and of `strokeWeight`.
+      delete node.strokeSides;
+      for (const side of ['', ...sides]) unbind(`stroke${side}Weight`);
     } else if (key.startsWith('stroke') && key.endsWith('Weight') && key !== 'strokeWeight') {
       node.strokeSides = node.strokeSides ?? [0, 1, 2, 3].map(() => node.strokeWeight ?? 0);
       node.strokeSides[sides.indexOf(key.slice('stroke'.length, -'Weight'.length))] = value;

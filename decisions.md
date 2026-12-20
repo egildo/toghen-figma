@@ -1916,3 +1916,32 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Fixed:** the root was lib's. Its line cited the `$ref` of its own wrapper, in a resolver document on no disk. lib 0.2.2 names the file as it names the entry, `the entry's token file "<absolute path>" could not be read. …` (lib's `decisions.md`, the entry of the same title). `notLoaded` prints that line alone too, as ruling 1a prints the entry's. `check` and a `sync` dry run now print `the entry's token file "/…/tokens/nope.tokens.json" could not be read. ENOENT: no such file or directory`, exit 1. Every other load error keeps the entry as typed in front.
 
 **Closes:** the *Noticed, not fixed* line of the leftovers entry on a list of token files.
+
+## Fixed and ruled: six faults of a FigCraft run (20 December 2026)
+
+**Status:** done, not released.
+
+**Where it comes from.** Three issues open on this repository, found by a design system that syncs into FigCraft. Egildo said "Fix everything, yes on mapping" the same day: the faults, and a ruling on font weights.
+
+**Ruled and built:**
+
+- **A font weight takes the family's face at that weight**, spelled as the app lists it. With none, the style keeps `Regular` and a warning says so. A `fontStyle` member still wins. This supersedes *No weight is mapped to a style name; that waits on a ruling* and *`fontWeight` is not mapped to a style name*. *Rejected:* the nearest face, which would be a guess, and a fixed name per weight, since one family lists `SemiBold` and another `Semi Bold`.
+
+**Fixed:**
+
+- **A headless run starts FigCraft again.** `figcraft-cli` has `--headless` from 0.19.0, and 0.20.0 does not start headless without the folders the session may read and write. The run passes the flag, and the folders of the target, the `--library` and each `--use`. The least version is now 0.19.0, where it was 0.8.0. A CLI that ends at once now has its whole error printed, not its last line.
+- **A stroke on every side replaces a stroke on one.** A layer drawn with a side of its own, then given one `strokeWeight`, kept its sides and was patched on every run. The sides are now let go first. A corner of its own under one `cornerRadius` had the same fault and has the same cure.
+- **A style whose weight is a reference is written once.** The plan asked FigCraft for a `fontWeight` binding it does not have, so it found the style changed on every run.
+- **A style that follows its variable is not a local edit.** Where a variable changed value and the token moved to another variable in the same change, the style was left alone as drifted.
+- **`--verbose` names the styles a plan writes**, and the fields that differ.
+
+**What the build found.**
+
+- Measured with `figcraft-cli` 0.20.0 on a real library of 58 component files: the first run wrote 21 styles in their own weight and the stroke of two members; the second planned nothing.
+- An effect style reports its effects as one field, so telling a moved variable from an edit needs a receipt this version writes. An effect style stamped by an earlier version reads as drift once more, until it is written. Text styles need nothing new.
+- A machine that falls back to a later family leaves the face the first family was written with, as it leaves the family.
+- FigCraft's fonts come from a family's named instances: a variable font that names no Medium lists none, though its axis could draw it.
+
+**Noticed, not fixed:**
+
+- **A style whose bound variable was deleted** still reads as drift. A component's field in that case is written again.

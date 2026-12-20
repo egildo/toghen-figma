@@ -200,7 +200,22 @@ function describePlan(label: string, plan: PlanPayload, io: Io, verbose: boolean
   if (s.breaking) parts.push(`${s.breaking} breaking`);
   io.stdout(`${label} plan: ${parts.join(' · ')}\n`);
   describeRows(plan.operations, io);
+  if (verbose) describeStyles(plan.operations, io);
   describeSkips(plan.operations, io, verbose);
+}
+
+/** With `--verbose`, each style the plan would write, and what of it differs: `restamp` writes its receipt alone anew. */
+function describeStyles(operations: Operation[], io: Io): void {
+  for (const operation of operations) {
+    if (operation.kind === 'CREATE_STYLE') io.stdout(`  create ${operation.tokenPath}\n`);
+    else if (operation.kind === 'UPDATE_STYLE')
+      io.stdout(
+        operation.changes?.length
+          ? `  update ${operation.tokenPath}: ${operation.changes.join(', ')}\n`
+          : `  restamp ${operation.tokenPath}\n`,
+      );
+    else if (operation.kind === 'STAMP' && operation.target === 'style') io.stdout(`  restamp ${operation.path}\n`);
+  }
 }
 
 /**
@@ -371,7 +386,15 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
       readShallow(args.dryRun && args.skipUnchanged === true);
       const opened =
         args.figcraftFile !== undefined
-          ? await openFigcraft({ file: resolve(io.cwd, args.figcraftFile) }, io)
+          ? await openFigcraft(
+              {
+                file: resolve(io.cwd, args.figcraftFile),
+                folders: [...(args.library !== undefined ? [args.library] : []), ...(args.uses ?? [])].map((path) =>
+                  dirname(resolve(io.cwd, path)),
+                ),
+              },
+              io,
+            )
           : await openFigcraft(args.figcraft!, io);
       io.stdout(
         args.figcraftFile !== undefined

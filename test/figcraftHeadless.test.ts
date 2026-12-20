@@ -71,7 +71,7 @@ describe('a headless run into a .figcraft file', () => {
   it('opens the file, writes every request into it, saves it, and plans nothing on a second run', async () => {
     const first = await sync();
     assert.equal(first.code, 0, first.stderr);
-    assert.match(first.stdout, /Writing into .*design\.figcraft headless, with figcraft-cli 0\.18\.1/);
+    assert.match(first.stdout, /Writing into .*design\.figcraft headless, with figcraft-cli 0\.20\.0/);
     assert.match(first.stdout, /Button: 1 step · 2 created/);
     assert.match(first.stdout, new RegExp(`Saved ${file}\\.`));
 
@@ -181,11 +181,11 @@ describe('a headless run into a .figcraft file', () => {
     }
   });
 
-  it('refuses a figcraft-cli older than 0.8.0, whose node.get does not report the stamps', async () => {
-    process.env.FAKE_FIGCRAFT_VERSION = '0.7.0';
+  it('refuses a figcraft-cli older than 0.19.0, whose mcp takes no --headless', async () => {
+    process.env.FAKE_FIGCRAFT_VERSION = '0.18.1';
     const result = await sync();
     assert.equal(result.code, 1);
-    assert.match(result.stderr, /is 0\.7\.0: a headless run needs figcraft-cli 0\.8\.0 or later/);
+    assert.match(result.stderr, /is 0\.18\.1: a headless run needs figcraft-cli 0\.19\.0 or later/);
     assert.deepEqual(calls(), []);
   });
 
