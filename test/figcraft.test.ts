@@ -104,9 +104,8 @@ describe('the FigCraft target, end to end', () => {
     }
   });
 
-  it('writes a style whose weight is a reference once: in the face at that weight, and not again on the next run', async () => {
-    const fake = await startFakeFigcraft();
-    const tokens = (size: number) =>
+  describe('a style whose weight is a reference', () => {
+    const tokens = (weight: number, heading: Record<string, unknown> = {}) =>
       JSON.stringify({
         version: '2025-11-01',
         name: 'Demo',
@@ -114,10 +113,16 @@ describe('the FigCraft target, end to end', () => {
           base: {
             sources: [
               {
-                weight: { strong: { $type: 'fontWeight', $value: 700 } },
+                weight: { strong: { $type: 'fontWeight', $value: weight } },
                 heading: {
                   $type: 'typography',
-                  $value: { fontFamily: 'Inter', fontSize: { value: size, unit: 'px' }, fontWeight: '{weight.strong}', lineHeight: 1.5 },
+                  $value: {
+                    fontFamily: 'Inter',
+                    fontSize: { value: 20, unit: 'px' },
+                    fontWeight: '{weight.strong}',
+                    lineHeight: 1.5,
+                    ...heading,
+                  },
                 },
               },
             ],
@@ -125,26 +130,68 @@ describe('the FigCraft target, end to end', () => {
         },
         resolutionOrder: [{ $ref: '#/sets/base' }],
       });
-    const run = async (size = 20) => {
+    const run = async (port: number, file: string) => {
       let stdout = '';
-      const code = await main(['variables', 'weights.resolver.json', '--figcraft', String(fake.port), '--verbose'], {
+      const io = {
         cwd: here,
-        readFile: () => tokens(size),
-        stdout: (text) => (stdout += text),
-        stderr: (text) => (stdout += text),
+        readFile: () => file,
+        stdout: (text: string) => (stdout += text),
+        stderr: (text: string) => (stdout += text),
         pairingFile: join(here, 'never-written'),
-      });
-      assert.equal(code, 0, stdout);
+      };
+      assert.equal(await main(['variables', 'weights.resolver.json', '--figcraft', String(port), '--verbose'], io), 0, stdout);
       return stdout;
     };
-    try {
-      assert.match(await run(), /^ {2}create Demo\.heading$/m);
-      const [heading] = fake.tabs[0].styles;
-      assert.equal(heading.value.fontStyle, 'Bold');
-      assert.match(await run(), /Style plan: 0 creates · 0 updates/);
 
-      // --verbose names a style it would write, and what of it differs.
-      assert.match(await run(24), /^ {2}update Demo\.heading: fontSize$/m);
+    it('is bound to its variable and written once, though FigCraft spells the face its own way', async () => {
+      const fake = await startFakeFigcraft(['Target'], { Inter: ['Regular', 'SemiBold', 'Bold'] });
+      try {
+        assert.match(await run(fake.port, tokens(600)), /^ {2}create Demo\.heading$/m);
+        const [heading] = fake.tabs[0].styles;
+        const [strong] = fake.tabs[0].variables;
+        assert.deepEqual([heading.value.fontStyle, heading.bound.fontWeight], ['SemiBold', strong.id]);
+        assert.match(await run(fake.port, tokens(600)), /Style plan: 0 creates · 0 updates/);
+
+        // The variable's new value reaches the style by the binding, and is no local edit.
+        assert.doesNotMatch(await run(fake.port, tokens(700)), /drifted/);
+        assert.match(await run(fake.port, tokens(700)), /Style plan: 0 creates · 0 updates/);
+
+        // --verbose names a style it would write, and what of it differs.
+        assert.match(await run(fake.port, tokens(700, { fontSize: { value: 24, unit: 'px' } })), /^ {2}update Demo\.heading: fontSize$/m);
+      } finally {
+        await fake.close();
+      }
+    });
+
+    it('is not bound where the family has no such face, or a fontStyle names another: FigCraft would take the nearest', async () => {
+      for (const [file, face] of [
+        [tokens(500), 'Regular'],
+        [tokens(700, { fontStyle: 'Regular' }), 'Regular'],
+      ]) {
+        const fake = await startFakeFigcraft();
+        try {
+          await run(fake.port, file);
+          const [heading] = fake.tabs[0].styles;
+          assert.deepEqual([heading.value.fontStyle, heading.bound?.fontWeight], [face, undefined]);
+          assert.match(await run(fake.port, file), /Style plan: 0 creates · 0 updates/);
+        } finally {
+          await fake.close();
+        }
+      }
+    });
+  });
+
+  it("stops, a dry run included, where a library's copy has a collection's name", async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      fake.tabs[0].collections.push({ id: '294b4f2d88c18a6e:VariableCollectionId:1', name: 'theme', modes: [{ id: 'm1', name: 'light' }] });
+      for (const flags of [['--dry-run'], []]) {
+        const result = await sync(fake.port, ...flags);
+        assert.equal(result.code, 1);
+        assert.match(result.stdout, /uses a library that has a collection named "theme", .* name it with --library\./);
+        assert.match(result.stderr, /nothing was written/);
+      }
+      assert.equal(fake.tabs[0].collections.length, 1);
     } finally {
       await fake.close();
     }
@@ -608,8 +655,8 @@ describe("Figma's operations as FigCraft commands", () => {
           },
         },
       },
-      // FigCraft binds no font weight: the weight stays in the font style, written.
       { command: 'style.bind', params: { style: { $step: 0 }, field: 'fontSize', variable: 'V:2' } },
+      { command: 'style.bind', params: { style: { $step: 0 }, field: 'fontWeight', variable: 'V:3' } },
     ]);
   });
 
