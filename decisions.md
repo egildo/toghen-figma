@@ -1948,7 +1948,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 ## Fixed: a font weight bound in FigCraft, and a collection name a library has taken (20 December 2026)
 
-**Status:** built, not released yet.
+**Status:** done, in 0.1.22.
 
 **Where it comes from.** The measurement of the Toghen skills against 0.1.21 the same day. Egildo said "Yes do all".
 
