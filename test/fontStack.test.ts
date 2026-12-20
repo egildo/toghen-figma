@@ -287,3 +287,60 @@ describe('a font stack falls back in Figma as it does in CSS', () => {
     assert.equal(codeSkip()?.reason, 'unchanged');
   });
 });
+
+describe('a font weight takes the face at that weight', () => {
+  useFigmaMock();
+
+  const weighted = (fontWeight: unknown, fontFamily: unknown = STACK) => ({
+    $type: 'typography',
+    $value: { fontFamily, fontSize: px(14), fontWeight, lineHeight: 1.5 },
+  });
+  const weightNotes = (plan: Operation[], path: string) =>
+    plan.flatMap((op) => (op.kind === 'WARNING' && op.path === path && /fontWeight" is/.test(op.message) ? [op.message] : []));
+
+  it("spells the face as the family's own listing does, from a number or a W3C name", async () => {
+    const mock = createFigmaMock()
+      .withFonts([
+        regular('Alpha Mono'),
+        { family: 'Alpha Mono', style: 'SemiBold' },
+        regular('Beta Mono'),
+        { family: 'Beta Mono', style: 'Semi Bold Italic' },
+        { family: 'Beta Mono', style: 'Semi Bold' },
+      ])
+      .install();
+    const { plan } = await sync(
+      documentWith(STACK, { one: weighted(600), two: weighted('semi-bold', 'Beta Mono'), plain: weighted(400), none: weighted(300) }),
+    );
+
+    assert.equal(styleOp(plan, 'Demo.text.one').props.fontStyle, 'SemiBold');
+    assert.equal(styleOp(plan, 'Demo.text.two').props.fontStyle, 'Semi Bold');
+    assert.equal(styleOp(plan, 'Demo.text.plain').props.fontStyle, 'Regular');
+    for (const name of ['one', 'two', 'plain']) assert.deepEqual(weightNotes(plan, `Demo.text.${name}`), []);
+    const written = mock.styles('TEXT').find((style) => style.name === 'text/one');
+    assert.deepEqual(familyAndStyle(written?.fontName), { family: 'Alpha Mono', style: 'SemiBold' });
+
+    // No face at the weight: Regular, and it says so.
+    assert.equal(styleOp(plan, 'Demo.text.none').props.fontStyle, 'Regular');
+    assert.deepEqual(weightNotes(plan, 'Demo.text.none'), [
+      '"Demo.text.none.fontWeight" is 300, and "Alpha Mono" has no face of that weight listed, so the style is "Regular".',
+    ]);
+  });
+
+  it('leaves the face a machine with the first family wrote, when this one falls back to another', async () => {
+    const json = documentWith(STACK, { one: weighted(600) });
+    const beta = [regular('Beta Mono'), { family: 'Beta Mono', style: 'Semi Bold' }];
+    createFigmaMock()
+      .withFonts([regular('Alpha Mono'), { family: 'Alpha Mono', style: 'SemiBold' }, ...beta])
+      .install();
+    await sync(json);
+    const listed = figma.listAvailableFontsAsync;
+    figma.listAvailableFontsAsync = async () => beta.map((fontName) => ({ fontName }));
+    try {
+      await PLAN_STYLE_SYNC({});
+    } finally {
+      figma.listAvailableFontsAsync = listed;
+    }
+    const op = getState().lastPlan!.find((o) => o.kind === 'SKIP' && o.path === 'Demo.text.one');
+    assert.ok(op && op.kind === 'SKIP' && op.cause === 'unchanged', JSON.stringify(op));
+  });
+});

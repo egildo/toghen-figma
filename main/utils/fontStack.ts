@@ -26,16 +26,71 @@ export async function listFonts(): Promise<ReadonlySet<string>> {
   return new Set(fonts.map(({ fontName }) => keyOf(fontName.family, fontName.style)));
 }
 
+/**
+ * The W3C names of a font weight, spelled as `plain` spells a face's style. The first of a weight is the one taken where
+ * a family lists two.
+ */
+const WEIGHTS: Record<string, number> = {
+  thin: 100,
+  hairline: 100,
+  extralight: 200,
+  ultralight: 200,
+  light: 300,
+  regular: 400,
+  normal: 400,
+  book: 400,
+  medium: 500,
+  semibold: 600,
+  demibold: 600,
+  bold: 700,
+  extrabold: 800,
+  ultrabold: 800,
+  black: 900,
+  heavy: 900,
+  extrablack: 950,
+  ultrablack: 950,
+};
+
+const plain = (style: string): string => style.toLowerCase().replace(/[\s_-]/g, '');
+
+/** The number of a token's weight, or of an upright face's style name; `undefined` for a name that is neither. */
+export const weightOf = (weight: unknown): number | undefined =>
+  typeof weight === 'number' ? weight : typeof weight === 'string' ? WEIGHTS[plain(weight)] : undefined;
+
+/** The style of the face `family` lists at `weight`, in the list's own spelling: `SemiBold` in one, `Semi Bold` in another. */
+function faceAt(family: string, weight: number, listed: ReadonlySet<string>): string | undefined {
+  const styles = [...listed].filter((key) => key.startsWith(keyOf(family, ''))).map((key) => key.slice(family.length + 1));
+  for (const name of Object.keys(WEIGHTS)) {
+    const style = WEIGHTS[name] === weight ? styles.find((candidate) => plain(candidate) === name) : undefined;
+    if (style !== undefined) return style;
+  }
+  return undefined;
+}
+
 export interface FontChoice {
   family: string;
+  /** The style asked for, or the family's face at the weight asked for. */
+  style: string;
   /** The families before it that were passed over, in stack order. */
   passedOver: string[];
 }
 
-/** The first family that is listed with `style`, or nothing when none is. */
-export function chooseFamily(stack: readonly string[], style: string, listed: ReadonlySet<string>): FontChoice | undefined {
-  const at = stack.findIndex((family) => !GENERIC_FAMILIES.has(family.toLowerCase()) && listed.has(keyOf(family, style)));
-  return at < 0 ? undefined : { family: stack[at], passedOver: stack.slice(0, at) };
+/**
+ * The first family that is listed with `style`, or nothing when none is. With a `weight`, a family is taken with its
+ * face at that weight, else with `style`: the family comes before the weight, as in CSS.
+ */
+export function chooseFamily(
+  stack: readonly string[],
+  style: string,
+  listed: ReadonlySet<string>,
+  weight?: number,
+): FontChoice | undefined {
+  for (const [at, family] of stack.entries()) {
+    if (GENERIC_FAMILIES.has(family.toLowerCase())) continue;
+    const face = weight === undefined ? undefined : faceAt(family, weight, listed);
+    if (face !== undefined || listed.has(keyOf(family, style))) return { family, style: face ?? style, passedOver: stack.slice(0, at) };
+  }
+  return undefined;
 }
 
 /** `"a"`, `"a" and "b"`, `"a", "b" and "c"`. */

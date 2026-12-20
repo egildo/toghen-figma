@@ -1,12 +1,13 @@
 import type { Resolver } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { countSkipsByCause, type Operation, type SkipCounts, type StyleBinding, type SyncPlan } from '../../shared/operations.js';
-import { getStamp, receiptOf, type Stamp } from '../components/stamp.js';
+import { getStamp, type Stamp } from '../components/stamp.js';
 import { getIndexedVariableByCollectionAndName, indexFigmaCollections, type IndexedVariable } from '../utils/figmaCollectionIndex.js';
 import { fontStack, numbersEqual } from '../utils/figmaTokenAdapter.js';
-import { chooseFamily, fallbackNote, listFonts, noFamilyReason } from '../utils/fontStack.js';
+import { chooseFamily, fallbackNote, listFonts, noFamilyReason, weightOf } from '../utils/fontStack.js';
+import { flatMap } from '../utils/lists.js';
 import { isPlainObject } from '../utils/shardedData.js';
-import { localStyles, reportOf, type StyleKind } from '../utils/tokenStamps.js';
+import { editedFields, localStyles, reportOf, type StyleKind } from '../utils/tokenStamps.js';
 import { toEffectStyleProps, toPaintStyleProps, toTextStyleProps } from '../utils/figmaStyleAdapter.js';
 import { figmaCollectionNameFor, resolveSumModes, snapshotModes, type SnapshotToken } from '../utils/resolverModes.js';
 import { closedBecause, standingOf } from '../utils/standing.js';
@@ -117,6 +118,18 @@ export function holds(reported: unknown, wanted: unknown): boolean {
   return reported === wanted;
 }
 
+/** The fields Figma reports otherwise than `wanted`; a text style's binding is named by the field it binds. */
+function changedFields(reported: Record<string, unknown>, wanted: Record<string, unknown>): string[] {
+  const differ = (held: unknown, asked: unknown): string[] =>
+    Object.entries(asked as Record<string, unknown>)
+      .filter(([field, value]) => !holds((held as Record<string, unknown> | undefined)?.[field], value))
+      .map(([field]) => field);
+  const fields = differ(reported, wanted);
+  return flatMap(fields, (field) =>
+    field === 'boundVariables' ? differ(reported[field], wanted[field]).map((bound) => `${bound} binding`) : [field],
+  );
+}
+
 function buildStyleProps(value: unknown, tokenType: string, styleType: 'TEXT' | 'EFFECT' | 'PAINT'): Record<string, unknown> {
   switch (styleType) {
     case 'TEXT':
@@ -144,6 +157,12 @@ const TEXT_FIELDS: Record<string, BindableField & { field: VariableBindableTextF
   letterSpacing: { field: 'letterSpacing', type: 'FLOAT' },
   lineHeight: { field: 'lineHeight', type: 'FLOAT' },
 };
+
+/** Whether the target binds a text style's weight: Figma does; FigCraft has no such binding, and asked for it, a style would never hold it. */
+let styleWeights = true;
+export function bindStyleWeights(on: boolean): void {
+  styleWeights = on;
+}
 
 /** A shadow layer's member → the effect field it binds to. `blur` is Figma's `radius`. */
 const EFFECT_FIELDS: Record<string, BindableField & { field: VariableBindableEffectField }> = {
@@ -207,7 +226,7 @@ function planBindings(
       spec = address ? EFFECT_FIELDS[address[2]] : undefined;
       index = Number(address?.[1] ?? 0);
     }
-    if (!spec) continue;
+    if (!spec || (spec.field === 'fontWeight' && !styleWeights)) continue;
 
     const variable = variableFor(to);
     const type = variable?.resolvedType ?? pendingType(to);
@@ -358,24 +377,29 @@ export class StyleSyncEngine {
       if (route.styleType === 'TEXT') {
         const stack = fontStack((token.value as Record<string, unknown>).fontFamily);
         listed ??= await listFonts();
-        const choice = chooseFamily(stack, props.fontStyle as string, listed);
+        // A text style takes its weight from its font style: the token's `fontStyle`, else the family's face at its weight.
+        const { fontWeight, fontStyle } = token.value as Record<string, unknown>;
+        const weight = fontStyle === undefined ? weightOf(fontWeight) : undefined;
+        const choice = chooseFamily(stack, props.fontStyle as string, listed, weight);
         if (!choice) {
           operations.push({ kind: 'SKIP', reason: noFamilyReason(path, stack), path, cause: 'no-font', reported: true });
           continue;
         }
+        props.fontStyle = choice.style;
+        asked.fontStyle = choice.style;
         if (choice.passedOver.length > 0) {
           fellBack = true;
           props.fontFamily = choice.family;
+          // The first family's spelling of the weight is not known here: the style's own is taken where it is that
+          // weight, or the Regular a family without one gets.
+          const held = (styleIndex.byToken[keyOf('TEXT', path)]?.style as TextStyle | undefined)?.fontName.style;
+          if (weight !== undefined && held !== undefined && (held === 'Regular' || weightOf(held) === weight)) asked.fontStyle = held;
           operations.push({ kind: 'WARNING', message: fallbackNote(path, choice), path });
         }
-        // A literal weight is not mapped to a style name (decisions, *A font stack is a fallback in Figma too*): it is said.
-        const { fontWeight, fontStyle } = token.value as Record<string, unknown>;
-        if (fontWeight !== undefined && fontStyle === undefined && token.memberOf?.fontWeight === undefined)
+        if (fontWeight !== undefined && fontStyle === undefined && (weight === undefined || weightOf(choice.style) !== weight))
           operations.push({
             kind: 'WARNING',
-            message:
-              `"${path}.fontWeight" is ${String(fontWeight)}, which the text style cannot hold: a text style takes its weight ` +
-              `from its font style, and the token names none, so the style is "${String(props.fontStyle)}".`,
+            message: `"${path}.fontWeight" is ${String(fontWeight)}, and "${choice.family}" has no face of that weight listed, so the style is "${choice.style}".`,
             path,
           });
       }
@@ -387,30 +411,29 @@ export class StyleSyncEngine {
       const written = fellBack ? bindings.filter((binding) => binding.field !== 'fontFamily') : bindings;
 
       const stamped = styleIndex.byToken[keyOf(route.styleType, path)];
-      const styleId = (stamped ?? styleIndex.byNameAndType[keyOf(route.styleType, styleName)])?.id;
+      const found = stamped ?? styleIndex.byNameAndType[keyOf(route.styleType, styleName)];
+      const styleId = found?.id;
       if (stamped) {
         const reported = reportOf(stamped.style);
-        const moved = Object.entries(receiptOf(reported))
-          .filter(([field, hash]) => stamped.stamp?.receipt[field] !== hash)
-          .map(([field]) => field);
+        const { moved, edited } = editedFields(stamped.style, stamped.stamp?.receipt ?? {});
         // What this machine would write, or what one with the first family would: two machines with different
         // fonts each leave the other's style alone.
         const agrees =
           holds(reported, wantedOf(route.styleType, props, written)) || holds(reported, wantedOf(route.styleType, asked, bindings));
-        const skips = (agrees && moved.length === 0) || (!agrees && moved.length > 0 && !options.overwriteDrift);
+        const skips = (agrees && moved.length === 0) || (!agrees && edited.length > 0 && !options.overwriteDrift);
         // A style that moved records its own id on its next write; one the plan does not write is stamped on its own.
         if (skips && stamped.moved) operations.push({ kind: 'STAMP', target: 'style', id: stamped.id, path });
         if (agrees && moved.length === 0) {
           operations.push({ kind: 'SKIP', reason: 'unchanged', path, cause: 'unchanged' });
           continue;
         }
-        if (!agrees && moved.length > 0 && !options.overwriteDrift) {
+        if (!agrees && edited.length > 0 && !options.overwriteDrift) {
           operations.push({
             kind: 'SKIP',
             reason: 'drifted',
             cause: 'drifted',
             message:
-              `Changed in Figma since the last sync (${moved.join(', ')}). Figma no longer holds what was written, so this is a ` +
+              `Changed in Figma since the last sync (${edited.join(', ')}). Figma no longer holds what was written, so this is a ` +
               `local edit — it is left alone rather than overwritten; pass --overwrite-drift to write the document's value.`,
             path,
           });
@@ -425,6 +448,7 @@ export class StyleSyncEngine {
           props,
           tokenPath: path,
           ...(written.length > 0 ? { bindings: written } : {}),
+          changes: changedFields(reportOf(found.style), wantedOf(route.styleType, props, written)),
         });
       } else {
         operations.push({

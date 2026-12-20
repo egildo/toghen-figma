@@ -18,10 +18,11 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { connect as connectSocket, type Socket } from 'node:net';
 import * as handlers from '../main/handlers/index.js';
 import { labelForOperation, writeOperationsWith } from '../main/engines/operationExecutor.js';
+import { bindStyleWeights } from '../main/engines/styleSyncEngine.js';
 import { writeComponentsWith } from '../main/components/run.js';
 import { pinLibraryModes } from '../main/components/resolve.js';
 import type { Operation } from '../shared/operations.js';
@@ -134,8 +135,11 @@ export function connect(port: number): Promise<Control> {
   });
 }
 
-/** The oldest `figcraft-cli` a headless run takes: its `node.get` reports layer data, which holds the stamps, from 0.8.0. */
-export const HEADLESS_SINCE = '0.8.0';
+/**
+ * The oldest `figcraft-cli` a headless run takes: `mcp --headless`, which keeps the run in a session of its own, is of 0.19.0.
+ * Without it a later one may serve the window of a FigCraft that is open instead.
+ */
+export const HEADLESS_SINCE = '0.19.0';
 
 /** Whether version `a` comes before `b`, both `major.minor.patch`. */
 const before = (a: string, b: string): boolean => {
@@ -157,9 +161,22 @@ export const HEADLESS_WAITS = { start: 60_000, request: 600_000 };
  * registry the socket does; there is no window, so nothing else is offered. The file is opened when it exists; when it
  * does not, the session's untitled file is the one written, and saving gives it the path. A request not answered
  * within `waits`, or a line on the child's standard output that is not JSON, ends the session, and every request with it.
+ *
+ * The session reads and writes only under the folders it is given (required from 0.20.0): the file's own, and `folders`,
+ * those of the other files the run names. One that is not on disk is left out, since FigCraft refuses to start on it.
  */
-export function headless(file: string, cli = process.env.FIGCRAFT_CLI || 'figcraft-cli', waits = HEADLESS_WAITS): Promise<Control> {
-  const child = spawn(cli, ['mcp'], { stdio: ['pipe', 'pipe', 'pipe'] });
+export function headless(
+  file: string,
+  cli = process.env.FIGCRAFT_CLI || 'figcraft-cli',
+  waits = HEADLESS_WAITS,
+  folders: string[] = [],
+): Promise<Control> {
+  const roots = [...new Set([dirname(resolve(file)), ...folders])].filter((folder) => existsSync(folder));
+  const child = spawn(
+    cli,
+    ['mcp', '--headless', ...roots.flatMap((root) => ['--automation-read-root', root, '--automation-write-root', root])],
+    { stdio: ['pipe', 'pipe', 'pipe'] },
+  );
   const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   let said = '';
   let next = 1;
@@ -198,7 +215,16 @@ export function headless(file: string, cli = process.env.FIGCRAFT_CLI || 'figcra
       ),
     ),
   );
-  child.on('exit', (code) => end(new Error(`${cli} mcp ended (exit ${code})${said.trim() ? `: ${said.trim().split('\n').pop()}` : ''}`)));
+  // On `close`, not `exit`, so that all it said has been read.
+  child.on('close', (code) =>
+    end(
+      new Error(
+        said.includes("unexpected argument '--headless'")
+          ? `${cli} takes no --headless: a headless run needs figcraft-cli ${HEADLESS_SINCE} or later.`
+          : `${cli} mcp ended (exit ${code})${said.trim() ? `: ${said.trim()}` : ''}`,
+      ),
+    ),
+  );
   child.stdin.on('error', () => {});
 
   const send = (message: Record<string, unknown>): void => void child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
@@ -250,9 +276,7 @@ export function headless(file: string, cli = process.env.FIGCRAFT_CLI || 'figcra
       )) as { serverInfo?: { version?: string } };
       const version = serverInfo?.version ?? 'of no version';
       if (!/^\d+\.\d+\.\d+/.test(version) || before(version, HEADLESS_SINCE)) {
-        throw new Error(
-          `${cli} is ${version}: a headless run needs figcraft-cli ${HEADLESS_SINCE} or later, whose node.get reports the layer data that holds Toghen's stamps.`,
-        );
+        throw new Error(`${cli} is ${version}: a headless run needs figcraft-cli ${HEADLESS_SINCE} or later.`);
       }
       send({ method: 'notifications/initialized' });
       if (existsSync(file)) await tool('open_file', { path: file });
@@ -899,8 +923,8 @@ export type FigcraftBridge = Bridge & {
  * reading and writing through the control socket or the session. It answers the commands the command line sends, as
  * the plugin would. A headless bridge also saves its file (`save`), which the run asks for once it has completed.
  */
-export async function openFigcraft(at: number | { file: string }, say: Say): Promise<FigcraftBridge> {
-  const control = typeof at === 'number' ? await connect(at) : await headless(at.file);
+export async function openFigcraft(at: number | { file: string; folders?: string[] }, say: Say): Promise<FigcraftBridge> {
+  const control = typeof at === 'number' ? await connect(at) : await headless(at.file, undefined, undefined, at.folders);
   try {
     // A headless session's file is the one it opened, or its untitled file, which the run saves there: named first as the
     // save would name it, as `pinPath` names a new file, so that every line names it as a later run's does. A FigCraft
@@ -938,6 +962,7 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
     writeOperationsWith(write);
     writeComponentsWith(writer);
     pinLibraryModes(true);
+    bindStyleWeights(false);
   };
   activate();
 
@@ -996,6 +1021,7 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
         writeOperationsWith(undefined);
         writeComponentsWith(undefined);
         pinLibraryModes(false);
+        bindStyleWeights(true);
         delete global.figma;
       }
       if (owns) control.close();

@@ -6,7 +6,7 @@
 
 import { after, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,14 +24,14 @@ function cliScript(name: string, body: string): string {
   return path;
 }
 
-/** Answers `initialize` as figcraft-cli 0.18.1 does, and every other request with `then`, when given. */
+/** Answers `initialize` as figcraft-cli 0.20.0 does, and every other request with `then`, when given. */
 const answering = (then = '') => `
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
   for (const line of chunk.split('\\n').filter(Boolean)) {
     const { id, method } = JSON.parse(line);
     if (method === 'initialize')
-      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: { serverInfo: { name: 'figcraft', version: '0.18.1' } } }) + '\\n');
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: { serverInfo: { name: 'figcraft', version: '0.20.0' } } }) + '\\n');
     ${then}
   }
 });`;
@@ -172,5 +172,35 @@ describe('a headless figcraft-cli that does not answer as MCP', () => {
   it('reports a line that is not JSON on its standard output, and stops, rather than throwing', { timeout: 5000 }, async () => {
     const cli = cliScript('noisy', `process.stdout.write('indexing fonts...\\n');\n${answering()}`);
     await assert.rejects(headless(file, cli, waits), /noisy mcp wrote what is not MCP on its standard output: "indexing fonts\.\.\."/);
+  });
+
+  it('starts it in a session of its own, with the folders of the files the run names, each once and only those there', {
+    timeout: 5000,
+  }, async () => {
+    const cli = cliScript('argued', 'process.stderr.write(JSON.stringify(process.argv.slice(2)));\nprocess.exit(3);');
+    const other = join(folder, 'other');
+    mkdirSync(other);
+    const error = await headless(file, cli, waits, [other, folder, join(folder, 'missing')]).then(
+      () => assert.fail('it ended'),
+      (e: Error) => e,
+    );
+    assert.deepEqual(JSON.parse(error.message.slice(error.message.indexOf('['))), [
+      'mcp',
+      '--headless',
+      ...[folder, other].flatMap((root) => ['--automation-read-root', root, '--automation-write-root', root]),
+    ]);
+  });
+
+  it('says all of what it said when it ended, not its last line', { timeout: 5000 }, async () => {
+    const cli = cliScript(
+      'refuses',
+      "process.stderr.write('error: the reason\\n\\nFor more information, try --help.\\n');\nprocess.exit(2);",
+    );
+    await assert.rejects(headless(file, cli, waits), /refuses mcp ended \(exit 2\): error: the reason\n\nFor more information/);
+  });
+
+  it('says which version it needs when the flag is one it does not know', { timeout: 5000 }, async () => {
+    const cli = cliScript('old', `process.stderr.write("error: unexpected argument '--headless' found\\n");\nprocess.exit(2);`);
+    await assert.rejects(headless(file, cli, waits), /old takes no --headless: a headless run needs figcraft-cli 0\.19\.0 or later/);
   });
 });

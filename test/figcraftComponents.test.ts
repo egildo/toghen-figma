@@ -232,6 +232,26 @@ describe('component files into FigCraft, end to end', () => {
     }
   });
 
+  it('lets the sides and the corners of an earlier file go when the file now names one weight and one radius, bound', async () => {
+    const fake = await startFakeFigcraft();
+    const path = join(here, 'fixtures/figcraft/tab.component.kdl');
+    const tab = (fields: string) => `component Tab\nFRAME Tab ${fields} {\n    strokes "{color.border.default}"\n}\n`;
+    const run = (fields: string, ...flags: string[]) => sync(fake, flags, { [path]: tab(fields) }, ['fixtures/figcraft/tab.component.kdl']);
+    try {
+      assert.equal((await run('cornerRadius="{radius.md}" topLeftRadius="{radius.sm}" strokeLeftWeight="{spacing.xs}"')).code, 0);
+      const one = 'cornerRadius="{radius.md}" strokeWeight="{spacing.xs}"';
+      const second = await run(one);
+      assert.equal(second.code, 0, second.stderr);
+      const node = named(fake, 'COMPONENT', 'Tab');
+      assert.equal(node.strokeSides, undefined);
+      const bound = Object.keys(node.boundVariables).filter((field) => /Radius|Weight/.test(field));
+      assert.deepEqual(bound.sort(), ['cornerRadius', 'strokeWeight']);
+      assert.match((await run(one)).stdout, /Tab: 0 steps · 0 created · 0 updated · 0 deleted/);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('writes the values of corners and sides first and binds after, so no binding is let go, and never binds cornerRadius beside a corner', async () => {
     const fake = await startFakeFigcraft();
     const path = join(here, 'fixtures/figcraft/tab.component.kdl');

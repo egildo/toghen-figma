@@ -1,8 +1,8 @@
 import type { Operation, StyleBinding } from '../../shared/operations.js';
 import { FIELDS } from '../../shared/components/fields.js';
 import { resolvedFor, writeToken } from '../components/fieldWriter.js';
-import { getStamp, receiptOf, setStamp, strip } from '../components/stamp.js';
-import { reportOf, reportedScopes, stampWritten } from '../utils/tokenStamps.js';
+import { getStamp, setStamp, strip } from '../components/stamp.js';
+import { reportedScopes, stampWritten, styleReceipt } from '../utils/tokenStamps.js';
 
 type BindableNode = SceneNode & {
   setBoundVariable?: (field: string, variable: Variable | null) => void;
@@ -463,7 +463,7 @@ async function stampAfter(op: Operation, id: string | undefined): Promise<void> 
       const style = styleId === undefined ? null : await figma.getStyleByIdAsync(styleId);
       if (!style) throw new Error(`Style not found: ${styleId}`);
       // A style is written whole, so its stamp is replaced whole, whatever token it named before.
-      setStamp(style, { is: { token: op.tokenPath }, receipt: receiptOf(reportOf(style)) });
+      setStamp(style, { is: { token: op.tokenPath }, receipt: styleReceipt(style) });
       return;
     }
     default:

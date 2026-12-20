@@ -104,6 +104,52 @@ describe('the FigCraft target, end to end', () => {
     }
   });
 
+  it('writes a style whose weight is a reference once: in the face at that weight, and not again on the next run', async () => {
+    const fake = await startFakeFigcraft();
+    const tokens = (size: number) =>
+      JSON.stringify({
+        version: '2025-11-01',
+        name: 'Demo',
+        sets: {
+          base: {
+            sources: [
+              {
+                weight: { strong: { $type: 'fontWeight', $value: 700 } },
+                heading: {
+                  $type: 'typography',
+                  $value: { fontFamily: 'Inter', fontSize: { value: size, unit: 'px' }, fontWeight: '{weight.strong}', lineHeight: 1.5 },
+                },
+              },
+            ],
+          },
+        },
+        resolutionOrder: [{ $ref: '#/sets/base' }],
+      });
+    const run = async (size = 20) => {
+      let stdout = '';
+      const code = await main(['variables', 'weights.resolver.json', '--figcraft', String(fake.port), '--verbose'], {
+        cwd: here,
+        readFile: () => tokens(size),
+        stdout: (text) => (stdout += text),
+        stderr: (text) => (stdout += text),
+        pairingFile: join(here, 'never-written'),
+      });
+      assert.equal(code, 0, stdout);
+      return stdout;
+    };
+    try {
+      assert.match(await run(), /^ {2}create Demo\.heading$/m);
+      const [heading] = fake.tabs[0].styles;
+      assert.equal(heading.value.fontStyle, 'Bold');
+      assert.match(await run(), /Style plan: 0 creates · 0 updates/);
+
+      // --verbose names a style it would write, and what of it differs.
+      assert.match(await run(24), /^ {2}update Demo\.heading: fontSize$/m);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('writes nothing in a dry run', async () => {
     const fake = await startFakeFigcraft();
     try {
