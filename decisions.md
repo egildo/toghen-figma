@@ -1919,7 +1919,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 ## Fixed and ruled: six faults of a FigCraft run (20 December 2026)
 
-**Status:** done, not released.
+**Status:** done, in 0.1.21.
 
 **Where it comes from.** Three issues open on this repository, found by a design system that syncs into FigCraft. Egildo said "Fix everything, yes on mapping" the same day: the faults, and a ruling on font weights.
 
