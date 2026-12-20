@@ -362,12 +362,9 @@ export function paintsValue(props: Record<string, unknown>): unknown[] {
   });
 }
 
-/**
- * A style binding's field in FigCraft's words, or nothing when FigCraft binds no such field. FigCraft binds a text
- * style's family and style, not its weight; a weight stays written into the style's font style, as an unbound value.
- */
+/** A style binding's field in FigCraft's words, or nothing when FigCraft binds no such field. */
 function boundField(styleType: 'TEXT' | 'EFFECT' | 'PAINT', binding: StyleBinding): string | undefined {
-  if (styleType === 'TEXT') return binding.field === 'fontWeight' ? undefined : binding.field;
+  if (styleType === 'TEXT') return binding.field;
   if (styleType === 'EFFECT') return `effects/${binding.index ?? 0}/${binding.field}`;
   return undefined;
 }

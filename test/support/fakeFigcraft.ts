@@ -189,6 +189,8 @@ function listedLength(value: unknown, otherwise: Record<string, unknown>): Recor
   return { unit: 'pixels', value };
 }
 
+const FONT_PAIR: Record<string, string> = { fontWeight: 'fontStyle', fontStyle: 'fontWeight' };
+
 /** Where a bound field's value shows in `style.list`: a text style's key, or a path into its effects. */
 const TEXT_KEYS: Record<string, string> = {
   fontFamily: 'font_family',
@@ -197,6 +199,9 @@ const TEXT_KEYS: Record<string, string> = {
   lineHeight: 'line_height',
   letterSpacing: 'letter_spacing',
 };
+
+/** FigCraft's own name for a weight (`weight_name`, 0.20.0), whatever the family lists: `SemiBold` reads `Semi Bold`. */
+const FACE: Record<number, string> = { 400: 'Regular', 500: 'Medium', 600: 'Semi Bold', 700: 'Bold' };
 
 /**
  * A style as FigCraft 0.9.0's `style.list` gives it (measured 22 October 2026): a text style's value under `style`,
@@ -219,6 +224,8 @@ export function listedStyle(stored: Record<string, any>, valueOf: (variable: str
       link: null,
     };
     for (const [field, variable] of Object.entries(bound)) {
+      // A bound weight names the face itself, in one spelling for every family (0.20.0).
+      if (field === 'fontWeight') text.font_style = FACE[valueOf(variable) as number];
       const key = TEXT_KEYS[field];
       if (key === 'line_height' || key === 'letter_spacing') text[key] = { unit: 'pixels', value: valueOf(variable) };
       else if (key) text[key] = valueOf(variable);
@@ -605,6 +612,9 @@ export async function startFakeFigcraft(
         return f.styles.map((stored) => listedStyle(unhidden(stored), valueOf));
       }
       case 'variable.createCollection': {
+        // A library's copied collection counts (measured 20 December 2026).
+        if (f.collections.some((c) => c.name === params.name))
+          throw new Error(`invalid parameters for \`variable.createCollection\`: a collection named \`${params.name}\` already exists`);
         const id = nextId(f.collections, 'VariableCollectionId:');
         f.collections.push({
           id,
@@ -671,7 +681,11 @@ export async function startFakeFigcraft(
         const s = style(params.style);
         if (params.variable === undefined) {
           if (s.bound) delete s.bound[params.field];
-        } else s.bound = { ...s.bound, [params.field]: variable(params.variable).id };
+        } else {
+          // A weight replaces a bound style name, and the reverse (0.20.0).
+          const { [FONT_PAIR[params.field]]: _replaced, ...kept } = s.bound ?? {};
+          s.bound = { ...kept, [params.field]: variable(params.variable).id };
+        }
         return { ok: true };
       }
       case 'page.list':

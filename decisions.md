@@ -1945,3 +1945,23 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Noticed, not fixed:**
 
 - **A style whose bound variable was deleted** still reads as drift. A component's field in that case is written again.
+
+## Fixed: a font weight bound in FigCraft, and a collection name a library has taken (20 December 2026)
+
+**Status:** built, not released yet.
+
+**Where it comes from.** The measurement of the Toghen skills against 0.1.21 the same day. Egildo said "Yes do all".
+
+**Corrected.** The entry before this one says FigCraft has no `fontWeight` binding. It was true of 0.18.1, and was not checked again when the least version became 0.19.0, the first that has one.
+
+**Fixed:**
+
+- **A text style's weight is bound in FigCraft**, so a weight changed in a variable reaches the style in the app, with no run. FigCraft then names the face itself, `Semi Bold` for every family, so the plan compares the family alone where the weight is bound. Comparing the face would write the style again on every run, the fault of the entry before this.
+- **It is bound only where the family lists its face and the token names no `fontStyle`.** FigCraft would take the nearest face, which the ruling of the same day rejects as a guess, and would let a bound `fontStyle` go.
+- **A collection name a library has taken stops the plan.** FigCraft keeps one collection of a name in a file, and counts a library's copies. The plan left the copies out, as Figma's local lists do, so a dry run promised to create the collections and the real run failed on the first. Both now stop before writing, and name `--library`.
+
+**What the build found.**
+
+- Measured with `figcraft-cli` 0.20.0, with its own fonts: a weight referenced, changed, without a face, made literal, referenced again, under a `fontStyle`, and named `semi-bold`, each run twice, and each second run planned nothing. `SemiBold`, `Semi Bold` and the bound style export the same pixels. A library with such a style, and a component wearing it, settle on the second run.
+- A style 0.1.21 wrote is written once more, for its binding.
+- The app was not run. An app older than 0.19.0, over the control port, refuses the binding.

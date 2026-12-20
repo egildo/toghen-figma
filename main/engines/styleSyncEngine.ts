@@ -90,7 +90,12 @@ export function wantedOf(styleType: StyleKind, props: Record<string, unknown>, b
   };
   if (styleType === 'TEXT') {
     const { fontFamily, fontStyle, ...rest } = props;
-    return { ...rest, fontName: { family: fontFamily, style: fontStyle }, boundVariables: bound(TEXT_FIELDS) };
+    const named = weightNamesFace && bindings.some(({ field }) => field === 'fontWeight');
+    return {
+      ...rest,
+      fontName: { family: fontFamily, ...(named ? {} : { style: fontStyle }) },
+      boundVariables: bound(TEXT_FIELDS),
+    };
   }
   if (styleType === 'EFFECT') {
     return {
@@ -158,10 +163,13 @@ const TEXT_FIELDS: Record<string, BindableField & { field: VariableBindableTextF
   lineHeight: { field: 'lineHeight', type: 'FLOAT' },
 };
 
-/** Whether the target binds a text style's weight: Figma does; FigCraft has no such binding, and asked for it, a style would never hold it. */
-let styleWeights = true;
-export function bindStyleWeights(on: boolean): void {
-  styleWeights = on;
+/**
+ * Whether a bound weight names the style's face by itself, as FigCraft's does: in FigCraft's own spelling, with the
+ * nearest face where the family has none of that weight, and in place of a bound `fontStyle`.
+ */
+let weightNamesFace = false;
+export function nameFaceByWeight(on: boolean): void {
+  weightNamesFace = on;
 }
 
 /** A shadow layer's member → the effect field it binds to. `blur` is Figma's `radius`. */
@@ -226,7 +234,9 @@ function planBindings(
       spec = address ? EFFECT_FIELDS[address[2]] : undefined;
       index = Number(address?.[1] ?? 0);
     }
-    if (!spec || (spec.field === 'fontWeight' && !styleWeights)) continue;
+    // A `fontStyle` member names the face, so the weight is not bound where it would name another.
+    if (!spec || (spec.field === 'fontWeight' && weightNamesFace && (token.value as Record<string, unknown>).fontStyle !== undefined))
+      continue;
 
     const variable = variableFor(to);
     const type = variable?.resolvedType ?? pendingType(to);
@@ -373,6 +383,7 @@ export class StyleSyncEngine {
       // A stack is a fallback: the first family Figma lists with the style asked for. A later one is said, and
       // leaves the family unbound, since the variable holds the first.
       let fellBack = false;
+      let faceless = false;
       const asked = { ...props };
       if (route.styleType === 'TEXT') {
         const stack = fontStack((token.value as Record<string, unknown>).fontFamily);
@@ -396,7 +407,8 @@ export class StyleSyncEngine {
           if (weight !== undefined && held !== undefined && (held === 'Regular' || weightOf(held) === weight)) asked.fontStyle = held;
           operations.push({ kind: 'WARNING', message: fallbackNote(path, choice), path });
         }
-        if (fontWeight !== undefined && fontStyle === undefined && (weight === undefined || weightOf(choice.style) !== weight))
+        faceless = fontWeight !== undefined && fontStyle === undefined && (weight === undefined || weightOf(choice.style) !== weight);
+        if (faceless)
           operations.push({
             kind: 'WARNING',
             message: `"${path}.fontWeight" is ${String(fontWeight)}, and "${choice.family}" has no face of that weight listed, so the style is "${choice.style}".`,
@@ -408,7 +420,9 @@ export class StyleSyncEngine {
       for (const message of warnings) {
         operations.push({ kind: 'WARNING', message, path });
       }
-      const written = fellBack ? bindings.filter((binding) => binding.field !== 'fontFamily') : bindings;
+      const written = bindings.filter(
+        ({ field }) => !(fellBack && field === 'fontFamily') && !(faceless && weightNamesFace && field === 'fontWeight'),
+      );
 
       const stamped = styleIndex.byToken[keyOf(route.styleType, path)];
       const found = stamped ?? styleIndex.byNameAndType[keyOf(route.styleType, styleName)];

@@ -79,6 +79,15 @@ function codeSyntaxOperation(variableId: string, value: string, path: string): O
   return { kind: 'SET_CODE_SYNTAX', variableId, platform: 'WEB', value, path };
 }
 
+/**
+ * The collection names the target refuses, though no collection of the file's own has them. FigCraft keeps one collection
+ * of a name, a library's copy included; Figma refuses none.
+ */
+let takenNames: () => Promise<readonly string[]> = async () => [];
+export function collectionsTaken(names: (() => Promise<readonly string[]>) | undefined): void {
+  takenNames = names ?? (async () => []);
+}
+
 export class VariableSyncEngine {
   /**
    * Builds a variable sync plan: the sum, a base collection and a collection per modifier.
@@ -154,6 +163,16 @@ export class VariableSyncEngine {
     const base = standing.get(collectionName) as CollectionStanding;
     if (builtEarlier(base)) {
       return stopped((closedBecause(base) as { message: string }).message);
+    }
+
+    const taken = await takenNames();
+    const refused = sum.collections.filter(({ name }) => !standing.get(name)?.existing && taken.includes(name));
+    if (refused.length > 0) {
+      const names = refused.map(({ name }) => `"${name}"`).join(', ');
+      return stopped(
+        `This file uses a library that has ${refused.length === 1 ? 'a collection' : 'collections'} named ${names}, and FigCraft keeps ` +
+          `one collection of a name in a file. To write these variables into the library, name it with --library.`,
+      );
     }
 
     for (const spec of sum.collections) {

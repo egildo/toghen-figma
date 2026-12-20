@@ -22,7 +22,8 @@ import { basename, dirname, resolve } from 'node:path';
 import { connect as connectSocket, type Socket } from 'node:net';
 import * as handlers from '../main/handlers/index.js';
 import { labelForOperation, writeOperationsWith } from '../main/engines/operationExecutor.js';
-import { bindStyleWeights } from '../main/engines/styleSyncEngine.js';
+import { nameFaceByWeight } from '../main/engines/styleSyncEngine.js';
+import { collectionsTaken } from '../main/engines/variableSyncEngine.js';
 import { writeComponentsWith } from '../main/components/run.js';
 import { pinLibraryModes } from '../main/components/resolve.js';
 import type { Operation } from '../shared/operations.js';
@@ -904,7 +905,8 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
     }
     changed = false;
   };
-  return { figma, write, flush, loadScene, flushScene };
+  const copiedCollections = async () => ((await fresh()).copies?.collections ?? []).map(({ name }) => name);
+  return { figma, write, flush, loadScene, flushScene, copiedCollections };
 }
 
 /** A bridge to one pinned file: the plugin's handlers, run here, reading and writing that file. */
@@ -962,7 +964,8 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
     writeOperationsWith(write);
     writeComponentsWith(writer);
     pinLibraryModes(true);
-    bindStyleWeights(false);
+    collectionsTaken(target.copiedCollections);
+    nameFaceByWeight(true);
   };
   activate();
 
@@ -1021,7 +1024,8 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
         writeOperationsWith(undefined);
         writeComponentsWith(undefined);
         pinLibraryModes(false);
-        bindStyleWeights(true);
+        nameFaceByWeight(false);
+        collectionsTaken(undefined);
         delete global.figma;
       }
       if (owns) control.close();
