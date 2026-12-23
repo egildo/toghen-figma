@@ -393,6 +393,37 @@ describe('the stamps in FigCraft, kept on a page', () => {
     }
   });
 
+  it('reads the file as often for many tokens as for few, and stamps them all', async () => {
+    const listsFor = async (count: number) => {
+      const size = Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`s${i}`, { $type: 'dimension', $value: { value: i, unit: 'px' } }]),
+      );
+      const file = JSON.stringify({
+        version: '2025-11-01',
+        name: 'Demo',
+        sets: { base: { sources: [{ size }] } },
+        resolutionOrder: [{ $ref: '#/sets/base' }],
+      });
+      const fake = await startFakeFigcraft();
+      let said = '';
+      const io: Io = {
+        cwd: here,
+        readFile: () => file,
+        stdout: (text) => (said += text),
+        stderr: (text) => (said += text),
+        pairingFile: join(here, 'never-written'),
+      };
+      try {
+        assert.equal(await main(['variables', 'sizes.resolver.json', '--figcraft', String(fake.port)], io), 0, said);
+        assert.deepEqual([fake.tabs[0].variables.length, record(fake).size], [count, count]);
+        return fake.lists;
+      } finally {
+        await fake.close();
+      }
+    };
+    assert.equal(await listsFor(40), await listsFor(4));
+  });
+
   it('drops an entry whose id FigCraft gave to another kind of object, or to nothing', () => {
     const stamps = readRecord(
       recordText(

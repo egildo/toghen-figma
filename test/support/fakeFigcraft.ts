@@ -59,6 +59,8 @@ export interface FakeFigcraft {
   labels: string[];
   /** The ids each `node.get` asked for, in order: what the run read. */
   gets: number[];
+  /** How often the whole list of variables was asked for. */
+  lists: number;
   /** A command the fake refuses, for a test of a run that fails partway. */
   refuse?: string;
   /** Called after every request, for a test that moves tabs between them. */
@@ -495,6 +497,7 @@ export async function startFakeFigcraft(
     active: 0,
     labels: [],
     gets: [],
+    lists: 0,
     disk: new Map(),
     close: async () => {},
   };
@@ -598,6 +601,7 @@ export async function startFakeFigcraft(
       case 'text.fonts':
         return params.family ? (fonts[params.family] ?? []) : Object.keys(fonts);
       case 'variable.list':
+        fake.lists += 1;
         return { collections: f.collections.map(unhidden), variables: f.variables.map(unhidden) };
       case 'style.list': {
         const valueOf = (id: string): unknown => {

@@ -774,7 +774,8 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
   const stylesOf = async (type: string) => (await fresh()).styles.filter((style) => style.type === type);
 
   const write = async (op: Operation): Promise<string | undefined> => {
-    await fresh();
+    // The two that look something up in the listing. Any other is written as it is: a listing holds every variable and style.
+    if (op.kind === 'DELETE_MODE' || op.kind === 'UPDATE_STYLE') await fresh();
     if (
       op.kind === 'DELETE_MODE' &&
       view!.collections.find((collection) => collection.id === op.collectionId)?.defaultModeId === op.modeId

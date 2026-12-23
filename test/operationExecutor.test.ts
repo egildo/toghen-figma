@@ -6,8 +6,9 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { executeOperation, labelForOperation } from '../main/engines/operationExecutor.js';
+import { executeOperation, labelForOperation, writeOperationsWith } from '../main/engines/operationExecutor.js';
 import { runOperations } from '../main/engines/batchRunner.js';
+import { getStamp } from '../main/components/stamp.js';
 import type { Operation } from '../shared/operations.js';
 import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from './support/figmaMock.js';
 
@@ -375,6 +376,82 @@ describe('batchRunner — failure semantics', () => {
     // The plan-time check in `planSymbols` reports this before a run starts;
     // this is the backstop for a plan that reached execution anyway.
     assert.equal(summary.failed, 1);
+  });
+});
+
+describe('batchRunner — operations written by another target', () => {
+  useFigmaMock();
+
+  const create = (name: string): Operation => ({
+    kind: 'CREATE_VARIABLE',
+    symbolicId: `$var:Demo/${name}`,
+    collectionId: 'unused by this writer',
+    path: name,
+    variableType: 'FLOAT',
+    tokenPath: `Demo.${name}`,
+  });
+
+  /** Runs `ops` with a writer that makes each variable in the mock, but for those `write` answers for itself. */
+  const run = async (
+    mock: FigmaMockHandle,
+    ops: Operation[],
+    write: (name: string) => string | undefined,
+    signal?: { aborted: boolean },
+  ) => {
+    writeOperationsWith(async (op) => {
+      if (op.kind !== 'CREATE_VARIABLE') throw new Error(`unexpected ${op.kind}`);
+      return (
+        write(op.path) ??
+        figma.variables.createVariable(op.path, mock.collections()[0] as unknown as VariableCollection, op.variableType).id
+      );
+    });
+    try {
+      return await runOperations(ops, { onProgress: noProgress, signal });
+    } finally {
+      writeOperationsWith(undefined);
+    }
+  };
+  const stamped = (mock: FigmaMockHandle, name: string) => getStamp(mock.variable('Demo', name) as unknown as Variable)?.is.token;
+
+  it('stamps after the last write, and fails the one it cannot stamp without ending the run', async () => {
+    const mock = createFigmaMock().withCollection('Demo', ['default']).install();
+    const before: unknown[] = [];
+
+    const summary = await run(mock, [create('a'), create('gone'), create('b')], (name) => {
+      if (name === 'b') before.push(stamped(mock, 'a'));
+      return name === 'gone' ? 'VariableID:gone' : undefined;
+    });
+
+    assert.deepEqual(before, [undefined], 'nothing is stamped while the writes go on');
+    assert.deepEqual(
+      summary.results.map((result) => [result.status, result.reason]),
+      [
+        ['applied', undefined],
+        ['failed', 'Variable not found: VariableID:gone'],
+        ['applied', undefined],
+      ],
+    );
+    assert.deepEqual([summary.applied, summary.failed], [2, 1]);
+    assert.deepEqual([stamped(mock, 'a'), stamped(mock, 'b')], ['Demo.a', 'Demo.b']);
+  });
+
+  it('stamps what was written before a write failed and the run was cancelled', async () => {
+    const mock = createFigmaMock().withCollection('Demo', ['default']).install();
+    const signal = { aborted: false };
+
+    const summary = await run(
+      mock,
+      [create('a'), create('refused'), create('b')],
+      (name) => {
+        if (name !== 'refused') return undefined;
+        signal.aborted = true;
+        throw new Error('refused');
+      },
+      signal,
+    );
+
+    assert.deepEqual([summary.applied, summary.failed, summary.cancelled], [1, 1, 1]);
+    assert.equal(stamped(mock, 'a'), 'Demo.a');
   });
 });
 
