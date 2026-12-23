@@ -150,6 +150,16 @@ describe('a step that fails removes what it created: a new artboard', () => {
   });
 });
 
+/** Every field of every layer, as Figma holds it. */
+const drawn = (node: Node): unknown => ({
+  type: node.type,
+  name: node.name,
+  ...Object.fromEntries(
+    Object.keys(FIELDS).flatMap((field) => (field in node && field !== 'grid' ? [[field, String(JSON.stringify(node[field]))]] : [])),
+  ),
+  children: ('children' in node ? node.children : []).map(drawn),
+});
+
 describe('a step that fails removes what it created: a layer added or replaced', () => {
   useFigmaMock();
 
@@ -169,15 +179,6 @@ FRAME Sheet layoutMode=VERTICAL {
 `;
   const write = (mock: FigmaMockHandle, target: string, box: string) =>
     runFile(mock, file(target, box), { allowBreaking: true }, `sheet.${target === 'set' ? 'component' : 'artboard'}.kdl`);
-  /** Every field of every layer, as Figma holds it. */
-  const drawn = (node: Node): unknown => ({
-    type: node.type,
-    name: node.name,
-    ...Object.fromEntries(
-      Object.keys(FIELDS).flatMap((field) => (field in node && field !== 'grid' ? [[field, String(JSON.stringify(node[field]))]] : [])),
-    ),
-    children: ('children' in node ? node.children : []).map(drawn),
-  });
 
   for (const target of ['set', 'artboard'])
     for (const [kind, box] of Object.entries(LAYERS))
@@ -223,16 +224,22 @@ ${layers}
     ['a slot is added', '    FRAME First', '    FRAME First\n    SLOT Box'],
     ['a frame becomes a slot', `    FRAME Box${inside}`, `    SLOT Box${inside}`],
     ['a slot becomes a frame', `    SLOT Box${inside}`, `    FRAME Box${inside}`],
-    ['a frame becomes a text beside what it held', `    FRAME Box${inside}`, '    TEXT Box characters="t"\n    FRAME First\n    FRAME Last'],
+    [
+      'a frame becomes a text beside what it held',
+      `    FRAME Box${inside}`,
+      '    TEXT Box characters="t"\n    FRAME First\n    FRAME Last',
+    ],
   ];
   const tree = (node: Node): unknown => [node.type, node.name, ('children' in node ? node.children : []).map(tree)];
   const idsOf = (node: Node): string[] =>
-    node.children.flatMap((child: Node) => [...(/First|Last/.test(child.name) ? [child.id] : []), ...('children' in child ? idsOf(child) : [])]);
+    node.children.flatMap((child: Node) => [
+      ...(/First|Last/.test(child.name) ? [child.id] : []),
+      ...('children' in child ? idsOf(child) : []),
+    ]);
 
   for (const [what, before, after] of CHANGES)
     it(`whatever write fails, the next run finishes it with the layers it held: ${what}`, async () => {
-      const write = (mock: FigmaMockHandle, layers: string) =>
-        runFile(mock, file(layers), { allowBreaking: true }, 'sheet.component.kdl');
+      const write = (mock: FigmaMockHandle, layers: string) => runFile(mock, file(layers), { allowBreaking: true }, 'sheet.component.kdl');
       const start = async () => {
         const mock = createFigmaMock().install();
         return { mock, set: mock.node((await write(mock, before)).setId!) as Node };
@@ -323,4 +330,57 @@ FRAME Probe layoutMode=VERTICAL {
     await runFile(mock, sheet(8), {}, 'sheet.artboard.kdl');
     assert.deepEqual(padding(), [8, 8]);
   });
+
+  const PATCHES: Array<[what: string, before: string, after: string, hand?: (box: Node) => void]> = [
+    ['a side is given its first weight', '', 'width=(literal)80 opacity=(literal)0.5 strokeBottomWeight=(literal)2'],
+    ['a corner is given its own radius', 'cornerRadius=(literal)8', 'cornerRadius=(literal)8 topLeftRadius=(literal)2'],
+    ['a height changes beside a width that hugs', 'height=(literal)40', 'height=(literal)50 opacity=(literal)0.5'],
+    [
+      'a radius changes beside a corner a person changed',
+      'cornerRadius=(literal)8 topLeftRadius=(literal)2',
+      'cornerRadius=(literal)10 topLeftRadius=(literal)2 opacity=(literal)0.5',
+      (box) => {
+        box.topLeftRadius = 21;
+      },
+    ],
+  ];
+  for (const target of ['set', 'artboard'])
+    for (const [what, before, after, hand] of PATCHES)
+      it(`whatever write of a layer fails, the next run finishes it, and says no more than one run would: ${what}, ${target}`, async () => {
+        const file = (
+          fields: string,
+        ): string => `${target === 'set' ? 'component Sheet\nproperties {\n    VARIANT kind quiet\n}' : 'artboard Sheet'}
+FRAME Sheet layoutMode=VERTICAL {
+    FRAME Box layoutMode=HORIZONTAL layoutSizingHorizontal=HUG ${fields} {
+        strokes (literal)"#000000"
+    }
+}
+`;
+        const write = (mock: FigmaMockHandle, fields: string) =>
+          runFile(mock, file(fields), {}, `sheet.${target === 'set' ? 'component' : 'artboard'}.kdl`);
+        const start = async () => {
+          const mock = createFigmaMock().install();
+          const top = mock.node((await write(mock, before)).setId!) as Node;
+          const box = (target === 'set' ? top.children[0] : top).children[0];
+          hand?.(box);
+          return { mock, box };
+        };
+        const { mock: whole, box: wanted } = await start();
+        const built = whole.writes().length;
+        const { notes } = await write(whole, after);
+        const writes = whole
+          .writes()
+          .slice(built)
+          .map(({ api }) => api);
+        for (const [at, api] of writes.entries()) {
+          // A write whose stamp Figma did not take cannot be told from an edit by hand.
+          if (api === 'node.setSharedPluginData') continue;
+          const { mock, box } = await start();
+          const nth = writes.slice(0, at + 1).filter((other) => other === api).length;
+          mock.failOn(api, nth);
+          await assert.rejects(write(mock, after), /injected failure/, `${api} ${nth}`);
+          assert.deepEqual((await write(mock, after)).notes, notes, `${api} ${nth}`);
+          assert.deepEqual(drawn(box), drawn(wanted), `${api} ${nth}`);
+        }
+      });
 });

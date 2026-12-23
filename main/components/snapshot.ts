@@ -48,7 +48,7 @@ async function receiptAndReported(
   for (const field of Object.keys(BOUND_BY_PARTS)) if (APART.includes(receipt[field])) receipt[field] = '';
   const fields = Object.keys(receipt).filter((field) => receipt[field] !== '');
   const read = async (names: string[]) => {
-    const reported = receiptOf(await reportedOf(node, names));
+    const reported = receiptOf(await reportedOf(node, names, Object.keys(receipt)));
     const orphaned = await orphanedOf(stamp.bound, receipt, reported);
     return { receipt, reported, ...(orphaned.length > 0 ? { orphaned } : {}) };
   };

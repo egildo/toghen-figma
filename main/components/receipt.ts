@@ -40,11 +40,15 @@ import {
 import type { Resolved } from './resolve.js';
 import { receiptOf, stampOn, updateStamp, type BoundVariable } from './stamp.js';
 
-/** A layer Toghen wrote in this run, and the fields it wrote: every field it declares when `fields` is absent. */
+/**
+ * A layer Toghen wrote in this run, and the fields it wrote: every field it declares when `fields` is absent. `stopped` when
+ * a write of it failed: a field its receipt never had may not have been reached, and is written again.
+ */
 export interface Written {
   node: SceneNode;
   layer: Layer;
   fields?: string[];
+  stopped?: boolean;
 }
 
 /** A component as both sides name it: a variant by its set, since a `set` on an artboard's instance picks the variant. */
@@ -214,7 +218,7 @@ export function expectedOf(layer: Layer, resolved: Resolved, wiring: Wiring): Re
  * now: one it stopped declaring was reported once and leaves it.
  */
 export async function stampReceipts(written: Written[]): Promise<void> {
-  for (const { node, layer, fields } of written) {
+  for (const { node, layer, fields, stopped } of written) {
     if (node.removed) continue;
     const names = fieldNames(layer);
     const reported = await reportedOf(node, fields ?? names, names);
@@ -224,7 +228,7 @@ export async function stampReceipts(written: Written[]): Promise<void> {
     const receipt: Record<string, string> = {};
     const bound: Record<string, BoundVariable[]> = {};
     for (const name of names) {
-      receipt[name] = now[name] ?? held[name] ?? '';
+      receipt[name] = stopped && !held[name] ? '' : (now[name] ?? held[name] ?? '');
       const variables = name in reported ? await boundIn(reported[name]) : stamp?.bound?.[name];
       if (variables && variables.length > 0) bound[name] = variables;
     }

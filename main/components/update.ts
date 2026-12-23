@@ -8,7 +8,7 @@
  * so that a layer can be wired to a property the same run added.
  */
 
-import { keyName, renameAxis } from '../../shared/components/diff.js';
+import { fieldNames, keyName, renameAxis } from '../../shared/components/diff.js';
 import type { GridPlacement, Layer, Member, SetField, Value } from '../../shared/components/model.js';
 import type { Desired, Step } from '../../shared/components/steps.js';
 import {
@@ -315,6 +315,27 @@ async function swapComponent(build: Build, instance: InstanceNode, layer: Layer)
   if (current?.id !== wanted.id) instance.swapComponent(wanted);
 }
 
+/**
+ * Writes fields of a layer that exists, and gives back what the writes took from those a person changed (`kept`), also when
+ * one fails. Every other field of a layer left half written is the run's: what a write took from it, as a resize takes a
+ * sizing, is no edit by hand.
+ */
+async function rewrite(build: Build, entry: Written, kept: readonly string[] = [], writes: () => Promise<void>): Promise<void> {
+  const giveBack = holdKept(entry.node, kept);
+  build.written.push(entry);
+  await orStampWhatItWrote(
+    async () => {
+      await writes();
+      await giveBack();
+    },
+    async () => {
+      entry.stopped = true;
+      entry.fields = fieldNames(entry.layer).filter((field) => !kept.includes(field));
+      await giveBack();
+    },
+  );
+}
+
 /** What the steps that change a layer need to find the member (or the artboard) they are in. */
 interface LayerContext {
   member(id: string): Promise<{ node: Container; layers: Map<string, SceneNode> }>;
@@ -462,12 +483,11 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       if (!node) throw new Error(`member "${step.member}": the layer "${step.layer.address}" is no longer in the file`);
       const b = build(owner);
       const only = withResets(step.layer, step.fields, step.kept);
-      const giveBack = holdKept(node as SceneNode, step.kept ?? []);
       // Its receipt follows once the run's writes are done, or once one fails: one the file stopped declaring was reported and leaves it.
-      b.written.push({ node: node as SceneNode, layer: step.layer, fields: [...only, ...(step.restamp ?? [])] });
-      await settle(b, node as SceneNode, step.layer, layers, only);
-      await applyFields(b, node as SceneNode, step.layer, root, only, step.kept);
-      await giveBack();
+      await rewrite(b, { node: node as SceneNode, layer: step.layer, fields: [...only, ...(step.restamp ?? [])] }, step.kept, async () => {
+        await settle(b, node as SceneNode, step.layer, layers, only);
+        await applyFields(b, node as SceneNode, step.layer, root, only, step.kept);
+      });
       // A layer a designer renamed is still found by stamp, and gets the file's name back.
       node.name = root && !artboard ? step.member : nameOfLayer(step.layer);
       layers.set(step.layer.address, node as SceneNode);
@@ -484,16 +504,15 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       // Its receipt follows once the run's writes are done, so a real run holds the new component's and the next plans nothing.
       const set = Object.keys((layer.fields.set as SetField | undefined) ?? {}).map((name) => `set ${name}`);
       const only = withResets(layer, ['component', ...set], step.kept);
-      b.written.push({ node, layer, fields: [...only] });
-      const giveBack = holdKept(node, step.kept ?? []);
-      // Off the property it was wired to, then the swap where the component differs. Figma keeps an instance's own values
-      // across a swap by heuristics of its own, so what the file sets is written again, then the sizing.
-      await applyFields(b, node, layer, false, new Set(['component']));
-      await swapComponent(b, node, layer);
-      only.delete('component');
-      await settle(b, node, layer, layers, only);
-      await applyFields(b, node, layer, false, only, step.kept);
-      await giveBack();
+      await rewrite(b, { node, layer, fields: [...only] }, step.kept, async () => {
+        // Off the property it was wired to, then the swap where the component differs. Figma keeps an instance's own values
+        // across a swap by heuristics of its own, so what the file sets is written again, then the sizing.
+        await applyFields(b, node, layer, false, new Set(['component']));
+        await swapComponent(b, node, layer);
+        only.delete('component');
+        await settle(b, node, layer, layers, only);
+        await applyFields(b, node, layer, false, only, step.kept);
+      });
       updated.add(step.member);
       break;
     }

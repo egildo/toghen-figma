@@ -39,10 +39,13 @@ const DIMENSIONS = Object.keys(FIELDS).filter(
     FIELDS[name].value === 'dimension' && name !== 'strokeWeight' && !BOUND_BY_PARTS.strokeWeight.includes(name) && !(name in TEXT_FIELDS),
 );
 
-/** Whether a layer has had no weight from Toghen, whole or a side's: a file that then gives only a side means the other sides are none. */
+/**
+ * Whether a layer has had no weight from Toghen, whole or a side's: a file that then gives only a side means the other sides
+ * are none. One a run stopped before it wrote has no hash (`stampReceipts`).
+ */
 export const sidesAreNew = (node: SceneNode): boolean => {
   const receipt = stampOn(node)?.receipt ?? {};
-  return !('strokeWeight' in receipt) && !BOUND_BY_PARTS.strokeWeight.some((side) => side in receipt);
+  return !receipt.strokeWeight && !BOUND_BY_PARTS.strokeWeight.some((side) => receipt[side]);
 };
 
 /** The font a new text node starts with, loaded before any text is written. // unmeasured: which font that is; Inter Regular is the usual answer */
