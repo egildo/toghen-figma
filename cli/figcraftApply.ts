@@ -11,7 +11,7 @@
  * write, a dry run included.
  */
 
-import { bare, keyName, parseCombination, placed, renameAxis, slotKey } from '../shared/components/diff.js';
+import { bare, keyName, placed, renameAxis, slotKey } from '../shared/components/diff.js';
 import { FIELDS } from '../shared/components/fields.js';
 import type {
   ComponentRef,
@@ -44,7 +44,7 @@ import { stampReceipts, type Written } from '../main/components/receipt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
 import { stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
-import { keepsChildren, orStampWhatItWrote, type Updated } from '../main/components/update.js';
+import { keepsChildren, orStampWhatItWrote, variantFor, type Updated } from '../main/components/update.js';
 import { reportedBy, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
 import { splitKey } from './figcraftLibrary.js';
@@ -827,26 +827,6 @@ async function stampAll(target: Target, scene: Scene, wrote: Wrote[], label: str
   }
   await stampReceipts(written);
   await target.flush(label);
-}
-
-/**
- * The variant of its new component an instance is swapped to: the one that holds most of the variant values it shows,
- * with what the file `writes` next in place of its own, then most of the default's. `instance.swap` shows exactly the
- * component it is given, and a variant set after it drops the instance's own fields where the two variants differ
- * (measured 23 December 2026, 0.20.0 and 0.21.0).
- */
-function variantFor(main: ComponentNode, instance: InstanceNode, layer: Layer, writes: readonly string[]): ComponentNode {
-  if (main.parent?.type !== 'COMPONENT_SET') return main;
-  const valuesOf = (variant: BaseNode): Map<string, unknown> => new Map(parseCombination(variant.name) ?? []);
-  const wanted = new Map<string, unknown>(Object.entries(instance.componentProperties).map(([name, { value }]) => [name, value]));
-  for (const [name, { value }] of Object.entries((layer.fields.set as SetField | undefined) ?? {}))
-    if (writes.includes(`set ${name}`)) wanted.set(name, value);
-  const agrees = (variant: BaseNode, values: Map<string, unknown>): number =>
-    [...valuesOf(variant)].filter(([axis, value]) => String(values.get(axis)) === value).length;
-  const usual = valuesOf(main);
-  return ([...main.parent.children] as ComponentNode[]).sort(
-    (one, other) => agrees(other, wanted) - agrees(one, wanted) || agrees(other, usual) - agrees(one, usual),
-  )[0];
 }
 
 const pageSelect = (batch: Batch, page: { id: string }): void => void batch.add('page.select', { id: Number(page.id) });

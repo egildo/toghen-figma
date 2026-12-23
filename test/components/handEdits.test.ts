@@ -218,6 +218,17 @@ FRAME ${name} width=(literal)60 height=(literal)20 {
     }
   });
 
+  it('leaves the variant a person chose, which the file does not say, on an instance whose component the file changes', async () => {
+    const mock = await start();
+    const file = (component: string): string => `artboard Card\nFRAME Card {\n    INSTANCE Tag component=${component}\n}\n`;
+    const { setId } = await runFile(mock, file('Badge'), {}, 'card.artboard.kdl');
+    const [instance] = (mock.node(setId!) as Node).children;
+    instance.setProperties({ Kind: 'tag' });
+    await runFile(mock, file('Chip'), {}, 'card.artboard.kdl');
+    const main = await instance.getMainComponentAsync();
+    assert.deepEqual([main.parent.name, main.name], ['Chip', 'Kind=tag']);
+  });
+
   // What a FigCraft command takes with it beyond the field it writes: the layer, what the file changes, what a person
   // changed, how, and where the file shows it.
   const IN_FIGCRAFT: Array<[what: string, file: string, hand: string, edit: (node: Held) => unknown, read: (node: Held) => unknown]> = [

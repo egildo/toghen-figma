@@ -8,7 +8,7 @@
  * so that a layer can be wired to a property the same run added.
  */
 
-import { fieldNames, keyName, renameAxis } from '../../shared/components/diff.js';
+import { fieldNames, keyName, parseCombination, renameAxis } from '../../shared/components/diff.js';
 import type { GridPlacement, Layer, Member, SetField, Value } from '../../shared/components/model.js';
 import type { Desired, Step } from '../../shared/components/steps.js';
 import {
@@ -303,14 +303,36 @@ function isInside(node: BaseNode, outer: BaseNode): boolean {
 export const keepsChildren = (layer: Layer, old: BaseNode): boolean =>
   (layer.kind === 'FRAME' || layer.kind === 'SLOT') && 'children' in old && old.type !== 'INSTANCE';
 
+/**
+ * The variant of its new component an instance is swapped to: the one that holds most of the variant values it shows,
+ * with what the file `writes` next in place of its own, then most of the default's. FigCraft's `instance.swap` shows
+ * exactly the component it is given, and a variant set after it drops the instance's own fields where the two variants
+ * differ (measured 23 December 2026, 0.20.0 and 0.21.0). Documented: Figma's `swapComponent` makes the component it is
+ * given the instance's own. unmeasured: whether it keeps a variant all the same.
+ */
+export function variantFor(main: ComponentNode, instance: InstanceNode, layer: Layer, writes: readonly string[]): ComponentNode {
+  if (main.parent?.type !== 'COMPONENT_SET') return main;
+  const valuesOf = (variant: BaseNode): Map<string, unknown> => new Map(parseCombination(variant.name) ?? []);
+  const wanted = new Map<string, unknown>(Object.entries(instance.componentProperties).map(([name, { value }]) => [name, value]));
+  for (const [name, { value }] of Object.entries((layer.fields.set as SetField | undefined) ?? {}))
+    if (writes.includes(`set ${name}`)) wanted.set(name, value);
+  const agrees = (variant: BaseNode, values: Map<string, unknown>): number =>
+    [...valuesOf(variant)].filter(([axis, value]) => String(values.get(axis)) === value).length;
+  const usual = valuesOf(main);
+  return ([...main.parent.children] as ComponentNode[]).sort(
+    (one, other) => agrees(other, wanted) - agrees(one, wanted) || agrees(other, usual) - agrees(one, usual),
+  )[0];
+}
+
 /** An instance whose component the locator now answers with another (the file named another, or the lock another key) is swapped to it. */
-async function swapComponent(build: Build, instance: InstanceNode, layer: Layer): Promise<void> {
+async function swapComponent(build: Build, instance: InstanceNode, layer: Layer, writes: readonly string[]): Promise<void> {
   const value = layer.fields.component as Value | undefined;
   if (!value || value.kind === 'property') return;
-  const wanted =
+  const main =
     value.kind === 'key'
       ? build.resolved.component({ key: value.key })
       : build.resolved.component({ name: String((value as { value: string }).value) });
+  const wanted = variantFor(main, instance, layer, writes);
   const current = await instance.getMainComponentAsync();
   if (current?.id !== wanted.id) instance.swapComponent(wanted);
 }
@@ -320,17 +342,12 @@ async function swapComponent(build: Build, instance: InstanceNode, layer: Layer)
  * one fails. Every other field of a layer left half written is the run's: what a write took from it, as a resize takes a
  * sizing, is no edit by hand.
  */
-async function rewrite(
-  build: Build,
-  entry: Written,
-  kept: readonly string[] = [],
-  writes: (giveBack: () => Promise<void>) => Promise<void>,
-): Promise<void> {
+async function rewrite(build: Build, entry: Written, kept: readonly string[] = [], writes: () => Promise<void>): Promise<void> {
   const giveBack = holdKept(entry.node, kept);
   build.written.push(entry);
   await orStampWhatItWrote(
     async () => {
-      await writes(giveBack);
+      await writes();
       await giveBack();
     },
     async () => {
@@ -511,13 +528,11 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       // Its receipt follows once the run's writes are done, so a real run holds the new component's and the next plans nothing.
       const set = Object.keys((layer.fields.set as SetField | undefined) ?? {}).map((name) => `set ${name}`);
       const only = withResets(layer, ['component', ...set], step.kept);
-      await rewrite(b, { node, layer, fields: [...only] }, step.kept, async (giveBack) => {
+      await rewrite(b, { node, layer, fields: [...only] }, step.kept, async () => {
         // Off the property it was wired to, then the swap where the component differs. Figma keeps an instance's own values
-        // across a swap by heuristics of its own, so what the file sets is written again, then the instance's own fields,
-        // which the variant a person chose may take: that one goes back first.
+        // across a swap by heuristics of its own, so what the file sets is written again, then the instance's own fields.
         await applyFields(b, node, layer, false, new Set(['component']));
-        await swapComponent(b, node, layer);
-        await giveBack();
+        await swapComponent(b, node, layer, [...only]);
         only.delete('component');
         await settle(b, node, layer, layers, only);
         await applyFields(b, node, layer, false, only, step.kept);
