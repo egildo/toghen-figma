@@ -410,8 +410,8 @@ Figma's own model is the sum. A frame sets a mode **per collection**, and its
 children inherit each independently; an alias across collections resolves at the
 node that uses it (`variable.resolveForConsumer(node)`, measured; lib's
 [specs](https://codeberg.org/Toghen/lib/src/branch/main/specs.md#the-two-consumers-of-the-chain)). That is the
-model lib's per-modifier queries were built for: `contextsOf`, `dependsOn`,
-`step`, `valueAt`, read from `collection.resolver`.
+model lib's per-modifier queries were built for: `contextsOf`, `dependsOn` and
+`valueAt`, read from `collection.resolver`.
 
 **The collections.**
 

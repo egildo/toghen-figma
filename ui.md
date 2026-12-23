@@ -520,8 +520,8 @@ native. The fonts are spliced in as data URIs: Geist and Geist Mono from the
 
 This package's `build.mjs` reads that file and puts it in the window's first
 `<style>`; `ui/styles.css` is the second. Both go through esbuild first, in
-every build, which drops their comments and whitespace and lowers nothing: its
-target is the Chromium of Figma's desktop app. Nothing generated is committed. The
+every build, which drops their whitespace and their comments, except a notice (`/*! … */`),
+and lowers nothing: its target is the Chromium of Figma's desktop app. Nothing generated is committed. The
 design system's `test/build.test.ts` reads the written CSS, since the build
 cannot see a value that resolves and serialises badly, and this package's
 `test/uiStyles.test.ts` reads the installed one.
