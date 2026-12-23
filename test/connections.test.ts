@@ -22,7 +22,10 @@ after(() => rmSync(folder, { recursive: true, force: true }));
 process.env.FIGCRAFT_CONTROL_DIR = folder;
 delete process.env.FIGCRAFT_CONTROL_TOKEN;
 
-/** A stand-in for `figcraft-cli`, written as an executable script: `body` runs as `figcraft-cli mcp` would. */
+/**
+ * A stand-in for `figcraft-cli`, written as an executable script: `body` runs as `figcraft-cli mcp` would. One that fails
+ * sets `process.exitCode`: on a loaded machine, `process.exit` right after a write crashes Node 24.7 (SIGSEGV) now and then.
+ */
 function cliScript(name: string, body: string): string {
   const path = join(folder, name);
   writeFileSync(path, `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 });
@@ -326,7 +329,7 @@ describe('a headless figcraft-cli that does not answer as MCP', () => {
   it('starts it in a session of its own, with the folders of the files the run names, each once and only those there', {
     timeout: 5000,
   }, async () => {
-    const cli = cliScript('argued', 'process.stderr.write(JSON.stringify(process.argv.slice(2)));\nprocess.exit(3);');
+    const cli = cliScript('argued', 'process.stderr.write(JSON.stringify(process.argv.slice(2)));\nprocess.exitCode = 3;');
     const other = join(folder, 'other');
     mkdirSync(other);
     const error = await headless(file, cli, waits, [other, folder, join(folder, 'missing')]).then(
@@ -343,13 +346,23 @@ describe('a headless figcraft-cli that does not answer as MCP', () => {
   it('says all of what it said when it ended, not its last line', { timeout: 5000 }, async () => {
     const cli = cliScript(
       'refuses',
-      "process.stderr.write('error: the reason\\n\\nFor more information, try --help.\\n');\nprocess.exit(2);",
+      "process.stderr.write('error: the reason\\n\\nFor more information, try --help.\\n');\nprocess.exitCode = 2;",
     );
     await assert.rejects(headless(file, cli, waits), /refuses mcp ended \(exit 2\): error: the reason\n\nFor more information/);
   });
 
+  it('names the signal that ended it, where one did', { timeout: 5000 }, async () => {
+    const cli = cliScript('killed', "process.kill(process.pid, 'SIGKILL');");
+    await assert.rejects(headless(file, cli, waits), /killed mcp ended \(SIGKILL\)$/);
+  });
+
+  it('passes over a line that is null on its standard output, rather than throwing', { timeout: 5000 }, async () => {
+    const control = await headless(file, cliScript('nulls', `process.stdout.write('null\\n');\n${answering()}`), waits);
+    control.close();
+  });
+
   it('says which version it needs when the flag is one it does not know', { timeout: 5000 }, async () => {
-    const cli = cliScript('old', `process.stderr.write("error: unexpected argument '--headless' found\\n");\nprocess.exit(2);`);
+    const cli = cliScript('old', `process.stderr.write("error: unexpected argument '--headless' found\\n");\nprocess.exitCode = 2;`);
     await assert.rejects(headless(file, cli, waits), /old takes no --headless: a headless run needs figcraft-cli 0\.19\.0 or later/);
   });
 });

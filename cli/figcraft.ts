@@ -246,7 +246,7 @@ export function headless(
     byLine((line) => {
       let reply: { id?: number; result?: unknown; error?: { message: string } };
       try {
-        reply = JSON.parse(line);
+        reply = JSON.parse(line) ?? {};
       } catch {
         // MCP's stdio carries its messages and nothing else: what else is there is said, and the session goes.
         end(new Error(`${cli} mcp wrote what is not MCP on its standard output: "${line.slice(0, 200)}"`));
@@ -268,12 +268,12 @@ export function headless(
     ),
   );
   // On `close`, not `exit`, so that all it said has been read.
-  child.on('close', (code) =>
+  child.on('close', (code, signal) =>
     end(
       new Error(
         said.includes("unexpected argument '--headless'")
           ? `${cli} takes no --headless: a headless run needs figcraft-cli ${HEADLESS_SINCE} or later.`
-          : `${cli} mcp ended (exit ${code})${said.trim() ? `: ${said.trim()}` : ''}`,
+          : `${cli} mcp ended (${signal ?? `exit ${code}`})${said.trim() ? `: ${said.trim()}` : ''}`,
       ),
     ),
   );
