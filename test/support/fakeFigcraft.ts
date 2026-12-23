@@ -974,6 +974,8 @@ export async function startFakeFigcraft(
       case 'component.addProperty': {
         // An instance swap and a slot list their preferred values, `[]` for none (measured: `preferred: []`).
         const offers = params.type === 'instanceSwap' || params.type === 'slot' ? { preferred: params.preferred ?? [] } : {};
+        if (membersOf(f, params.id).some((member) => params.name in (member.componentPropertyDefinitions ?? {})))
+          throw new Error(`a property named \`${params.name}\` already exists`);
         for (const member of membersOf(f, params.id))
           member.componentPropertyDefinitions = {
             ...member.componentPropertyDefinitions,

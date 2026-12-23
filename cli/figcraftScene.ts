@@ -747,8 +747,10 @@ function viewerOf(
           const names = members.map((member) => member.name);
           if (new Set(names).size !== names.length || (names.length > 1 && names.some((name) => !combinationOf(name))))
             throw brokenSet(node.name);
-          const first = members[0] as unknown as { definitions(slots?: Unreported['slots']): ComponentPropertyDefinitions } | undefined;
-          const all: ComponentPropertyDefinitions = { ...first?.definitions(unreported().slots) };
+          // Each member lists the set's properties, but for a component a person moved into the set, which lists its own.
+          const all: ComponentPropertyDefinitions = {};
+          for (const member of members as unknown as Array<{ definitions(slots?: Unreported['slots']): ComponentPropertyDefinitions }>)
+            for (const [name, definition] of Object.entries(member.definitions(unreported().slots))) all[name] ??= definition;
           const axes = new Map<string, string[]>();
           for (const member of members)
             for (const [axis, value] of combinationOf(member.name) ?? []) axes.set(axis, [...new Set([...(axes.get(axis) ?? []), value])]);

@@ -670,3 +670,20 @@ describe('what FigCraft holds and does not list', () => {
         }
       });
 });
+
+describe('a component a person moved into the set, before its members', () => {
+  it('does not hide the set’s properties in FigCraft', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      const layers = '    TEXT Label characters=(property)Title';
+      const properties = '    TEXT Title default="One"\n';
+      await send(fake, 'set', layers, properties);
+      const set = fake.tabs[0].pages[0].children!.find((node) => node.name === 'Card')!;
+      set.children!.unshift({ id: 9000, type: 'COMPONENT', name: 'Tone=bare', x: 0, y: 0, width: 10, height: 10, children: [] });
+      assert.match(await send(fake, 'set', layers, properties), /"Tone=bare" .* was left alone/);
+      assert.equal(set.children!.length, 2);
+    } finally {
+      await fake.close();
+    }
+  });
+});
