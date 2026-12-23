@@ -398,7 +398,14 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
         throw new Error(`Style not found: ${op.styleId}`);
       }
 
-      writeStyle(style, op.props, await variablesFor(op.bindings), true);
+      const bound = await variablesFor(op.bindings);
+      try {
+        writeStyle(style, op.props, bound, true);
+      } catch (error) {
+        // Stamped as far as it was written, or the next plan reads what this left as an edit made in Figma, and keeps it.
+        setStamp(style, { is: { token: op.tokenPath }, receipt: styleReceipt(style) });
+        throw error;
+      }
       return style.id;
     }
 
