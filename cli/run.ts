@@ -11,7 +11,7 @@
  * lock (`copyKeys`).
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { load, Resolver, type ResolverDocument } from '@toghen/lib';
 import { namesOfFiles } from '../main/components/file.js';
@@ -364,15 +364,23 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
   }
   if (unreadable) return 1;
   // A FigCraft file the run saves at its end, the target headless and a library it builds, is saved into a folder that
-  // must be there already: found missing only at the save, it would lose the whole run.
+  // must be there already, and never through a link that leads nowhere, which FigCraft refuses (measured 24 December
+  // 2026, 0.20.0 and 0.21.0): found only at the save, either would lose the whole run.
   const builds = (args.figcraft !== undefined || args.figcraftFile !== undefined) && (args.entry !== undefined || args.files.length > 0);
   for (const [flag, file] of [
     ['--figcraft-file', args.figcraftFile],
     ['--library', builds ? args.library : undefined],
   ]) {
-    const folder = file === undefined ? undefined : dirname(resolve(io.cwd, file));
-    if (folder !== undefined && !existsSync(folder)) {
+    if (file === undefined) continue;
+    const path = resolve(io.cwd, file);
+    const folder = dirname(path);
+    if (!existsSync(folder)) {
       io.stderr(`${flag} ${file}: the folder ${folder} does not exist, so the run could not save the file there; nothing was written\n`);
+      return 1;
+    }
+    // What is on disk and leads to nothing is a link.
+    if (!existsSync(path) && lstatSync(path, { throwIfNoEntry: false })) {
+      io.stderr(`${flag} ${file}: a link to a file that does not exist, and FigCraft saves nothing through one; nothing was written\n`);
       return 1;
     }
   }

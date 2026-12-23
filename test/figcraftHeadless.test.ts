@@ -174,14 +174,21 @@ describe('a headless run into a .figcraft file', () => {
     assert.ok(!calls().some((call) => call.tool === 'save_file'));
   });
 
-  it('refuses a file, or a library, in a folder that is not there, before it starts figcraft-cli', async () => {
+  it('refuses a file, or a library, that could not be saved at the end, before it starts figcraft-cli', async () => {
     const missing = join(folder, 'missing');
-    for (const argv of [
-      ['sync', 'fixtures/sample.resolver.json', ...FILES, '--figcraft-file', join(missing, 'design.figcraft')],
-      ['sync', 'fixtures/sample.resolver.json', ...FILES, '--figcraft-file', file, '--library', join(missing, 'ds.figcraft')],
-    ]) {
+    const link = join(folder, 'link.figcraft');
+    symlinkSync('not-there.figcraft', link);
+    const noFolder = new RegExp(`the folder ${missing} does not exist, so the run could not save .* there; nothing was written`);
+    const noFile = /link\.figcraft: a link to a file that does not exist, and FigCraft saves nothing through one; nothing was written/;
+    const sync = ['sync', 'fixtures/sample.resolver.json', ...FILES, '--figcraft-file'];
+    for (const [argv, why] of [
+      [[...sync, join(missing, 'design.figcraft')], noFolder],
+      [[...sync, file, '--library', join(missing, 'ds.figcraft')], noFolder],
+      [[...sync, link], noFile],
+      [[...sync, file, '--library', link], noFile],
+    ] as const) {
       let stderr = '';
-      const code = await main(argv, {
+      const code = await main([...argv], {
         cwd: here,
         readFile: (path) => readFileSync(path, 'utf8'),
         stdout: () => {},
@@ -189,7 +196,7 @@ describe('a headless run into a .figcraft file', () => {
         pairingFile: join(here, 'never-written'),
       });
       assert.equal(code, 1);
-      assert.match(stderr, new RegExp(`the folder ${missing} does not exist, so the run could not save .* there; nothing was written`));
+      assert.match(stderr, why);
       assert.deepEqual(calls(), []);
     }
   });
