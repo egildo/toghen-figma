@@ -277,6 +277,22 @@ describe('the lock', () => {
       assert.deepEqual(loadLock().libraries, {});
     });
 
+    it('keeps a key of a library that is not enabled, and drops one an enabled library no longer has', async () => {
+      // Enabling is needed for the listing only: a key imports without it (measured behaviour §15).
+      const held = { 'lib/color/accent': K.accent, 'lib/space/lg': key(102) };
+      const locked = (by: LockedLibrary['by']): LockedLibrary => ({ by, components: {}, styles: {}, variables: { ...held } });
+      createFigmaMock().withLibrary(testLibrary()).install();
+      withLock({ libraries: { [LIBRARY]: locked('discovery'), 'Library Not Enabled': locked('command line') } });
+      keep();
+      await DISCOVER_VARIABLES();
+
+      const { libraries } = loadLock();
+      // The library is enabled, and has no space/lg.
+      assert.equal(libraries[LIBRARY].variables['lib/space/lg'], undefined);
+      assert.equal(libraries[LIBRARY].variables['lib/color/accent'], K.accent);
+      assert.equal(libraries['Library Not Enabled'].variables['lib/space/lg'], key(102));
+    });
+
     it('needs the design system loaded, which gives each token its collection', async () => {
       resetState();
       const mock = createFigmaMock().withLibrary(testLibrary()).install();

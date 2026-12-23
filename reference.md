@@ -471,6 +471,9 @@ row per token the kept files bind:
 | none has it | `NOTE`, `{<path>}: no enabled library has "<collection>/<name>".` |
 | the document has no such variable | `NOTE`, `{<path>} is not a variable of the loaded design system, so no library was looked in for it.` |
 
+A key the lock already holds for the variable is dropped from every library when two have it, and, when none has it,
+from the enabled ones only: a library that is not enabled lists nothing, and its keys still import.
+
 With no document loaded, discovery is an `ERROR` with `NO_RESOLVER`.
 
 **The locator's messages** (`main/components/resolve.ts`), among a run's problems, pending lines and notes:

@@ -57,6 +57,7 @@ export async function DISCOVER_VARIABLES(): Promise<void> {
 
   // Each enabled library's collections, and a collection's variables read once.
   const collections = await figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync();
+  const enabled = new Set(collections.map((collection) => collection.libraryName));
   const read = new Map<string, LibraryVariable[]>();
   const variablesOf = async (key: string): Promise<LibraryVariable[]> => {
     if (!read.has(key)) read.set(key, await figma.teamLibrary.getVariablesInLibraryCollectionAsync(key));
@@ -85,8 +86,10 @@ export async function DISCOVER_VARIABLES(): Promise<void> {
       for (const variable of await variablesOf(collection.key))
         if (variable.name === slot.name) matches.push({ library: collection.libraryName, key: variable.key });
     }
-    // A name that was a match before and is a choice now is no longer the lock's to answer.
-    if (matches.length !== 1) for (const library of Object.values(lock.libraries)) delete library.variables[id];
+    // A name that was a match before and is a choice now is no longer the lock's to answer. A name found nowhere is
+    // dropped from an enabled library, which no longer has it; a library not enabled is not listed, and its keys import.
+    for (const [name, library] of Object.entries(lock.libraries))
+      if (matches.length > 1 || (matches.length === 0 && enabled.has(name))) delete library.variables[id];
     if (matches.length === 0) {
       operations.push({ kind: 'NOTE', message: `{${path}}: no enabled library has "${id}".` });
       counts['not found'] += 1;

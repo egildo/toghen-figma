@@ -1467,7 +1467,9 @@ written only where a run could read it, never guessed. The manifest also asks fo
    `tokenPathToVariableName()`, one function, `variableSlots()` in `resolve.ts`), matched by both names against the
    enabled libraries' variables. A match in one library is written under its name (`by: 'discovery'`). **A match in
    two is a choice: listed as a row, never picked** (R10); nothing is written for it, a key written earlier is
-   dropped, and the person names the one to use in the overrides map. The rows go to the result surface
+   dropped, and the person names the one to use in the overrides map. **No match** drops a key written earlier from an
+   enabled library, which no longer has the variable, and keeps one from a library that is not enabled: enabling is
+   needed for the listing only, and the key still imports (measured, §15). The rows go to the result surface
    (`planType: 'discovery'`), one per token (R14). It needs the design system loaded, which gives the collections.
 2. **Components and styles, by the run that built the library, or the command line opening both files**
    (`LIBRARY_KEYS` and `LOCK_WRITE`, built 22 October 2026). The library file knows its own keys and publish status.

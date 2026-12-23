@@ -152,7 +152,7 @@ export interface MockLibrary {
   name: string;
   /** False: nothing of it imports, and it is not listed (§15). */
   published?: boolean;
-  /** False: not listed by `figma.teamLibrary`, though its keys import (unmeasured). */
+  /** False: not listed by `figma.teamLibrary`, though its keys import (§15). */
   enabled?: boolean;
   /** One mode each, `default`. */
   collections?: {
@@ -448,10 +448,11 @@ class FigmaMockBuilder {
   // -- Libraries (the lock) -------------------------------------------------
   //
   // Measured (measured behaviour §15): an unpublished key does not import, even in its own file, and fails with the
-  // message a key that never existed gives; `getPublishStatusAsync()` answers locally, `UNPUBLISHED`.
+  // message a key that never existed gives; `getPublishStatusAsync()` answers locally, `UNPUBLISHED`. A key imports from
+  // a library published but not enabled in the file.
   // unmeasured (§15): what a listed collection and variable look like beyond the typings (here, exactly the typed
-  // fields); whether a variable imports from a library published but not enabled in the file (here it does); whether a key survives a republish (here a
-  // key is fixed); what a library's imported style reads as its publish status (here `CURRENT`).
+  // fields); whether a key survives a republish (here a key is fixed); what a library's imported style reads as its
+  // publish status (here `CURRENT`).
 
   // The library file's own side, which the command line reads (`LIBRARY_KEYS`): its publish statuses, and its key.
   // unmeasured (§15 and §7): a status other than `UNPUBLISHED`, which needs a published library; and `figma.fileKey`
