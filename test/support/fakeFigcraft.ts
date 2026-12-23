@@ -804,7 +804,22 @@ export async function startFakeFigcraft(
           const page = f.pages.find((candidate) => candidate.id === id);
           // An empty value keeps its key, as FigCraft does (measured).
           if (page && params.props.pluginData) page.pluginData = { ...page.pluginData, ...params.props.pluginData };
-          else if (!page) setProps(layer(f, id), params.props);
+          else if (!page) {
+            const node = layer(f, id);
+            setProps(node, params.props);
+            // A visibility written to a layer wired to a property is the property's: its default, and every other layer
+            // wired to it. Characters and an instance's component stay the layer's own (measured 23 December 2026, 0.20.0
+            // and 0.21.0).
+            const wired = node.propertyReferences?.visible;
+            if (wired === undefined || params.props.visible === undefined) continue;
+            const main = ancestorsOf(f, id).find((above) => above.type === 'COMPONENT')!;
+            const set = ancestorsOf(f, main.id).find((above) => above.type === 'COMPONENT_SET');
+            for (const member of set ? membersOf(f, set.id) : [main]) {
+              member.componentPropertyDefinitions[wired].default = params.props.visible;
+              for (const { node: other } of walk(member.children ?? []))
+                if (other.propertyReferences?.visible === wired) other.visible = params.props.visible;
+            }
+          }
         }
         return { ok: true };
       }

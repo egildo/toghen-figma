@@ -222,15 +222,13 @@ interface Build {
   spec: SetSpec;
   /** Property name to its default, which a wired field shows. */
   defaults: Map<string, string | boolean>;
-  /** Wires to make once the set has its properties: a layer, the field, the property (or none, to unwire). */
-  wires: Array<{ ref: Ref; field: 'visible' | 'characters' | 'mainComponent'; property: string | null }>;
+  /** Wires to make once the set has its properties: a layer, the field, the property. */
+  wires: Array<{ ref: Ref; field: string; property: string }>;
   /** What fills a new instance's slot, made once the instance and its slot layer exist. */
   later: Array<{ instance: Ref; layer: Layer }>;
   /** Frames to make slots, and instances to expose, once they are inside a main component, which FigCraft requires. */
   slots: Array<{ ref: Ref; name: string }>;
   exposes: Array<{ ref: Ref; exposed: boolean }>;
-  /** An artboard's: no layer of it is in a component, so none is wired to a property, nor taken off one. */
-  artboard?: true;
 }
 
 /** A length as FigCraft takes one: pixels as a number, a percentage as `"150%"`, auto as `"auto"`. */
@@ -303,12 +301,9 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
     else if (v.kind === 'token') set({ [fc]: build.resolved.valueOf(v.path)!.value });
     else set({ [fc]: plainOf(v) });
   };
-  const wire = (field: 'visible' | 'characters' | 'mainComponent', name: string): void => {
-    const v = f[name] as Value | undefined;
-    if (v?.kind === 'property') {
-      build.wires.push({ ref, field, property: v.name });
-    } else if (!build.artboard && (v?.kind === 'literal' || (v?.kind === 'token' && only && !root)))
-      build.wires.push({ ref, field, property: null });
+  const wire = (name: string): void => {
+    const v = value(name);
+    if (v.kind === 'property') build.wires.push({ ref, field: WIRABLE[name], property: v.name });
   };
 
   if (has('layoutMode')) writePlain('layoutMode');
@@ -331,7 +326,7 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
       const v = value('characters');
       if (v.kind === 'token') bind('characters', build.resolved.variable(v.path).id);
       else set({ characters: v.kind === 'property' ? String(build.defaults.get(v.name)) : String(plainOf(v)) });
-      wire('characters', 'characters');
+      wire('characters');
     }
     for (const name of TEXT) {
       if (!has(name)) continue;
@@ -496,9 +491,9 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
     const v = value('visible');
     if (v.kind === 'token') bind('visible', build.resolved.variable(v.path).id);
     else set({ visible: v.kind === 'property' ? Boolean(build.defaults.get(v.name)) : plainOf(v) });
-    wire('visible', 'visible');
+    wire('visible');
   }
-  if (has('component')) wire('mainComponent', 'component');
+  if (has('component')) wire('component');
   if (has('isExposedInstance')) build.exposes.push({ ref, exposed: Boolean(plainOf(value('isExposedInstance'))) });
 
   if (has('modes')) {
@@ -544,6 +539,23 @@ function letGo(batch: Batch, build: Build, ref: Ref, layer: Layer, held?: FcNode
   const variants = main?.parent?.type === 'COMPONENT_SET' ? [...main.parent.children] : main ? [main] : [];
   const bound = new Set([...(held ? [held] : []), ...variants.map(reportedBy)].flatMap((node) => Object.keys(node.boundVariables ?? {})));
   for (const field of bound) if (lists.includes(field.split('/')[0])) batch.add('variable.bind', { ids: [ref], field, variable: null });
+}
+
+/** The fields a property drives, by the name each has in FigCraft's `propertyReferences` and `component.bindProperty`. */
+const WIRABLE: Record<string, string> = { visible: 'visible', characters: 'characters', component: 'mainComponent' };
+
+/**
+ * Takes the fields to write off the property each is wired to, unless the file wires it there. It goes before the write:
+ * FigCraft passes a visibility written to a wired layer on to the property's default and to every layer wired to it
+ * (measured 23 December 2026, 0.20.0 and 0.21.0).
+ */
+function unwire(batch: Batch, ref: Ref, layer: Layer, held: FcNode, only: ReadonlySet<string>): void {
+  for (const [name, field] of Object.entries(WIRABLE)) {
+    const wired = held.propertyReferences?.[field];
+    const v = layer.fields[name] as Value | undefined;
+    if (wired === undefined || !v || !only.has(name) || (v.kind === 'property' && v.name === wired)) continue;
+    batch.add('component.bindProperty', { layer: ref, property: null, field });
+  }
 }
 
 /** What the file declares of the fields FigCraft does not report, as Figma would hold them: a bound one is read from its binding instead. */
@@ -719,11 +731,11 @@ function slotRecord(batch: Batch, set: Ref, spec: SetSpec): void {
     batch.add('node.set', { ids: [set], props: { pluginData: { [UNREPORTED_KEY]: JSON.stringify({ slots }) } } });
 }
 
-function buildOf(resolved: Resolved, spec: SetSpec, artboard = false): Build {
+function buildOf(resolved: Resolved, spec: SetSpec): Build {
   const defaults = new Map<string, string | boolean>();
   for (const property of spec.properties)
     if (property.type === 'BOOLEAN' || property.type === 'TEXT') defaults.set(property.name, property.default as string | boolean);
-  return { resolved, spec, defaults, wires: [], slots: [], exposes: [], later: [], ...(artboard ? { artboard: true as const } : {}) };
+  return { resolved, spec, defaults, wires: [], slots: [], exposes: [], later: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -853,7 +865,7 @@ export function figcraftWriter(to: Target) {
 
   /** An artboard that does not exist yet: its frame and its layers, in one batch. */
   async function createArtboard(step: Extract<Step, { kind: 'CREATE_ARTBOARD' }>, resolved: Resolved): Promise<AppliedArtboard> {
-    const build = buildOf(resolved, { name: step.member.name, properties: [] }, true);
+    const build = buildOf(resolved, { name: step.member.name, properties: [] });
     const batch = new Batch();
     pageSelect(batch, resolved.page);
     const made: Array<{ ref: Ref; layer: Layer; is?: Identity }> = [];
@@ -888,7 +900,7 @@ export function figcraftWriter(to: Target) {
   async function updateSteps(rootId: string, steps: Step[], desired: Desired, resolved: Resolved, artboard: boolean): Promise<Updated> {
     const result: Updated = { created: [], updated: [], deleted: [], warnings: [] };
     const spec = desired.component;
-    const build = buildOf(resolved, spec, artboard);
+    const build = buildOf(resolved, spec);
     const wrote: Wrote[] = [];
     let scene = await target.scene();
     const root = scene.byId(rootId);
@@ -1149,6 +1161,7 @@ export function figcraftWriter(to: Target) {
           const only =
             step.kind === 'PATCH_LAYER' ? figcraftResets(layer, withResets(layer, [...step.fields, ...kept])) : new Set(['component']);
           const id = Number(step.nodeId);
+          unwire(batch, id, layer, reportedBy(scene.byId(step.nodeId)!), only);
           if (step.kind === 'SWAP_COMPONENT') {
             // The patch that follows a swap writes what the file changed of the instance's properties.
             const next = plan.find((other) => other.kind === 'PATCH_LAYER' && other.nodeId === step.nodeId);

@@ -27,8 +27,8 @@ ${layers}
 }
 `;
 
-const write = (mock: FigmaMockHandle, target: Target, layers: string): Promise<CompactReport & { setId?: string }> =>
-  runFile(mock, card(target, layers), { allowBreaking: true }, target === 'set' ? 'card.component.kdl' : 'card.artboard.kdl');
+const write = (mock: FigmaMockHandle, target: Target, layers: string, properties?: string): Promise<CompactReport & { setId?: string }> =>
+  runFile(mock, card(target, layers, properties), { allowBreaking: true }, target === 'set' ? 'card.component.kdl' : 'card.artboard.kdl');
 
 const rootOf = (mock: FigmaMockHandle, target: Target, id: string): Node => {
   const top = mock.node(id) as Node;
@@ -208,5 +208,99 @@ describe('a layer replaced by one of another kind', () => {
     } finally {
       await fake.close();
     }
+  });
+});
+
+describe('a wired field given a value of its own', () => {
+  useFigmaMock();
+  const PROPERTIES = '    BOOLEAN Show default=#true\n    TEXT Title default="Title"\n    INSTANCE_SWAP Icon default=Glyph\n';
+  const wiredCard = (visible: string, characters: string, component: string): string => `    TEXT A characters=${characters}
+    TEXT B characters=(property)Title
+    FRAME C visible=${visible}
+    FRAME D visible=(property)Show
+    INSTANCE E component=${component}
+    INSTANCE F component=(property)Icon`;
+  const WIRED = wiredCard('(property)Show', '(property)Title', '(property)Icon');
+  /** Each way to take the three layers off their properties: the values, and whether what a layer shows changes. */
+  const OWN = {
+    'other plain values': wiredCard('#false', '"Fixed"', 'Mark'),
+    'the plain values they showed': wiredCard('#true', '"Title"', 'Glyph'),
+    literals: wiredCard('(literal)#false', '(literal)"Fixed"', 'Mark'),
+  };
+  const glyphs = () => createFigmaMock().withComponent('Glyph').withComponent('Mark').install();
+
+  for (const [what, own] of Object.entries(OWN)) {
+    it(`leaves its property in one run, and the layers beside it as they are: ${what}`, async () => {
+      const mock = glyphs();
+      const { setId } = await write(mock, 'set', WIRED, PROPERTIES);
+      const set = mock.node(setId!) as Node;
+      const layers = byAddress(set.children[0]);
+      const others = () => ['B', 'D', 'F'].map((name) => layers.get(name).componentPropertyReferences);
+      const [held, defaults] = [JSON.stringify(others()), JSON.stringify(set.componentPropertyDefinitions)];
+      await write(mock, 'set', own, PROPERTIES);
+      for (const name of ['A', 'C', 'E']) assert.deepEqual(layers.get(name).componentPropertyReferences, {}, name);
+      assert.equal(JSON.stringify(others()), held);
+      assert.equal(JSON.stringify(set.componentPropertyDefinitions), defaults);
+      assert.deepEqual(planned(await write(mock, 'set', own, PROPERTIES)), []);
+      await write(mock, 'set', WIRED, PROPERTIES);
+      for (const [name, other] of ['AB', 'CD', 'EF'])
+        assert.deepEqual(layers.get(name).componentPropertyReferences, layers.get(other).componentPropertyReferences);
+    });
+
+    it(`does so in FigCraft too: ${what}`, async () => {
+      const fake = await startFakeFigcraft();
+      const files = (layers: string): Record<string, string> => ({
+        'glyph.component.kdl': 'component Glyph\nFRAME Glyph width=(literal)10 height=(literal)10\n',
+        'mark.component.kdl': 'component Mark\nFRAME Mark width=(literal)12 height=(literal)12\n',
+        'card.component.kdl': card('set', layers, PROPERTIES),
+      });
+      const sendAll = async (layers: string): Promise<string> => {
+        let said = '';
+        const all = files(layers);
+        const io: Io = {
+          cwd: '/nowhere',
+          readFile: (path) => all[path.split('/').pop()!],
+          stdout: (text) => (said += text),
+          stderr: (text) => (said += text),
+          pairingFile: '/nowhere/never-written',
+        };
+        assert.equal(await main(['components', ...Object.keys(all), '--figcraft', String(fake.port)], io), 0, said);
+        return said;
+      };
+      try {
+        await sendAll(WIRED);
+        const member = fake.tabs[0].pages[0].children!.find((top) => top.name === 'Card')!.children![0];
+        const read = (names: string): unknown =>
+          [...names].map((name) => {
+            const {
+              visible = true,
+              characters,
+              mainComponent,
+              propertyReferences,
+            } = member.children!.find((layer) => layer.name === name)!;
+            return { visible, characters, mainComponent, propertyReferences };
+          });
+        const [held, defaults] = [structuredClone(read('BDF')), structuredClone(member.componentPropertyDefinitions)];
+        await sendAll(own);
+        for (const name of 'ACE')
+          assert.deepEqual(Object.keys(member.children!.find((layer) => layer.name === name)!.propertyReferences ?? {}), [], name);
+        assert.deepEqual(read('BDF'), held);
+        assert.deepEqual(member.componentPropertyDefinitions, defaults);
+        assert.match(await sendAll(own), /Card: 0 steps/);
+      } finally {
+        await fake.close();
+      }
+    });
+  }
+
+  it('leaves alone a wire a person added to a field the file does not write', async () => {
+    const mock = glyphs();
+    const own = wiredCard('(property)Show', '"Fixed"', '(property)Icon');
+    const { setId } = await write(mock, 'set', WIRED, PROPERTIES);
+    const layers = byAddress((mock.node(setId!) as Node).children[0]);
+    const { visible } = layers.get('D').componentPropertyReferences;
+    layers.get('A').componentPropertyReferences = { ...layers.get('A').componentPropertyReferences, visible };
+    await write(mock, 'set', own, PROPERTIES);
+    assert.deepEqual(layers.get('A').componentPropertyReferences, { visible });
   });
 });

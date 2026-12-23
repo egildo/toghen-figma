@@ -74,8 +74,6 @@ export interface Build {
   warnings: string[];
   /** The layers the run wrote, whose receipts are stamped once its writes are done (`stampReceipts`). */
   written: Written[];
-  /** An artboard run: an instance takes its slot contents. */
-  artboard?: boolean;
 }
 
 export const nameOf = (key: string): string => key.split('#')[0];
@@ -264,21 +262,26 @@ export async function applyFields(build: Build, node: SceneNode, layer: Layer, r
   const has = (name: string): boolean => name in f && (!only || only.has(name));
   const target = node as unknown as Record<string, unknown>;
   const container = layer.kind === 'FRAME' || layer.kind === 'SLOT';
-  const references: { visible?: string; characters?: string; mainComponent?: string } = {};
-  // A `(literal)` on a wirable field takes it off its property, which a layer built before may still be wired to.
+  // The references are written as one: a field the run does not write keeps the one the node holds, a person's included.
+  const wired: { visible?: string; characters?: string; mainComponent?: string } = only ? { ...node.componentPropertyReferences } : {};
+  const wires: typeof wired = {};
   let unwire = false;
-  // The references are written as one, so each is read from the file whichever of them is written.
   for (const [field, reference] of [
     ['visible', 'visible'],
     ['characters', 'characters'],
     ['component', 'mainComponent'],
   ] as const) {
-    const value = f[field] as Value | undefined;
-    if (value?.kind === 'property') references[reference] = build.keys.get(value.name);
-    else if (value?.kind === 'literal') unwire = true;
-    // A token takes a layer built before off its property too; a new layer, the root and an artboard's have none.
-    else if (value?.kind === 'token' && only && !root && !build.artboard) unwire = true;
+    if (!has(field)) continue;
+    const value = f[field] as Value;
+    const key = value.kind === 'property' ? build.keys.get(value.name) : undefined;
+    if (wired[reference] === key) continue;
+    if (wired[reference] !== undefined) unwire = true;
+    delete wired[reference];
+    if (key !== undefined) wires[reference] = key;
   }
+  // Off its property before the field is written: FigCraft passes a value written to a wired layer on to the property,
+  // and to every layer wired to it. // unmeasured: whether Figma does
+  if (unwire) node.componentPropertyReferences = { ...wired };
 
   // Layout first: everything below depends on what kind of layout the node has.
   if (has('layoutMode')) target.layoutMode = plain(f.layoutMode);
@@ -406,9 +409,9 @@ export async function applyFields(build: Build, node: SceneNode, layer: Layer, r
     node.setExplicitVariableModeForCollection(pin.collection, pin.modeId);
   }
 
-  if ((!only || ['visible', 'characters', 'component'].some(has)) && (unwire || Object.keys(references).length > 0)) {
+  if (Object.keys(wires).length > 0) {
     const assign = (): void => {
-      node.componentPropertyReferences = references;
+      node.componentPropertyReferences = { ...wired, ...wires };
     };
     if (build.deferred) build.deferred.push(assign);
     else assign();
@@ -703,6 +706,5 @@ export function artboardBuild(frame: FrameNode, name: string, resolved: Resolved
     defaults: new Map(),
     warnings,
     written,
-    artboard: true,
   };
 }
