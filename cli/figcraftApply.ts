@@ -850,12 +850,14 @@ const pageSelect = (batch: Batch, page: { id: string }): void => void batch.add(
 /**
  * What one field's write takes with it in FigCraft beyond Figma's resets: a value written to a corner or a side lets
  * the variables of all four go, so the corners (and `cornerRadius`) or the sides (and `strokeWeight`) the file declares
- * are written again, but those in `kept`, which a person changed.
+ * are written again, but those in `kept`, which a person changed. An instance that takes another component keeps its own
+ * layout grids and loses their variables (measured 23 December 2026, 0.20.0 and 0.21.0), so those are written again too.
  */
 function figcraftResets(layer: Layer, fields: Set<string>, kept: readonly string[]): Set<string> {
   for (const whole of WHOLES) {
     if (whole.some((name) => fields.has(name))) for (const name of whole) if (name in layer.fields) fields.add(name);
   }
+  if (fields.has('component') && 'layoutGrids' in layer.fields) fields.add('layoutGrids');
   for (const name of kept) fields.delete(name);
   return fields;
 }
@@ -1142,6 +1144,16 @@ export function figcraftWriter(to: Target) {
           if (Object.keys(edit).length > 0) batch.add('component.editProperty', { id: Number(rootId), name: property.name, ...edit });
           if (property.type === 'SLOT' && (step.changes.includes('description') || step.changes.includes('slotSettings')))
             slotRecord(batch, Number(rootId), spec);
+          // The instances that follow it take the new component at once, and lose the variables of their own layout grids.
+          if (edit.default !== undefined && property.type === 'INSTANCE_SWAP')
+            for (const child of (root as unknown as ComponentSetNode).children)
+              for (const [address, id] of await layersOf(child.id)) {
+                const { propertyReferences, boundVariables = {} } = reportedBy(scene.byId(String(id))!);
+                if (propertyReferences?.mainComponent !== property.name) continue;
+                if (!layerAt(stampOn(child)?.is.member ?? '', address)?.fields.layoutGrids) continue;
+                for (const [field, variable] of Object.entries(boundVariables))
+                  if (field.startsWith('layoutGrids/')) batch.add('variable.bind', { ids: [id], field, variable });
+              }
           await send(`Edit property ${property.name}`, batch);
           break;
         }

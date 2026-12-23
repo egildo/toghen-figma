@@ -356,6 +356,10 @@ function instanceOf(f: File, main: Layer): Layer {
   return node;
 }
 
+/** The component a set shows when nothing names a variant, the one in its top-left corner; a component itself. */
+const usualOf = (main: Layer): Layer =>
+  main.type === 'COMPONENT_SET' ? [...(main.children ?? [])].sort((a, b) => a.y - b.y || a.x - b.x)[0] : main;
+
 /** What an instance keeps whatever component it shows. */
 const OWN_KEYS =
   'id type name x y width height sizing absolute gridCell pluginData children mainComponent componentProperties boundVariables variableModes hidden'.split(
@@ -383,6 +387,9 @@ function showComponent(f: File, node: Layer, next: Layer): void {
     }
   };
   node.boundVariables ??= {};
+  // Whatever component it takes, the variables of its own layout grids go and their values stay (measured 23 December 2026,
+  // 0.20.0 and 0.21.0).
+  for (const field of Object.keys(node.boundVariables)) if (field.startsWith('layoutGrids/')) delete node.boundVariables[field];
   const theirs: Record<string, any> = fresh.boundVariables ?? {};
   take('boundVariables', [...new Set([...Object.keys(node.boundVariables), ...Object.keys(theirs)])], node.boundVariables, theirs);
   const fields = [...new Set([...Object.keys(node), ...Object.keys(fresh)])].filter((key) => !OWN_KEYS.includes(key));
@@ -1008,6 +1015,10 @@ export async function startFakeFigcraft(
           }
           const name = params.newName ?? params.name;
           if (params.default !== undefined && definitions[name]) definitions[name].default = params.default;
+          // The instances wired to it take the new component at once (measured 23 December 2026, 0.20.0 and 0.21.0).
+          if (params.default !== undefined && definitions[name]?.type === 'instanceSwap')
+            for (const { node } of walk(member.children ?? []))
+              if (node.propertyReferences?.mainComponent === name) showComponent(f, node, usualOf(layer(f, params.default)));
           if (params.preferred !== undefined && definitions[name]) definitions[name].preferred = params.preferred;
           member.componentPropertyDefinitions = definitions;
         }
@@ -1150,9 +1161,7 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'instance.swap': {
-        let main = layer(f, params.component);
-        if (main.type === 'COMPONENT_SET') main = [...(main.children ?? [])].sort((a, b) => a.y - b.y || a.x - b.x)[0];
-        for (const id of params.ids) showComponent(f, layer(f, id), main);
+        for (const id of params.ids) showComponent(f, layer(f, id), usualOf(layer(f, params.component)));
         return { ok: true };
       }
       case 'instance.setProperties': {

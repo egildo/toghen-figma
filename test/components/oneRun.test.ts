@@ -713,3 +713,32 @@ ${inOther}    }`;
     }
   });
 });
+
+describe('an instance that takes another component', () => {
+  const PARTS = Object.fromEntries(
+    ['Badge', 'Chip'].map((name) => [`${name.toLowerCase()}.component.kdl`, `component ${name}\nFRAME ${name} width=(literal)90\n`]),
+  );
+  for (const [how, properties, component] of [
+    ['of its own', () => '', (name: string) => name],
+    ['with the property it follows', (name: string) => `    INSTANCE_SWAP Icon default=${name}\n`, () => '(property)Icon'],
+  ] as const)
+    it(`keeps in FigCraft the variables of its layout grids: ${how}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        fake.tabs[0].collections.push({ id: 'VariableCollectionId:1', name: 'Demo', modes: [{ id: 'm', name: 'light' }] });
+        const variable = { resolvedType: 'number', description: '', collection: 'VariableCollectionId:1' };
+        fake.tabs[0].variables.push({ ...variable, id: 'VariableID:1', name: 'gap', values: { m: { type: 'number', value: 3 } } });
+        for (const name of ['Badge', 'Chip']) {
+          const layers = `    INSTANCE Part component=${component(name)} {
+        layoutGrids { COLUMNS alignment=STRETCH count=(literal)4 gutterSize="{gap}" offset=(literal)0; }
+    }`;
+          const files = { ...PARTS, 'card.component.kdl': card('set', layers, properties(name)) };
+          await sendFiles(fake, files, '--allow-breaking');
+          assert.deepEqual(heldRoot(fake).children![0].boundVariables, { 'layoutGrids/0/gutter': 'VariableID:1' });
+          assert.match(await sendFiles(fake, files), /Card: 0 steps/);
+        }
+      } finally {
+        await fake.close();
+      }
+    });
+});
