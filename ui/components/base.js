@@ -52,7 +52,8 @@ export class TgElement extends HTMLElement {
       });
       this.addEventListener('compositionend', () => {
         this._composing = false;
-        this.update(this._state);
+        // Not at once: Firefox tells of the last letter after the end, and a redraw before it would lose that letter.
+        setTimeout(() => this.update(this._state));
       });
       this.setup?.();
     }

@@ -62,7 +62,8 @@ const receive = (type: string, payload: object = {}) =>
 const syncLineOf = (html: string) => words(html).match(/In this Figma file.*?(?= Sync Variables)/)?.[0] ?? '';
 
 describe('a letter being composed, by a dead key or an input method, is left alone', () => {
-  it('redraws nothing until the composition ends, then what the state says', async () => {
+  /** A field whose markup holds what the state says was typed. */
+  const fieldOf = async () => {
     const { TgElement } = await screen('components/base.js');
     // The class itself: `make` replaces `patch`, which is what is tested here.
     class Field extends TgElement {
@@ -74,15 +75,30 @@ describe('a letter being composed, by a dead key or an input method, is left alo
     field.isConnected = true;
     field.connectedCallback();
     field.state = '';
+    return field;
+  };
 
+  it('redraws nothing until the composition ends, then what the state says', async () => {
+    const field = await fieldOf();
     fire(field, 'compositionstart', 'input');
     field.state = '\u00b4';
     assert.equal(field.innerHTML, '<input value="">', 'the input the letter is being composed into stays');
     field.state = '\u00e9';
     fire(field, 'compositionend', 'input');
+    await new Promise((drawn) => setTimeout(drawn));
     assert.equal(field.innerHTML, '<input value="\u00e9">');
     field.state = '\u00e9t';
     assert.equal(field.innerHTML, '<input value="\u00e9t">');
+  });
+
+  it('keeps the letter where the browser types it after the end, as Firefox does', async () => {
+    const field = await fieldOf();
+    fire(field, 'compositionstart', 'input');
+    field.state = '\u00b4';
+    fire(field, 'compositionend', 'input');
+    assert.equal(field.innerHTML, '<input value="">', 'the input still to hear of the letter stays');
+    field.state = '\u00e9';
+    assert.equal(field.innerHTML, '<input value="\u00e9">');
   });
 });
 
