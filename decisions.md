@@ -2002,6 +2002,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 - Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: `variable.update` refuses a name another variable of the collection holds, two styles of one name are accepted, and `style.update` with a name alone keeps the style's value. The fake FigCraft accepted the first, and now refuses it. Figma was not asked.
 - 2,850 variables and 80 styles: a first sync took 92 s on 0.20.0 and 197 s on 0.21.0, against 399 s with the earlier code on 0.21.0, on a shared machine. A second run planned nothing. FigCraft's own cost for each batch grows too, so the time still does not grow evenly.
+- 4,000 colours in two modes, a first headless sync on a shared machine: 223 s on 0.20.0 and 388 s on 0.21.0, of which 209 s and 377 s are FigCraft's answers to 16,000 requests of one operation each, slower as the file grows. The same commands sent a hundred operations to a request took 54 s and 59 s. A second run took about a second.
 - A value changed by hand in FigCraft while a run writes is stamped as Toghen's, and is not reported as drift. The gap was one operation long, and is now the run.
 - Where the file leaves its tab during a run, what landed and could not be stamped is counted as failed.
 - Not measured: `TEXT_CONTENT` on a number in a real Figma file, and whether Figma lists the variables of an applied style on the layer.
