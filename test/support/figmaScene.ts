@@ -174,6 +174,9 @@ const BY_PARTS: Record<string, string[]> = {
   strokeWeight: ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'],
 };
 
+/** Typed: `figma.mixed`, a symbol. */
+const MIXED = Symbol('figma.mixed');
+
 /** Fields a variable can be bound to, and the variable type each takes. */
 const BINDABLE: Record<string, VariableResolvedDataType> = {
   height: 'FLOAT',
@@ -727,8 +730,13 @@ class Impl {
   set paddingLeft(value: number) {
     this.plainSet('paddingLeft', value);
   }
-  get cornerRadius(): number {
-    return this.plainGet('cornerRadius', 0);
+  /** Typed: a field with parts, whose parts differ, reads `figma.mixed`. */
+  private ofParts(field: string): number | symbol {
+    const [first, ...rest] = BY_PARTS[field].map((part) => (this as unknown as Record<string, number>)[part]);
+    return rest.every((part) => part === first) ? first : MIXED;
+  }
+  get cornerRadius(): number | symbol {
+    return this.ofParts('cornerRadius');
   }
   set cornerRadius(value: number) {
     this.plainSet('cornerRadius', value);
@@ -736,25 +744,25 @@ class Impl {
     for (const corner of ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius']) delete this.values[corner];
   }
   get topLeftRadius(): number {
-    return this.plainGet('topLeftRadius', this.cornerRadius);
+    return this.plainGet('topLeftRadius', this.plainGet('cornerRadius', 0));
   }
   set topLeftRadius(value: number) {
     this.plainSet('topLeftRadius', value);
   }
   get topRightRadius(): number {
-    return this.plainGet('topRightRadius', this.cornerRadius);
+    return this.plainGet('topRightRadius', this.plainGet('cornerRadius', 0));
   }
   set topRightRadius(value: number) {
     this.plainSet('topRightRadius', value);
   }
   get bottomRightRadius(): number {
-    return this.plainGet('bottomRightRadius', this.cornerRadius);
+    return this.plainGet('bottomRightRadius', this.plainGet('cornerRadius', 0));
   }
   set bottomRightRadius(value: number) {
     this.plainSet('bottomRightRadius', value);
   }
   get bottomLeftRadius(): number {
-    return this.plainGet('bottomLeftRadius', this.cornerRadius);
+    return this.plainGet('bottomLeftRadius', this.plainGet('cornerRadius', 0));
   }
   set bottomLeftRadius(value: number) {
     this.plainSet('bottomLeftRadius', value);
@@ -875,8 +883,8 @@ class Impl {
   set strokeAlign(value: 'CENTER' | 'INSIDE' | 'OUTSIDE') {
     this.plainSet('strokeAlign', value);
   }
-  get strokeWeight(): number {
-    return this.plainGet('strokeWeight', 1);
+  get strokeWeight(): number | symbol {
+    return this.ofParts('strokeWeight');
   }
   set strokeWeight(value: number) {
     this.write('strokeWeight', value);

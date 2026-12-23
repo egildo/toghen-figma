@@ -53,8 +53,15 @@ const componentId = (component: ComponentNode | null): string | null =>
 
 const nameOf = (key: string): string => key.split('#')[0];
 
-/** What Figma reports now for each of these fields of a node, by the names `fieldNames` gives them. */
-export async function reportedOf(node: SceneNode, fields: string[]): Promise<Record<string, unknown>> {
+/**
+ * What Figma reports now for each of these fields of a node, by the names `fieldNames` gives them. `declared` names every
+ * field the file gives the layer: a field with parts is what its parts show, but for those that have a value of their own.
+ */
+export async function reportedOf(
+  node: SceneNode,
+  fields: string[],
+  declared: readonly string[] = fields,
+): Promise<Record<string, unknown>> {
   const read = node as unknown as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   const bound = (node as unknown as { boundVariables?: Record<string, unknown> }).boundVariables ?? {};
@@ -86,6 +93,9 @@ export async function reportedOf(node: SceneNode, fields: string[]): Promise<Rec
         type: track.type,
         value: track.type === 'HUG' ? null : f32(track.value),
       }));
+    } else if (field in BOUND_BY_PARTS && BOUND_BY_PARTS[field][0] in node) {
+      const parts = BOUND_BY_PARTS[field].filter((part) => !declared.includes(part)).map((part) => reportField(node, part));
+      out[field] = new Set(parts.map((part) => JSON.stringify(part))).size > 1 ? parts : (parts[0] ?? null);
     } else {
       out[field] = reportField(node, field);
     }
@@ -191,21 +201,9 @@ export function expectedOf(layer: Layer, resolved: Resolved, wiring: Wiring): Re
       // Left out: the field is written.
     }
   }
-  // A field bound by its parts (`cornerRadius`, `strokeWeight`) beside a part of its own the file names: the target
-  // reports the field bound only when all four parts end on one variable, else `{ variable: null }` (`boundIdOf`), so
-  // the file's side reads the same; otherwise every run took the file for moved and wrote the field again.
-  for (const [field, parts] of Object.entries(BOUND_BY_PARTS)) {
-    if (!(field in expected) || !parts.some((part) => part in layer.fields)) continue;
-    try {
-      const ids = parts.map((part) => {
-        const value = (layer.fields[part] ?? layer.fields[field]) as Value;
-        return value.kind === 'token' && FIELDS[part]?.token?.bind ? resolved.variable(value.path).id : undefined;
-      });
-      if (ids.some((id) => id !== undefined)) expected[field] = { variable: new Set(ids).size === 1 ? ids[0] : null };
-    } catch (_unresolved) {
-      delete expected[field];
-    }
-  }
+  // A field whose every part has a value of its own shows nowhere, on the node as in the file.
+  for (const [field, parts] of Object.entries(BOUND_BY_PARTS))
+    if (field in expected && parts.every((part) => part in layer.fields)) expected[field] = null;
   return receiptOf(expected);
 }
 
@@ -219,7 +217,7 @@ export async function stampReceipts(written: Written[]): Promise<void> {
   for (const { node, layer, fields } of written) {
     if (node.removed) continue;
     const names = fieldNames(layer);
-    const reported = await reportedOf(node, fields ?? names);
+    const reported = await reportedOf(node, fields ?? names, names);
     const now = receiptOf(reported);
     const stamp = stampOn(node);
     const held = stamp?.receipt ?? {};

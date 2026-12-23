@@ -274,7 +274,7 @@ export function reportedPaint(paint: Paint): unknown {
 /**
  * What Figma reports now for one field of a node, as the receipt compares it: a paint per paint, a style by its id,
  * and a field bound by its parts (`cornerRadius`, `strokeWeight`) as bound when every part names one variable.
- * Parts bound apart read as `{ variable: null }`, which the file's value never leaves: a hand edit.
+ * Parts bound apart read as `{ variable: null }`; a receipt reads such a field part by part instead (`reportedOf`).
  */
 export function reportField(node: SceneNode, field: string): unknown {
   const read = node as unknown as Record<string, unknown>;

@@ -809,7 +809,7 @@ function figcraftResets(layer: Layer, fields: Set<string>): Set<string> {
 async function asWritten(node: SceneNode, layer: Layer): Promise<string[]> {
   const { receipt } = stampOn(node)!;
   const fields = Object.keys(layer.fields).filter((field) => field !== 'component' && field !== 'set' && receipt[field]);
-  const reported = receiptOf(await reportedOf(node, fields));
+  const reported = receiptOf(await reportedOf(node, fields, Object.keys(receipt)));
   return fields.filter((field) => reported[field] === receipt[field]);
 }
 

@@ -18,6 +18,7 @@ import type {
   Value,
 } from './model.js';
 import type { SetSpec, Step } from './steps.js';
+import { FIELDS } from './fields.js';
 
 /** A node inside a member that carries no stamp: someone else's. */
 export interface UnstampedNode {
@@ -345,6 +346,7 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
     const expected = existing && receipts ? receipts.expected(layer) : {};
     const fields: string[] = [];
     const restamp: string[] = [];
+    const kept: string[] = [];
     for (const field of declared) {
       const held = existing?.receipt[field];
       if (!held) fields.push(field);
@@ -361,6 +363,7 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
           });
           fields.push(field);
         } else {
+          kept.push(field);
           steps.push({
             kind: 'LEAVE',
             what: 'drift',
@@ -371,6 +374,12 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
     }
     const dropped = Object.keys(existing?.receipt ?? {}).filter((field) => !declared.includes(field));
     for (const field of dropped) {
+      // A corner the file drops beside a `cornerRadius` is the radius's again, unless a person changed it; a side likewise.
+      const whole = declared.find((name) => FIELDS[name]?.token?.bind?.parts?.includes(field));
+      if (whole !== undefined && existing!.reported[field] === existing!.receipt[field] && !kept.includes(whole)) {
+        if (!fields.includes(whole)) fields.push(whole);
+        continue;
+      }
       steps.push({
         kind: 'LEAVE',
         what: 'field',
