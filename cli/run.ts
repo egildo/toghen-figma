@@ -683,8 +683,11 @@ async function runSteps(
           io.stdout(`  skipped: ${result.reason}\n`);
       }
       if (failed > 0) {
-        for (const result of done.payload.results)
-          if (result.status === 'failed') io.stderr(`  failed: ${result.reason ?? 'no reason given'}\n`);
+        // One line a reason: a file that went away fails every operation left with the same one.
+        const reasons = new Map<string, number>();
+        for (const { status, reason = 'no reason given' } of done.payload.results)
+          if (status === 'failed') reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+        for (const [reason, times] of reasons) io.stderr(`  failed: ${reason}${times > 1 ? ` (${plural(times, 'operation')})` : ''}\n`);
         io.stderr(`${step.label} sync did not complete, so no component was run.\n`);
         return 1;
       }

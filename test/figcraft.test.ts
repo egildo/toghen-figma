@@ -242,7 +242,9 @@ describe('the FigCraft target, end to end', () => {
     try {
       const result = await sync(fake.port);
       assert.equal(result.code, 1);
-      assert.match(result.stderr, /no longer has "Target" at the tab it was in/);
+      // Every step after it fails for that one reason, which is said once.
+      assert.deepEqual(result.stderr.match(/no longer has "Target" at the tab it was in.*/g)?.length, 1);
+      assert.match(result.stderr, /^ {2}failed: .*no longer has "Target" at the tab it was in.* \(\d+ operations\)$/m);
       // Only the one step that went before the check could tell: every later one was refused unsent.
       assert.ok(fake.tabs[1].variables.length + fake.tabs[1].collections.length <= 2, JSON.stringify(fake.tabs[1].collections));
     } finally {
