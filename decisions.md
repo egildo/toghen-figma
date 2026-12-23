@@ -2043,7 +2043,6 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 **Noticed, not fixed:**
 
-- **`--skip-unchanged` does not follow an alias inside a composed colour** (`main/components/fingerprint.ts`). A component whose fill reaches a variable that way reads as unchanged when that variable changes.
 - **A click that ends a composition may be lost**, since the redraw comes between the press and the release.
 
 ## Fixed: the command line, the bridge and the build (23 December 2026)
@@ -2159,6 +2158,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A slot property whose description or limits the file drops is edited once**, not on every run.
 - **A blueprint body written on its header's line is refused for that**, where the message asked for a name that was there.
 - **Mistakes the file shows are refused before anything is written:** a cell outside its grid, FILL or HUG with no layout behind it, a line that hugs, a negative size, an `opacity` or a `cornerSmoothing` outside 0 to 1, and what is set on an instance whose component is a property. Figma's own limits, two layers in one cell and a size under 0.01, are refused for Figma alone.
+- **`--skip-unchanged` sees a change behind a composed colour.** A variable that holds another's colour at an opacity was not followed, so the set read as unchanged when the other changed.
 - **A dry run says as a warning that the real run would be refused.**
 
 **A test now draws the edits.** `test/components/randomEdits.test.ts` changes a file at random, from fixed seeds, and holds one run to what a clean build of the same file gives, in the mock and through the fake FigCraft. It found five more faults, fixed here: a side's weight given as a layer's first, a corner or a side that kept the variable of its whole, a size that fixed its axis in FigCraft, a layer whose variable was not let go, and a layer moved into a frame that is a grid in Figma and no longer in the file.

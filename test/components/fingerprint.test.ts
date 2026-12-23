@@ -4,7 +4,7 @@ import { useFigmaMock } from '../support/figmaMock.js';
 import { fingerprintOf } from '../../main/components/fingerprint.js';
 import type { Resolved } from '../../main/components/resolve.js';
 import { run } from '../../main/components/run.js';
-import { desiredFromText, desiredOf, shellMock } from './support.js';
+import { desiredFromText, desiredOf, rgba, shellMock } from './support.js';
 
 /** An artboard showing one instance of a component named by its published key. */
 const desired = desiredFromText(`artboard Sheet
@@ -57,5 +57,25 @@ describe('skipUnchanged, in Figma', () => {
     const read = await run(desiredOf('shell'), { skipUnchanged: true, dryRun: true });
     assert.equal(read.unchanged, undefined, 'a value a field binds is part of the fingerprint');
     assert.ok(read.steps.length > 0);
+  });
+
+  it('reads a set again when a variable behind a composed colour changes, by its colour or by its opacity', async () => {
+    const mock = shellMock()
+      .withVariable('Demo', 'ink', 'COLOR', { light: rgba(0.1, 0.1, 0.1) })
+      .withVariable('Demo', 'veil', 'FLOAT', { light: 50 })
+      .install();
+    const [page, ink, veil] = ['surface/page', 'ink', 'veil'].map((name) => mock.variable('Demo', name)!);
+    const mode = Object.keys(page.valuesByMode)[0];
+    const alias = ({ id }: { id: string }): VariableAlias => ({ type: 'VARIABLE_ALIAS', id });
+    page.setValueForMode(mode, { color: alias(ink), opacity: alias(veil) });
+    await run(desiredOf('shell'));
+    const changed = async () => (await run(desiredOf('shell'), { skipUnchanged: true, dryRun: true })).unchanged !== true;
+    assert.equal(await changed(), false);
+
+    veil.setValueForMode(mode, 60);
+    assert.equal(await changed(), true, 'the opacity of a composed colour is an alias too');
+    veil.setValueForMode(mode, 50);
+    ink.setValueForMode(mode, rgba(0.2, 0.2, 0.2));
+    assert.equal(await changed(), true, 'so is its colour');
   });
 });
