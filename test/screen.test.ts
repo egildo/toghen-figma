@@ -163,6 +163,12 @@ describe('the drift note claims only what a check covering those tokens found (R
   });
 });
 
+describe("the Sync pane's commands say what they make", () => {
+  it('the styles a style sync makes, a gradient as a paint style among them', () => {
+    assert.match(words(draw('tg-pane-sync', loaded({}))), /Styles ?text, effect, paint/);
+  });
+});
+
 describe("a collection's dot reads every state the Tokens pane reads, the same way (R16)", () => {
   const collectionDot = (tokenState: string) => {
     const s = loaded({

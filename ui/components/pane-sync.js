@@ -185,7 +185,7 @@ function syncCard(state) {
     ) +
       row(
         icon('style'),
-        '<span class="strong">Styles</span><span class="faint">text, effect, grid</span>',
+        '<span class="strong">Styles</span><span class="faint">text, effect, paint</span>',
         pair('style_sync', 'plan-styles', 'execute-styles'),
       ) +
       row(
