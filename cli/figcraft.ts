@@ -17,8 +17,9 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { connect as connectSocket, type Socket } from 'node:net';
 import * as handlers from '../main/handlers/index.js';
 import { labelForOperation, writeOperationsWith } from '../main/engines/operationExecutor.js';
@@ -75,8 +76,48 @@ export function byLine(line: (text: string) => void): (chunk: string) => void {
   };
 }
 
+/**
+ * The file FigCraft writes its token for `port` to at each launch: `<port>.token` in the folder `FIGCRAFT_CONTROL_DIR`
+ * names, else in `control/` in its settings folder, found as FigCraft finds it (0.21.0). `FIGCRAFT_CONFIG_DIR` names
+ * that folder, and set to nothing means there is none. A portable copy keeps its settings beside its executable, which
+ * nothing here can know: one of the two names it.
+ */
+export function tokenFile(port: number, env = process.env, platform = process.platform): string | undefined {
+  const base =
+    platform === 'darwin'
+      ? join(homedir(), 'Library', 'Application Support')
+      : platform === 'win32'
+        ? env.APPDATA || join(homedir(), 'AppData', 'Roaming')
+        : env.XDG_CONFIG_HOME || join(homedir(), '.config');
+  const settings = env.FIGCRAFT_CONFIG_DIR ?? join(base, 'FigCraft');
+  const folder = env.FIGCRAFT_CONTROL_DIR || (settings && join(settings, 'control'));
+  return folder ? join(folder, `${port}.token`) : undefined;
+}
+
+/**
+ * The token FigCraft asks of a connection's first request, from 0.19.0: `FIGCRAFT_CONTROL_TOKEN`, where it is as long as
+ * FigCraft takes it, else the one in `tokenFile`. None where neither is there: an older FigCraft asks for none.
+ */
+function controlToken(port: number): string | undefined {
+  const given = process.env.FIGCRAFT_CONTROL_TOKEN?.trim();
+  if (given && given.length >= 32) return given;
+  try {
+    return readFileSync(tokenFile(port) ?? '', 'utf8').trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A connection to FigCraft's control socket. Its first request shows the token, and has to go out at once: FigCraft
+ * closes a connection that stays silent for 5 seconds.
+ */
 export function connect(port: number): Promise<Control> {
   return new Promise((resolve, reject) => {
+    const token = controlToken(port);
+    let shown = false;
+    /** The last answer's refusal, if it was one: FigCraft says why it refuses a token, then closes. */
+    let refusal = '';
     const socket: Socket = connectSocket(port, '127.0.0.1');
     const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
     let next = 1;
@@ -98,7 +139,9 @@ export function connect(port: number): Promise<Control> {
         try {
           reply = JSON.parse(line);
         } catch {
-          return end(new Error(`FigCraft answered with what is not JSON: "${line.slice(0, 200)}"`));
+          // What listens there may not be FigCraft, and may say back what it was sent, the token included.
+          const said = token ? line.replaceAll(token, '<token>') : line;
+          return end(new Error(`FigCraft answered with what is not JSON: "${said.slice(0, 200)}"`));
         }
         const pending = typeof reply.id === 'number' ? waiting.get(reply.id) : undefined;
         // A refusal no request's id names (`bad JSON`, `message too large`) ends the connection, which FigCraft then closes.
@@ -107,18 +150,20 @@ export function connect(port: number): Promise<Control> {
           return;
         }
         waiting.delete(reply.id as number);
+        refusal = !reply.ok && reply.error ? `: ${reply.error}` : '';
         if (reply.ok) pending.resolve(reply.result);
         else pending.reject(new Error(reply.error ?? 'FigCraft refused the request'));
       }),
     );
-    socket.on('close', () => end(new Error('FigCraft closed the connection')));
+    socket.on('close', () => end(new Error(`FigCraft closed the connection${refusal}`)));
     const call = (method: string, params: Record<string, unknown>): Promise<unknown> =>
       ended
         ? Promise.reject(ended)
         : new Promise((done, fail) => {
             const id = next++;
             waiting.set(id, { resolve: done, reject: fail });
-            socket.write(`${JSON.stringify({ id, method, params })}\n`);
+            socket.write(`${JSON.stringify({ id, method, params, token: shown ? undefined : token })}\n`);
+            shown = true;
           });
     socket.once('connect', () => {
       socket.on('error', () => {});

@@ -8,7 +8,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main, type Io } from '../cli/main.js';
@@ -251,6 +251,23 @@ describe('the FigCraft target, end to end', () => {
     const result = await sync(port);
     assert.equal(result.code, 1);
     assert.match(result.stderr, new RegExp(`Nothing answered on 127\\.0\\.0\\.1:${port}.*--control ${port}`));
+  });
+
+  it("prints FigCraft's reason when the token is missing or wrong, and never the token", async () => {
+    const fake = await startFakeFigcraft();
+    const wrong = 'f'.repeat(64);
+    try {
+      for (const prepare of [() => writeFileSync(fake.tokenFile, wrong), () => rmSync(fake.tokenFile)]) {
+        prepare();
+        const result = await sync(fake.port);
+        assert.equal(result.code, 1);
+        assert.match(result.stderr, /FigCraft closed the connection: this FigCraft control channel needs its token: /);
+        assert.ok(!`${result.stdout}${result.stderr}`.includes(wrong));
+      }
+      assert.deepEqual(fake.tabs[0].collections, []);
+    } finally {
+      await fake.close();
+    }
   });
 
   it('refuses a port that is not one', async () => {

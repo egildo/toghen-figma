@@ -10,14 +10,17 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect as connectSocket, createServer, type Server, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REFUSED, REPLACED, serve } from '../cli/bridge.js';
-import { connect, headless } from '../cli/figcraft.js';
+import { connect, headless, tokenFile } from '../cli/figcraft.js';
 import type { Command, Response } from '../shared/protocol.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'toghen-connections-'));
 after(() => rmSync(folder, { recursive: true, force: true }));
+// A folder with no token file in it: the person's own is never looked in.
+process.env.FIGCRAFT_CONTROL_DIR = folder;
+delete process.env.FIGCRAFT_CONTROL_TOKEN;
 
 /** A stand-in for `figcraft-cli`, written as an executable script: `body` runs as `figcraft-cli mcp` would. */
 function cliScript(name: string, body: string): string {
@@ -198,6 +201,65 @@ describe("FigCraft's control socket", () => {
     } finally {
       server.close();
     }
+  });
+
+  it('shows its token with the first request only: the one FIGCRAFT_CONTROL_TOKEN holds, else the one in the file', async () => {
+    const seen: unknown[] = [];
+    const server = await listening((line, socket) => {
+      const { id, token } = JSON.parse(line);
+      seen.push(token);
+      socket.write(`${JSON.stringify({ id, ok: true, result: [] })}\n`);
+    });
+    const twice = async (): Promise<unknown[]> => {
+      const control = await connect(portOf(server));
+      await control.call('window.list', {});
+      await control.call('window.list', {});
+      control.close();
+      return seen.splice(0);
+    };
+    const [written, given] = ['a'.repeat(64), 'b'.repeat(32)];
+    try {
+      assert.deepEqual(await twice(), [undefined, undefined], 'an app before 0.19.0 writes no file, and asks for none');
+      writeFileSync(join(folder, `${portOf(server)}.token`), `${written}\n`);
+      assert.deepEqual(await twice(), [written, undefined]);
+      process.env.FIGCRAFT_CONTROL_TOKEN = ` ${given} `;
+      assert.deepEqual(await twice(), [given, undefined]);
+      process.env.FIGCRAFT_CONTROL_TOKEN = 'short';
+      assert.deepEqual(await twice(), [written, undefined], 'FigCraft takes none under 32 characters');
+    } finally {
+      delete process.env.FIGCRAFT_CONTROL_TOKEN;
+      server.close();
+    }
+  });
+
+  it('never prints the token, even where something else listens and says back what it was sent', { timeout: 5000 }, async () => {
+    const server = await listening((line, socket) => void socket.write(`ERR unknown command '${line}'\n`));
+    const token = 'c'.repeat(64);
+    writeFileSync(join(folder, `${portOf(server)}.token`), token);
+    try {
+      const control = await connect(portOf(server));
+      const error = await control.call('window.list', {}).then(
+        () => undefined,
+        (refused: Error) => refused,
+      );
+      assert.match(String(error), /FigCraft answered with what is not JSON: "ERR unknown command '.*"<token>"/);
+      assert.ok(!String(error).includes(token));
+      control.close();
+    } finally {
+      server.close();
+    }
+  });
+
+  it("looks for the token file in FigCraft's settings folder, wherever it is told that is", () => {
+    const at = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv = {}) => tokenFile(7979, env, platform);
+    const control = join('FigCraft', 'control', '7979.token');
+    assert.equal(at('darwin'), join(homedir(), 'Library', 'Application Support', control));
+    assert.equal(at('win32', { APPDATA: '/roaming' }), join('/roaming', control));
+    assert.equal(at('linux'), join(homedir(), '.config', control));
+    assert.equal(at('linux', { XDG_CONFIG_HOME: '/xdg' }), join('/xdg', control));
+    assert.equal(at('darwin', { FIGCRAFT_CONFIG_DIR: '/settings' }), join('/settings', 'control', '7979.token'));
+    assert.equal(at('darwin', { FIGCRAFT_CONFIG_DIR: '' }), undefined, 'set to nothing, it means no settings at all');
+    assert.equal(at('darwin', { FIGCRAFT_CONFIG_DIR: '', FIGCRAFT_CONTROL_DIR: '/tokens' }), join('/tokens', '7979.token'));
   });
 
   it('gives each call the reply that carries its id', { timeout: 5000 }, async () => {

@@ -9,9 +9,9 @@
  * the version it says it is, and every tool call is appended to `FAKE_FIGCRAFT_LOG`, one JSON line each.
  */
 
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { dirname, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const { FAKE_FIGCRAFT_PORT: port, FAKE_FIGCRAFT_VERSION: version = '0.20.0', FAKE_FIGCRAFT_LOG: log } = process.env;
@@ -39,6 +39,7 @@ socket.setEncoding('utf8');
 const replies = createInterface({ input: socket });
 const waiting = [];
 replies.on('line', (line) => waiting.shift()(JSON.parse(line)));
+const token = readFileSync(join(process.env.FIGCRAFT_CONTROL_DIR, `${port}.token`), 'utf8');
 let next = 1;
 /** The client's name, given at `initialize`: the agent every command it sends runs for. */
 let agent = '';
@@ -46,7 +47,7 @@ const engine = (command, params = {}, as) =>
   new Promise((resolve, reject) => {
     waiting.push((reply) => (reply.ok ? resolve(reply.result) : reject(new Error(reply.error))));
     socket.write(
-      `${JSON.stringify({ id: next++, method: 'engine.execute', params: { command, params, ...(as !== undefined ? { agent: as } : {}) } })}\n`,
+      `${JSON.stringify({ id: next++, method: 'engine.execute', params: { command, params, ...(as !== undefined ? { agent: as } : {}) }, token })}\n`,
     );
   });
 

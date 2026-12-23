@@ -851,7 +851,7 @@ This path has run end to end in a real file: a dry run, a real run, a reconcile,
 }
 ```
 
-1. **Start FigCraft with a control port**: `open -a FigCraft --args --control 7979` on macOS, or `figcraft --control 7979`. The port listens on this machine only.
+1. **Start FigCraft with a control port**: `open -a FigCraft --args --control 7979` on macOS, or `figcraft --control 7979`. The port listens on this machine only. From 0.19.0 FigCraft also asks for a token, which it makes at each launch and writes to a file only you can read; the run finds it there, so there is nothing to type (see [Troubleshoot](#troubleshoot) if it does not).
 2. **Show the target file** in FigCraft's front window. The run writes into the file shown when it starts, and keeps writing there if you look at another tab meanwhile: each step shows the target again.
 3. **Run the script**, the dry run first. The plans, warnings and counts are the same as a run through the plugin. Each step is one entry in FigCraft's undo history, named after what it did.
 
@@ -968,6 +968,7 @@ The plugin's own design system, in `toghen-ui/tokens/`, is a second one; its tok
 
 - **The document will not load.** The file must be a resolver document, with `"version": "2025-11-01"` and a well-formed `resolutionOrder`, or a token file, a JSON object of groups and tokens. The message is the core's: it names the file, the reference and the document that holds it, and what the file is not. A resolver document whose `$ref`s name other files loads from the command line, or bundled first (see [Load a token document](#load-a-token-document)).
 - **Variables do not sync.** Check that a document is loaded (the Sync pane's header) and read the plan's warnings before executing. A warning that the base collection was built by an earlier sync stops the plan: rename or remove that collection.
+- **`FigCraft closed the connection: this FigCraft control channel needs its token`.** The run found no token for the port, or an old one. It looks for `control/<port>.token` in FigCraft's settings folder: `~/Library/Application Support/FigCraft` on macOS, `%APPDATA%\FigCraft` on Windows, `~/.config/FigCraft` elsewhere. If your FigCraft keeps its settings elsewhere, set `FIGCRAFT_CONFIG_DIR` for the run to that folder (for a portable copy, `config` beside the app), or `FIGCRAFT_CONTROL_DIR` to the folder that holds the tokens. Where the run cannot read that file, as in a sandbox, start FigCraft with a `FIGCRAFT_CONTROL_TOKEN` of your own, 32 characters or more, and give the run the same one.
 - **The conventions file is refused.** The root value must be a JSON array, and every item needs `id`, `pattern`, `property`, `nodeTypes` and `variableType`, non-empty.
 - **Audit shows `missing_variable`.** Run variable sync first, then audit again.
 - **The export has more in it than expected.** Untick **$extensions**.
