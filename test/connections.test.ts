@@ -1,16 +1,18 @@
 /**
  * The command line's connections end, rather than wait for an answer that cannot come: a plugin window another one
  * replaced, FigCraft's control socket after it closed, and a headless `figcraft-cli mcp` that never answers or writes
- * something that is not MCP on its standard output. Synthetic stand-ins only.
+ * something that is not MCP on its standard output. And what reaches the bridge from anything but the plugin neither
+ * stops a run nor keeps it from ending. Synthetic stand-ins only.
  */
 
 import { after, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:net';
+import { connect as connectSocket, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { REPLACED, serve } from '../cli/bridge.js';
+import { REFUSED, REPLACED, serve } from '../cli/bridge.js';
 import { connect, headless } from '../cli/figcraft.js';
 import type { Command, Response } from '../shared/protocol.js';
 
@@ -46,7 +48,7 @@ function holdingPlugin(port: number, code: string) {
     };
   });
   socket.onopen = () => socket.send(JSON.stringify({ pair: code }));
-  return { paired, closed };
+  return { paired, closed, send: (said: string) => socket.send(said) };
 }
 
 describe('the plugin bridge, when another window pairs with the same code', () => {
@@ -100,6 +102,74 @@ describe('the plugin bridge, when another window pairs with the same code', () =
       mock.timers.reset();
       globalThis.WebSocket = real;
     }
+  });
+});
+
+/** A connection upgraded by hand and not paired, for a frame no WebSocket client would send. */
+async function upgraded(port: number): Promise<Socket> {
+  const socket = connectSocket(port, '127.0.0.1');
+  socket.on('error', () => {});
+  socket.write(
+    'GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+      'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n',
+  );
+  await once(socket, 'data');
+  return socket;
+}
+
+describe('the plugin bridge, when what it reads is not a message', () => {
+  it('closes a connection that has not paired and sends the text null, and still waits for the plugin', { timeout: 5000 }, async (t) => {
+    const roles = await serve(0, { target: 'ABCD-EFGH' });
+    t.after(() => roles.target.close());
+    const page = new WebSocket(`ws://127.0.0.1:${roles.target.port}`);
+    const closed = new Promise<number>((resolve) => (page.onclose = (event) => resolve(event.code)));
+    page.onopen = () => page.send('null');
+    assert.equal(await closed, REFUSED);
+    await holdingPlugin(roles.target.port, 'ABCD-EFGH').paired;
+  });
+
+  // Client frames, masked with a key of zeros.
+  const frames: Array<[string, Buffer]> = [
+    ['a malformed frame', Buffer.from([0xff, 0xff, 0, 0, 0, 0])],
+    ['the announcement of a message of 512 MB', Buffer.from([0x81, 0xff, 0, 0, 0, 0, 0x20, 0, 0, 0, 0, 0, 0, 0])],
+  ];
+  for (const [what, frame] of frames)
+    it(`closes a connection that has not paired and sends ${what}, and still waits for the plugin`, { timeout: 5000 }, async (t) => {
+      const roles = await serve(0, { target: 'ABCD-EFGH' });
+      t.after(() => roles.target.close());
+      const page = await upgraded(roles.target.port);
+      t.after(() => page.destroy());
+      page.resume().write(frame);
+      await once(page, 'close');
+      await holdingPlugin(roles.target.port, 'ABCD-EFGH').paired;
+    });
+
+  for (const said of ['null', '{"type":"ERROR"}'])
+    it(`refuses the question asked when the paired plugin answers ${said}`, { timeout: 5000 }, async (t) => {
+      const roles = await serve(0, { target: 'ABCD-EFGH' });
+      t.after(() => roles.target.close());
+      const plugin = holdingPlugin(roles.target.port, 'ABCD-EFGH');
+      await plugin.paired;
+      const asked = assert.rejects(
+        roles.target.request({ type: 'GET_LOCK', payload: {} } as Command, ['LOCK'] as Response['type'][]),
+        /the plugin disconnected/,
+      );
+      plugin.send(said);
+      await asked;
+      assert.equal(await plugin.closed, REFUSED);
+    });
+});
+
+describe('the plugin bridge, when it closes', () => {
+  it('ends while a browser tab holds a request open on its port', { timeout: 5000 }, async (t) => {
+    const roles = await serve(0, { target: 'ABCD-EFGH' });
+    const tab = connectSocket(roles.target.port, '127.0.0.1');
+    t.after(() => tab.destroy());
+    tab.on('error', () => {});
+    await once(tab, 'connect');
+    tab.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await roles.target.close();
   });
 });
 
