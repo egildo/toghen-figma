@@ -46,7 +46,7 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 | `SELECT_NODES` | `{ ids }` | Select these layers on the current page and bring them into view. Answered by the `SELECTION_CHANGED` the new selection raises; when none of them is on that page, by an `ERROR`, and the selection stays as it was |
 | `COUNT_BOUND_LAYERS` | `{ variableName }` | Find the layers on the **current page** bound to the variables of that name |
 | `GET_TEMPLATES` | — | Ask which component files are kept in this file |
-| `KEEP_TEMPLATE` | `{ fileName, text, replaces? }` | Keep a component file in this file, under its component's name. A file that does not read is refused with its problems. `replaces` names a kept template the file takes the place of, when its component's name differs |
+| `KEEP_TEMPLATE` | `{ fileName, text, replaces? }` | Keep a component file or a blueprint in this file, under its component's name or its page's. A file that does not read is refused with its problems, and so is an artboard file, whose inputs only the command line gives. `replaces` names a kept template the file takes the place of, when its name differs |
 | `FORGET_TEMPLATE` | `{ name }` | Stop keeping one |
 | `PLAN_BUILD` | `{ name }` | Run a kept template's engine as a dry run. Answered by `COMPONENT_RUN` |
 | `EXECUTE_BUILD` | `{ name, allowBreaking? }` | Run it for real. Answered by `COMPONENT_RUN`, then `TEMPLATES` |
@@ -79,7 +79,7 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 | `RECENTS` | `RecentDocumentSummary[]` | Design systems this user loaded before, newest first |
 | `DOCUMENT_EXPORTED` | `{ json, filename }` | Export ready for download |
 | `CONVENTIONS_LOADED` | `{ count: number }` | Conventions loaded. A validation failure arrives as `ERROR` with code `INVALID_CONVENTIONS` |
-| `PLAN_READY` | `PlanPayload`: `{ planType, operations, summary? }` | Plan ready for review, for any of the four planning commands, the rows of a discovery (`planType: 'discovery'`), and a relink plan (`planType: 'relink'`) |
+| `PLAN_READY` | `PlanPayload`: `{ planType, operations, summary? }` | Plan ready for review, for any of the five planning commands, the rows of a discovery (`planType: 'discovery'`), and a relink plan (`planType: 'relink'`) |
 | `OPERATION_PROGRESS` | `{ completed, total, currentLabel }` | Execution progress update |
 | `OPERATION_COMPLETE` | `OperationSummary` | Execution completed |
 | `AUDIT_RESULT` | `{ nodes }` | Audit results per node |
@@ -94,10 +94,10 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 | `SELECTION_CHANGED` | `{ ids, names, count, pageId }` | Selection changed, or answered by `GET_SELECTION`. A change of page raises it too, and `pageId`, the page in view, says so |
 | `COMPONENTS_FINISHED` | `{ removed: string[], moved: string[], notes: string[] }` | Answer to `FINISH_COMPONENTS`: the strays removed (`removed "x" (id)`, and `; its copy "x" (id) keeps no stamp` where a person had copied one), the sets and artboards with no source removed (`removed the set "Gone" (12:3) from page "Old"`), the sets moved (`moved "Dot" to 0, 7381`), and notes (a set moved by hand that overlaps something; a dry run's restack lines, `page "Components": a run would restack "B", "C"` naming the sets that would move at today's sizes, with no positions, and `page "Components": "H" was moved by hand and would be left where it is`; or `page "Old" holds nothing now; it is left as it is`) |
 | `COMPONENTS_CHECKED` | `{ files: number, strays?: string[], orphans?: string[] }` | Answer to `CHECK_COMPONENTS` when no file has a problem; otherwise it is an `ERROR` with `problems`. `files` is how many were checked. `strays`, the members outside any set, one breaking line each, and `orphans`, the sets and artboards no file declares (with `prune` only), are present when there are some; unless the check was for a dry run or `allowBreaking`, they are `problems` instead |
-| `COMPONENT_RUN` | `{ component: string, report: CompactReport }` | Answer to `RUN_COMPONENT`: the engine's `Report` with each step summarised (`CompactReport`, described under *The engine, stored in the file*). A run the engine stopped arrives as `ERROR` with `problems` |
-| `ERROR` | `{ message, code, commandType, problems? }` | Any command that could not complete. `problems` is present for `code: 'COMPONENT_RUN_FAILED'`: every reason the engine stopped, one per entry, with the headline in `message` |
+| `COMPONENT_RUN` | `{ component: string, report: CompactReport }` | Answer to `RUN_COMPONENT`: the engine's `Report` with each step summarised ([`CompactReport`](#the-report-over-the-socket)). A run the engine stopped arrives as `ERROR` with `problems` |
+| `ERROR` | `{ message, code, commandType, problems? }` | Any command that could not complete. `problems` is present for `COMPONENT_RUN_FAILED`, every reason the engine stopped, and for `INVALID_TEMPLATE` from `KEEP_TEMPLATE`, every problem of the file: one per entry, with the headline in `message` |
 
-> There is one `PLAN_READY` for all four planning commands. It carries `planType`, which is what lets the shared result surface name what it is showing. No `SCAFFOLD_READY` or `APPLY_BINDINGS_READY` response exists.
+> There is one `PLAN_READY` for all five planning commands (`PLAN_VARIABLE_SYNC`, `PLAN_STYLE_SYNC`, `PLAN_SCAFFOLD`, `PLAN_APPLY_BINDINGS`, `PLAN_APPLY`). It carries `planType`, which is what lets the shared result surface name what it is showing. No `SCAFFOLD_READY` or `APPLY_BINDINGS_READY` response exists.
 
 ### The payload shapes
 
@@ -123,7 +123,7 @@ interface PlanPayload { planType: 'variable_sync' | 'style_sync' | 'scaffold' | 
 /** One shape, used twice: files in Load, Figma objects in Build. A name as written → what to use instead. */
 type Overrides = Record<string, string>;
 interface ProgressPayload { completed: number; total: number; currentLabel: string }
-interface SelectionPayload { ids: string[]; names: string[]; count: number }
+interface SelectionPayload { ids: string[]; names: string[]; count: number; pageId: string }  // pageId: the page in view
 interface FigmaCollectionPayload { id: string; name: string; modes: Array<{ modeId: string; name: string }>; variableCount: number }  // how many local variables it holds
 
 type CorrespondenceState = 'current' | 'drifted' | 'outdated' | 'absent' | 'adopted' | 'blocked' | 'not_inspected';
@@ -163,7 +163,7 @@ would build beside what the file holds. `loaded: false` says "there is no docume
 
 ### The load
 
-`LOAD_DOCUMENT` calls `load(entry, { read, name, overrides })` from `@toghen/lib` ([its reference](https://codeberg.org/Toghen/lib/src/branch/main/reference.md)), with `read` a lookup among `files` by `path`. The plugin reads no file itself: a file that is not among them is the core's error, naming the reference and the document that holds it. So is a file that is there more than once, under one `path` with different texts; copies with one text are one file. The document `load` returns is built into a `Resolver` as before. Every failure, the core's or the resolver's, is an `ERROR` with `INVALID_DOCUMENT` and the message as thrown: a file that is neither a resolver document nor a token file is named in the core's words (`… points to no group of tokens in "list.json"`, `… is not JSON`).
+`LOAD_DOCUMENT` calls `load(entry, { read, name, overrides })` from `@toghen/lib` ([its reference](https://codeberg.org/Toghen/lib/src/branch/main/reference.md)), with `read` a lookup among `files` by `path`. The plugin reads no file itself: a file that is not among them is the core's error, naming the reference and the document that holds it. So is a file that is there more than once, under one `path` with different texts; copies with one text are one file. The document `load` returns is built into a `Resolver`. Every failure, the core's or the resolver's, is an `ERROR` with `INVALID_DOCUMENT` and the message as thrown: a file that is neither a resolver document nor a token file is named in the core's words (`… points to no group of tokens in "list.json"`, `… is not JSON`).
 
 ```typescript
 interface Composition {
@@ -185,7 +185,7 @@ interface Composition {
 | A collision whose values are equal as written | `NOTE`, `message`: `<path> is given the same value by "<file>", "<file>" in …` |
 | An unused key of the map | `WARNING`, `message`: `The overrides map's key "<key>" matched no reference, so nothing was read in its place.` |
 
-The rows ride on `DOCUMENT_LOADED` rather than on a `PLAN_READY` of their own: the command line takes the first `PLAN_READY` after its next command as that command's plan, and a second message could arrive first. Nothing executes a `load` report; the main thread's `lastPlan` is cleared by a load as before. The screen shows it in the result surface headed `load`, with no create or update counts. `GET_DOCUMENT_STATE` carries the composition and never the report.
+The rows ride on `DOCUMENT_LOADED` rather than on a `PLAN_READY` of their own: the command line takes the first `PLAN_READY` after its next command as that command's plan, and a second message could arrive first. Nothing executes a `load` report, and a load clears the plan the main thread kept. The screen shows it in the result surface headed `load`, with no create or update counts. `GET_DOCUMENT_STATE` carries the composition and never the report.
 
 `SyncStatePayload` describes the **Figma file**: whether any of its variables and styles carries a Toghen stamp, how many do, and, once a document is loaded, how much of that document they cover. A stamp holds no time, so it does not say when.
 
@@ -241,8 +241,8 @@ interface TokenGraphEntry {
 ```
 
 Built by `main/handlers/tokenGraph.ts` from the document's sum
-(`resolveContextsToDesignSystem()`: the defaults and each context on its own),
-or from the full product when the sum cannot be built. `references` comes from
+(`resolveSumModes`: the defaults and each context on its own).
+`references` comes from
 lib's `referencesOf`, which reports what each value and each member of a
 composite refers to, qualified with the collection; `referencedBy` is its
 inverse. A value is written for reading, not comparing: a colour as hex, a
@@ -251,9 +251,7 @@ Comparison stays `CORRESPONDENCE`'s.
 
 ### What the selection is bound to
 
-`READ_BINDINGS`, the old Map pane's query-and-scope read, is gone: nothing sends
-it any more. The Apply pane reads `READ_SELECTION_BINDINGS` instead, whose
-scope chooses the layers.
+The Apply pane reads `READ_SELECTION_BINDINGS`, whose scope chooses the layers.
 
 ```typescript
 interface SelectionBindingsPayload {
@@ -327,8 +325,9 @@ browser lays itself out from its own width, so it follows the switch unasked.
 
 A component file can be kept in the Figma file, so a set can be planned and
 built again from the plugin's screen without the command line. Kept in shared
-plugin data under `toghen/templates`, as JSON, sharded exactly as the sync
-record is (one entry is capped at 100 kB):
+plugin data under `toghen/templates`, as JSON. Figma caps one entry at 100 kB, so
+the JSON is split over several numbered entries, at most eight, with an index
+(`main/utils/shardedData.ts`):
 
 ```typescript
 interface KeptTemplate { name: string; fileName: string; text: string; kept: string }
@@ -344,7 +343,7 @@ interface TemplatesPayload {
     axes: Array<{ name: string; values: string[] }>;
     properties: Array<{ name: string; type: string }>;
     tokenGroups: string[];
-    /** The set its stamp names, on the current page; null when there is none there. */
+    /** The set Toghen built from it, on any page; null when there is none. A person's copy is not counted. Always null for a blueprint. */
     builtInto: { page: string; setId: string } | null;
     /** Whether the set differs from the file. Always null: nothing compares them yet. */
     differs: boolean | null;
@@ -360,9 +359,19 @@ A file is read with `readComponentFile` against the loaded design system, the
 same pure reader the command line uses, so a file that names axes from a
 modifier needs the document loaded to read. A file with errors is refused, with
 every problem as `<file>:<line>:<column> <message>` in an `ERROR` whose code is
-`INVALID_TEMPLATE`. `PLAN_BUILD` and `EXECUTE_BUILD` run `runComponent`, the
-engine `RUN_COMPONENT` runs, on the current page; a build the engine stops
-arrives as `ERROR` with `COMPONENT_RUN_FAILED`, as there.
+`INVALID_TEMPLATE`. `PLAN_BUILD` and `EXECUTE_BUILD` run `runComponentFile`, the
+entry `RUN_COMPONENT` runs: a new set goes on the current page, and one that
+exists is changed where it is. A build the engine stops arrives as `ERROR` with
+`COMPONENT_RUN_FAILED`, as there.
+
+A build from the screen is a run of its own. It first looks for strays, stamped
+members outside any set, on every page. `EXECUTE_BUILD` without `allowBreaking`
+stops on them before it writes: `will not build "Card": a member is outside any
+set, and nothing was written; pass allowBreaking to remove it`, with a line for
+each in `problems`. Then the end of the run follows the build, as
+`FINISH_COMPONENTS` does it. The one `COMPONENT_RUN` carries both: each stray is a
+`REMOVE_STRAY` step and a breaking line, and what the end of the run moved or
+noticed is among the notes.
 
 `differs` stays `null`: nothing asks yet, though a dry run could answer it, since
 it plans a patch only for a field a receipt says to write. The screen therefore
@@ -470,6 +479,7 @@ row per token the kept files bind:
 | two have it, the overrides map silent | `WARNING`, `path`, `"<collection>/<name>" is in "<a>" and "<b>": a choice, so nothing was written for it. Name the one to use in the overrides map, as (key)"…".` |
 | two have it, the map names one | `NOTE`, `{<path>}: "<collection>/<name>" is in "<a>" and "<b>", and the overrides map names the one to use.` |
 | none has it | `NOTE`, `{<path>}: no enabled library has "<collection>/<name>".` |
+| the kept files bind no token | `NOTE`, `No kept file binds a token, so there was nothing to look for.` |
 | the document has no such variable | `NOTE`, `{<path>} is not a variable of the loaded design system, so no library was looked in for it.` |
 
 A key the lock already holds for the variable is dropped from every library when two have it, and, when none has it,
@@ -533,7 +543,7 @@ interface RecentDocumentSummary {
 }
 ```
 
-`main/utils/recentStore.ts` keeps them in `figma.clientStorage`, **per user on one machine, not per file**: the same argument that put the window size there. Recents are a property of someone's working habits, and storing them in the file would publish one person's in-progress token documents to everyone with access to it.
+`main/utils/recentStore.ts` keeps the last five in `figma.clientStorage`, **per user on one machine, not per file**: the same argument that put the window size there. Recents are a property of someone's working habits, and storing them in the file would publish one person's in-progress token documents to everyone with access to it.
 
 **Each entry holds the bundle and the composition, not the files.** A plugin cannot re-read a file from disk: the UI gets a `File` at the moment of picking and nothing afterwards. A list holding only names could be read and not used. An entry (`RecentDocument` in `recentStore.ts`) is the summary plus `document`, the `ResolverDocument` the core's `load` returned, every file it read already inlined, and `composition`, what that load read. `LOAD_RECENT` builds the resolver from the bundle through the same tail as a fresh load: one way in, one set of behaviours to keep correct. Its payload's composition is the stored one with `fromBundle: true`, and it carries no `report`: the collisions were reported when the files were loaded. `RECENTS` carries summaries only; the bundles stay on the main thread, which is the side that can store them and the only side that needs them.
 
@@ -561,10 +571,11 @@ The plugin's UI can also be the other end of a socket, so that a process on the 
 `pendingNames(operations, collections)` in `shared/pendingNames.ts` turns the operations of a variable plan and a style plan, with the existing collections' `{ id, name }` (as `FIGMA_COLLECTIONS` answers), into the `Pending` a component dry run takes:
 
 - the variables a `CREATE_VARIABLE` would make, by collection name, full name and type;
-- the text styles a `CREATE_STYLE` would make, by name;
+- the text and effect styles a `CREATE_STYLE` would make, by name;
+- the variables a plan removes because their token moves to another collection (a `BREAKING` row with `moved`), by collection name and full name, as `removed`;
 - the modes a `CREATE_COLLECTION` or an `ADD_MODE` would make, by collection name and mode name.
 
-A `CREATE_VARIABLE` names its collection by id, which is an existing one's or the symbolic id of a `CREATE_COLLECTION` in the same operations; a variable whose collection is neither is left out. Only `TEXT` styles are kept.
+A `CREATE_VARIABLE` names its collection by id, which is an existing one's or the symbolic id of a `CREATE_COLLECTION` in the same operations; a variable whose collection is neither is left out. Paint styles are not kept, since no component file names one.
 
 ---
 
@@ -605,6 +616,7 @@ A plan writes the **sum**: a base collection named after the document with one m
 - **A collection with the base collection's name that holds a mode other than `default`** comes from an older sync's layout. The plan is that one warning and nothing else, and it never writes to the collection. No other collection is read that way.
 - **A collection named after one of the document's modifiers** is the sum's own. A mode in it that the modifier no longer has is listed as `BREAKING` (the message, with example names, reads `the mode "dark" of collection "theme" is gone: values in it are lost, and a frame or variant pinned to it falls back to "light"`) and deleted only when `PLAN_VARIABLE_SYNC` carries `allowBreaking`. One whose default mode is a context the modifier no longer has is closed: one warning, nothing written.
 - **A collection holding variables stamped for this document's tokens, named after no collection of the sum,** is reported and left alone.
+- **A collection a library of the file already names** stops the plan in FigCraft, which keeps one collection of a name in a file: `This file uses a library that has a collection named "theme", and FigCraft keeps one collection of a name in a file. To write these variables into the library, name it with --library; or sync under another collection name.`
 - **Axis collections.** A folded part axis is a collection of its own, named after the axis, with `rest` first and a mode per part key. Every component that folds the axis shares it. It is a `SumCollection` with `axis: true`; the base and the modifier collections have no `axis`. An axis named like the base collection or a modifier stops the plan, with one warning that names the axis. The sum's `layouts` holds, for each component, which axes folded and why the others did not.
 - **A component's layout.** A component with an axis that stays in the path gets one `WARNING`; the plan does not stop. It names each folded axis with its modes, then each axis that stays, with its reason. A component whose axes all fold gets none. The example document gives these two:
 
@@ -647,13 +659,13 @@ Why, and the rules in full, are in [specs.md](https://codeberg.org/Toghen/figma/
   field: string;             // a field of the field table
   path: string;              // the token's path, without the collection
   variableId?: string;       // the token's variable, where the field binds it
-  value?: VariableValue;     // set with `context` when the field, or part of it, is written as the value:
+  value?: VariableValue | number[];   // set with `context` when the field, or part of it, is written as the value:
   context?: string;          //   the core's value at the declared defaults, and their mode name
   written?: string;          // the line saying so, before Execute: `"fills" of "Card": the colour's alpha is written as its value in "light"; …`
 }
 ```
 
-- **`tokens`** is a token's path or a group's, braces optional. A group's tokens are those `tokens=` takes (`DesignSource.group`), and each reaches fields by its last key through the same table (`planOf`). One token takes `field`, or, without it, reaches a field by its last key. The fields one token of a type can be given are `applyFieldsFor(type)` (`shared/components/fields.ts`): those whose token column takes the type on a frame, less the style fields, `effects` and `layoutGrids`; the Apply pane offers only these. `field` with a group, a name that is not a field with a token column, or no loaded document is an `ERROR` (`INVALID_QUERY`, `NO_RESOLVER`).
+- **`tokens`** is a token's path or a group's, braces optional. A group's tokens are those `tokens=` takes (`DesignSource.group`), and each reaches fields by its last key through the same table (`planOf`). One token takes `field`, or, without it, reaches a field by its last key. The fields one token of a type can be given are `applyFieldsFor(type)` (`shared/components/fields.ts`): those whose token column takes the type on a frame, less the style fields, `effects` and `layoutGrids`; the Apply pane offers only these. `field` with a group, a name that is not a field with a token column, and a path that names neither a token nor a group are each an `ERROR` with `INVALID_QUERY`; no loaded document is one with `NO_RESOLVER`.
 - **`kinds`** picks layers by Figma type: `frames` is `FRAME` and `SLOT`, `instances` is `INSTANCE`, `components` is `COMPONENT` (set members included). The scope is walked as `QueryEngine` walks it, every layer at any depth. The field table is read with an instance and a component definition as a `FRAME`.
 - **Rows.** One `APPLY_TOKEN` per layer and field. A key with no field on the layer is a `SKIP` on it (`path` is the layer's name); a field the layer's kind has not is a `SKIP` too. A token whose type the field does not take, that names no variable in this file (by `tokenPathToVariableName`), names two, or names one of the wrong type, is one `WARNING` (`path` is the token), said once however many layers it reaches; its operations are left out. So is a style field, a gradient, and any token on `effects` or `layoutGrids`: those are written part by part, by a component file.
 - **Summary.** `{ total, applies, written, skips, warnings }`, `written` counting the operations with a `written` line.
@@ -666,9 +678,9 @@ Never executed. They carry the plan's findings to the UI.
 | Operation | Description |
 |---|---|
 | `SKIP` | A path needing no work. `reason: 'unchanged'`: the document and Figma agree. `reason: 'drifted'`: **Figma holds a different value than the last sync wrote**, so the path is skipped to protect a local edit, not because nothing changed. An optional `message` carries detail the short reason cannot. `cause` says why, one word of a closed set (below); `reason` is the sentence, naming the token, and the context where there is one. `reported: true` marks a skip the command line prints among the rows worth reading (a text style with no family Figma can load, a refused scope declaration, an opacity outside 0 to 1, a copy). A person's copy of a variable or a style this document's sync wrote is one reported `SKIP` each, `path` the token its stamp names: `"color/label copy" (VariableID:1:9) is a copy of Toghen's "color/label", left alone` |
-| `NOTE` | Something said that is neither a problem nor a step: today, the variables left offered to every field. Carries `message`. Shown by the dry run and in the run report, not counted as a warning |
+| `NOTE` | Something said that is neither a problem nor a step: the variables left offered to every field, a token given the same value twice in a load, a row of a discovery or a relink. Carries `message`. Shown by the dry run and in the run report, not counted as a warning |
 | `SWAP_COMPONENT` | A relink plan's row: one stamped instance a build would swap to another component. Carries `path` (the kept file's name) and `message`, the step's summary (`"Glyph" in "Badge/Tone=calm" swaps from … to …`). Only `PLAN_RELINK` makes it |
-| `WARNING` | Something the user should know: drift, a coverage gap, a type clash, a mode the document does not declare, a component's layout. Carries `message`, an optional `path`, and `stops: true` when the plan cannot go on (the base collection built by an earlier sync, a modifier with no default); a command-line run stops whole on such a warning |
+| `WARNING` | Something the user should know: drift, a coverage gap, a type clash, a mode the document does not declare, a component's layout. Carries `message`, an optional `path`, and `stops: true` when the plan cannot go on (a sum that cannot be built, a collection over the mode limit, a base collection or an axis that shares a modifier's name, a base collection built by an earlier sync, and in FigCraft a collection named as one of a library the file uses); a command-line run stops whole on such a warning |
 
 **A skip's cause** (`SkipCause`, `shared/operations.ts`). Every skip of the variable and style plans carries one, and a new skip site in either plan must pick one; the type keeps `cause` optional, since the other plans' skips (Apply's, discovery's) carry none yet.
 
@@ -714,7 +726,9 @@ Drift is a field Figma reports otherwise than right after Toghen wrote it: its h
 
 Where Figma reports what the stamp says, it holds exactly what was written, and the plan compares the document with it: a variable's mode by `figmaValuesEqual()`, a style by every field it writes, both with float32's relative tolerance. It writes where they disagree.
 
-A receipt counts only for the object it is on, and only for one found by its stamp: a variable or style adopted by name is written whole, and so is a mode Figma holds no value in. The variable or style another token of the document is linked to is never adopted ([specs](./specs.md#sync-state-persistence)). The first write under a token to an object stamped for another starts its stamp again.
+One difference on a style is not drift: a field that Figma reports otherwise only because a variable it is still bound to has another value (`editedFields` in `main/utils/tokenStamps.ts`). For an effect style, whose bound and plain values come back together, the receipt keeps a second hash, of the effects without what their variables give.
+
+A receipt counts only for the object it is on, and only for one found by its stamp: a variable or style adopted by name is written whole, and so is a mode Figma holds no value in. The variable or style another token of the document is linked to is never adopted ([specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#sync-state-persistence)). The first write under a token to an object stamped for another starts its stamp again.
 
 Scopes drift the same way. The stamp holds a receipt for the scopes Figma reported after Toghen wrote them, sorted, since Figma stores them in an order of its own. Figma's as the receipt says: rewritten where the plan's differ. Figma's otherwise: kept, and the path's drift message says `The scopes were changed in Figma since the last sync (Figma holds …; the document asks for …). They are left alone rather than overwritten; pass --overwrite-drift to write the document's scopes.` No receipt for them: rewritten when Figma holds `ALL_SCOPES` (or `LETTER_SPACING` for a `letterSpacing` token), what older Toghen wrote; anything else counts as drift.
 
@@ -723,8 +737,8 @@ Scopes drift the same way. The stamp holds a receipt for the scopes Figma report
 The comparison itself is not in the engine. `compareToken()` answers where one
 token stands, and both `VariableSyncEngine` (to decide operations) and
 `INSPECT_CORRESPONDENCE` (to describe a state) read it. Two implementations
-would eventually disagree, and a pane reporting drift beside a plan reporting
-none is the same defect as smell #22 one layer down.
+would eventually disagree, and a pane would report drift beside a plan that
+reports none.
 
 It separates two facts that are easy to conflate:
 
@@ -752,7 +766,7 @@ answer; `describeState()` is the Tokens pane's.
 | `blocked` | A type that varies by mode, a type no variable can hold, a value the core refuses to compute (with its reason), or a name taken by a variable of the wrong type |
 | `not_inspected` | Backed by a Figma style. Styles are not compared yet: shown rather than omitted, so the counts reconcile |
 
-Two edges worth knowing. `current` is a **stronger** claim than the plan's `SKIP — unchanged`: the plan says the document has not moved, the Tokens pane says the two sides agree, checked directly. And where both sides hold the same value but the stamp does not record it, the state is `current` with a note. Reporting a difference that a direct comparison says is not there would be the screen claiming more than it checked.
+`current` and the plan's `SKIP — unchanged` differ in one case. Where both sides hold the same value and the stamp does not record it, the state is `current` with a note, since a direct comparison finds no difference; the plan still writes that value again, which changes nothing in Figma and records it.
 
 ### Operation summary
 
@@ -770,7 +784,7 @@ interface OperationSummary {
 }
 ```
 
-`runOperations` carries every `SKIP`, `WARNING`, `BREAKING` and `NOTE` into `results` as `skipped`, and counts only the skips among them, with the operations whose prerequisite failed and the cancelled ones (R14: one count is not reported under two names).
+`runOperations` carries every `SKIP`, `WARNING`, `BREAKING` and `NOTE` into `results` as `skipped`, and counts only the skips among them, with the operations whose prerequisite failed and the cancelled ones, so that nothing is counted under two names.
 
 A *plan* summary is separate and per-engine. In `VariableSyncEngine.summarizePlan()`, `drifted` is a **subset** of `skips` (a drifted path is skipped), and the same count as `skipsByCause.drifted`. The command line therefore prints the causes, `52 skips (48 unchanged · 4 drifted)`, and no drifted count beside them.
 
@@ -986,6 +1000,7 @@ The variable and style syncs keep a [stamp](#the-stamp) on each variable and sty
 | a variable | `scopes` | `scopes`, sorted |
 | a text style | `fontName`, `fontSize`, `lineHeight`, `letterSpacing`, `textCase`, `textDecoration`, `boundVariables` | those fields; `fontName` as `{ family, style }`, without the `variationSettings` Figma reads back with it |
 | an effect style | `effects` | `effects` |
+| an effect style | `effects, unbound` | `effects`, without the values their variables give |
 | a paint style | `paints` | `paints` |
 
 | Export | Signature | What it does |
@@ -993,6 +1008,8 @@ The variable and style syncs keep a [stamp](#the-stamp) on each variable and sty
 | `stampWritten` | `(object: Stamped, token: string, reported: Record<string, unknown>) => void` | adds `receiptOf(reported)` to the object's receipt under `token`; a stamp for another token starts again |
 | `reportedScopes` | `(scopes: readonly VariableScope[]) => VariableScope[]` | scopes as a receipt hashes them: sorted |
 | `reportOf` | `(style: BaseStyle) => Record<string, unknown>` | what Figma reports for the fields a style plan writes, by the table above |
+| `styleReceipt` | `(style: BaseStyle) => Record<string, string>` | the receipt a style's stamp holds: `receiptOf(reportOf(style))`, with `effects, unbound` on an effect style |
+| `editedFields` | `(style: BaseStyle, receipt: Record<string, string>) => { moved: string[]; edited: string[] }` | `moved`, the fields Figma reports otherwise than the receipt; `edited`, those of them that a variable they are bound to does not explain |
 | `localStyles` | `() => Promise<Array<{ style: BaseStyle; styleType: 'TEXT' \| 'EFFECT' \| 'PAINT'; stamp?: Stamp; moved?: true; copyOf?: BaseStyle }>>` | the file's local styles, each with its stamp when it is Toghen's (`moved` when the stamp names another id), and each person's copy of one with `copyOf`, its original, and no stamp (`sortOut`) |
 | `migrateRootRecord` (`rootRecord.ts`) | `(resolver: Resolver, conversionMap: TokenTypeConversionMap, options?: { dryRun?: boolean }) => Promise<void>` | turns an older build's root record (`toghen/extensions` and its shards) into stamps, once, and deletes it. A field the record says was written (a variable's mode, a style's field) is taken as written only where Figma holds the document's value; any other is stamped `UNPROVEN` and reads as drift. The stamps are worked out in `unwrittenStamps` (runtime state, by object id), which `getStamp` reads for an object with no stamp of its own, and written at the end. With `dryRun` nothing is written and the record stays: the stamps stay in memory for the dry run's plans, until the next load. Never throws |
 
@@ -1042,7 +1059,7 @@ interface Identity {                 // one facet or more; a member's root is a 
 | `sortNodes` | `<T extends SceneNode>(nodes: readonly T[]) => Promise<Sorted<T>>` | `sortOut` for nodes, an original found by `figma.getNodeByIdAsync` wherever it is |
 | `strip` | `(object: PluginDataMixin) => void` | removes the `toghen/stamp` key from a person's copy whose original a run deletes, and nothing else of it |
 | `stripNodes` | `(ids?: readonly string[]) => Promise<void>` | `strip` for each node a deletion step names that is still in the file |
-| `copiesFinder` | `() => (gone: SceneNode, inside?: boolean) => SceneNode[]` | reads every page's stamped nodes once; the function it returns gives the nodes outside `gone` whose stamps name the id of `gone` or, unless `inside` is false, of a node in it. Every page must be loaded |
+| `copiesFinder` | `() => (gone: SceneNode, inside?: boolean, stay?: ReadonlySet<string>) => SceneNode[]` | reads every page's stamped nodes once; the function it returns gives the nodes outside `gone` whose stamps name the id of `gone` or, unless `inside` is false, of a node in it. `stay` holds the ids of nodes in it that outlive it, which are passed over with what is in them. Every page must be loaded |
 | `outermost` | `<T extends BaseNode>(nodes: readonly T[]) => T[]` | those of `nodes` inside none of the others: the copies a row names |
 | `keepsNoStamp` | `(copies: { id, name }[]) => string` | what a deletion's row says of the copies it strips: `its copy "Footer" (12:3) keeps no stamp` |
 | `stampedAs` | `(facet) => { namespace, keys }` | the `sharedPluginData` of a `findAllWithCriteria` that finds the nodes of one facet, `component`, `member`, `artboard` or `address`: by the stamp's key or the facet's old key |
@@ -1057,26 +1074,29 @@ A receipt never holds a value. A receipt's field names are the caller's, one per
 
 ## Component files
 
-A design system describes each Figma component in a file, `<component>.component.kdl`, in its own repository. The file is a [kdlet](https://codeberg.org/egildo/kdlet) file: kdlet reads it and evaluates it, and Toghen supplies what is Figma's (the layer kinds, the field names, the value rules) and what is design-system logic (the variant matrix, the properties, the checks). The file says what the component is; [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files) says why it is built this way, and [guide.md](./guide.md#write-a-component-file) shows how to write one. This section owns the format. The language itself, `guard`, `when`, `else`, `define` and `+call`, is owned by [kdlet's manual](https://codeberg.org/egildo/kdlet/src/branch/main/docs/manual.md).
+A design system describes each Figma component in a file, `<component>.component.kdl`, in its own repository. The file is a [kdlet](https://codeberg.org/egildo/kdlet) file: kdlet reads it and evaluates it, and Toghen supplies what is Figma's (the layer kinds, the field names, the value rules) and what is design-system logic (the variant matrix, the properties, the checks). The file says what the component is; [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files) says why it is built this way, and [guide.md](./guide.md#write-a-component-file) shows how to write one. The format is owned by [component-files.md](./component-files.md), and this section owns the shapes a file is read into and the engine. The language itself, `guard`, `when`, `else`, `define` and `+call`, is owned by [kdlet's manual](https://codeberg.org/egildo/kdlet/src/branch/main/docs/manual.md).
 
 The reader lives in `shared/components/`, which compiles under both the plugin's and the tests' configuration, so it holds no Figma API and no Node API.
 
-### `readComponentFile(text, source?): ComponentFile`
+### `readComponentFile(text, source?, inputs?): ComponentFile`
 
 Reads a file, evaluates it once for each member (one variant combination, built as a component of the set), validates each member's tree and returns the members.
 
 `source` answers what a file takes from the design system: the values of a
 `VARIANT … (modifier)"…"` axis, and the part axes `component … tokens="{group}"`
-brings in. It holds no lib, so the reader stays free of it; the command line
-answers it from a resolver document. A file that needs a source and gets none
-stops with a problem saying so.
+brings in. It holds no lib, so the reader stays free of it; the plugin answers it
+from the resolver document it has loaded (`main/utils/designSource.ts`). A file
+that needs a source and gets none stops with a problem saying so.
+
+`inputs` holds the values an artboard file reads with `(input)`. A text whose top
+word is `artboard` is read as an artboard file, and a component file ignores them.
 
 ```typescript
 interface DesignSource {
   contexts(modifier: string): string[] | undefined;       // the contexts Figma gets, the default first; undefined when there is no such modifier
   leftOut?(modifier: string): string[] | undefined;       // the contexts of that modifier Figma does not get (its figma.include)
   partsOf(group: string, layoutParts?: boolean): PartAxis[] | undefined;  // the axes the group's parts take, in the vocabulary's order
-  group?(path: string, selection?: Record<string, string>): GroupInfo | 'token' | undefined;  // the keys one level down; 'token' for a token; undefined for nothing
+  group?(path: string, selection?: Record<string, string>, folded?: readonly string[]): GroupInfo | 'token' | undefined;  // the keys one level down; 'token' for a token; undefined for nothing
   children?(path: string): string[] | 'token' | undefined;  // the names of a group's children, for VARIANT … from="{group}"
 }
 
@@ -1087,11 +1107,12 @@ interface PartAxis {
 }
 ```
 
-`partsOf` answers from the folds the variable sync makes, so a component file and the sync agree on where each variable is. It returns an empty list for a group with no parts, and `undefined` for a group that names no token and no group. `layoutParts` (`layout=parts`) keeps every axis in the path. `group`'s `selection` (axis to part key, for the axes left in the path) adds the keys of the part groups it selects, which outrank the group's own.
+`partsOf` answers from the folds the variable sync makes, so a component file and the sync agree on where each variable is. It returns an empty list for a group with no parts, and `undefined` for a group that names no token and no group. `layoutParts` (`layout=parts`) keeps every axis in the path. `group`'s `selection` (axis to part key, for the axes left in the path) adds the keys of the part groups it selects, which outrank the group's own. `folded` names the axes that folded into modes: where the part that wins is on one of them, the path answered is the token whose variable carries it, under the member's pins.
 
 ```typescript
 interface ComponentFile {
-  component?: Component;  // absent only when the file has no usable `component` node
+  artboard?: true;        // an artboard file: `component` holds only its name, and `members` its one frame
+  component?: Component;  // absent only when the file has no usable `component` node (or `artboard` node)
   document?: Document;    // kdlet's document without the words that are Toghen's, as evaluated once per member
   members: Member[];      // empty while any problem is an error
   problems: Problem[];    // errors and warnings, in file order
@@ -1124,7 +1145,7 @@ A problem found in every member is reported once, with no member. One found in s
 ```typescript
 type Value =
   | { kind: 'token'; path: string }                 // "{space.md}", without the braces
-  | { kind: 'literal'; value: number | string }     // (literal)8, (literal)"#ffffff80"
+  | { kind: 'literal'; value: number | string | boolean }   // (literal)8, (literal)"#ffffff80"
   | { kind: 'property'; name: string }              // (property)"Show Nav"
   | { kind: 'key'; key: string }                    // (key)"…", a published component key
   | { kind: 'plain'; value: string | number | boolean | null };  // enums, booleans, text, #null
@@ -1138,23 +1159,29 @@ interface LayoutGridRecord {                                          // one gri
   alignment?: 'MIN' | 'MAX' | 'STRETCH' | 'CENTER';                   // absent on a GRID
   count?: Value; gutterSize?: Value; offset?: Value; sectionSize?: Value; color?: Value;
 }
-type FieldValue = Value | Value[] | Track[] | GridPlacement | Modes | SetField | LayoutGridRecord[]
+interface Constraints { horizontal: string; vertical: string }
+type FieldValue = Value | Value[] | Track[] | GridPlacement | Modes | SetField | Constraints | LayoutGridRecord[]
 
 interface Layer {
-  kind: 'FRAME' | 'SLOT' | 'TEXT' | 'INSTANCE';
-  address: string;                    // the layer's name; for a SLOT, its property's name
+  kind: 'FRAME' | 'SLOT' | 'TEXT' | 'INSTANCE' | 'LINE';
+  address: string;                    // the layer's name; for a SLOT, its property's name; in an artboard file, followed by the keys of the `each`es around it (`Row["a"]`)
+  name?: string;                      // in an artboard file: the name as written, when the address carries keys
+  slot?: string;                      // in an artboard file: the slot of the enclosing INSTANCE this layer fills
+  slots?: { name: string; loc?: Loc }[];   // in an artboard file: the slots an INSTANCE fills, those it fills with nothing included
   fields: Record<string, FieldValue>;
   children: Layer[];
   loc?: Loc;                          // where the layer is written
   fieldLoc?: Record<string, Loc>;     // where each field was last written, in the layer or in the `when` that wrote it
+  fromAxes?: Record<string, string[]>;   // the axes a field's reference took a path segment from, by field
 }
 
-type Property =
+type Property = (                     // each with `loc?: Loc`, where the file declares it
   | { type: 'VARIANT'; name: string; values: string[]; modifier?: string; leftOut?: string[]; from?: string; part?: true }  // modifier: values taken from it, and its mode pinned per member, a folded part axis too (the collection named after it); leftOut: the contexts Figma does not get; from: the group its values are the children of; part: an axis from the parts vocabulary
   | { type: 'BOOLEAN'; name: string; default: boolean | { token: string } }   // { token }: default="{flag.on}", its variable bound to the default
   | { type: 'TEXT'; name: string; default: string | { token: string } }
   | { type: 'INSTANCE_SWAP'; name: string; default: ComponentRef; preferredValues?: PreferredValue[] }
-  | { type: 'SLOT'; name: string; description?: string; preferredValues?: PreferredValue[]; slotSettings?: SlotSettings };
+  | { type: 'SLOT'; name: string; description?: string; preferredValues?: PreferredValue[]; slotSettings?: SlotSettings }
+) & { loc?: Loc };
 
 type ComponentRef = { name: string } | { key: string };
 type PreferredValue =
@@ -1169,7 +1196,9 @@ interface Component {
   include?: Exclusion[];   // when present, only the combinations these match are built
   tokens?: string;         // the token group named by tokens="{…}", without the braces; every axis of its parts vocabulary is a VARIANT after the declared ones
   layout?: 'parts';        // layout=parts on the component line: every part axis stays in the path, one variable per part
-  groups?: Record<string, GroupPlan>;  // the binding plan per group a file names, worked out in the repository; a member that selects part groups has its own, under planKey(group, selection), such as `button|variant=primary`
+  across?: string[];       // across="a, b" on the component line: the axes that go across on the set's board
+  acrossLoc?: Loc;         // where across= was written
+  groups?: Record<string, GroupPlan>;  // the binding plan per group a file names, worked out by the reader; a member that selects part groups has its own, under planKey(group, selection), such as `button|variant=primary`
   notes?: string[];        // skipped keys, for the run report
   warnings?: string[];     // literal border members, for the run report
 }
@@ -1180,14 +1209,14 @@ interface GroupInfo {                       // what DesignSource.group answers: 
   keys: string[];                           // in the document's order
   paths?: Record<string, string>;           // a key whose token is in a part group the selection chose: that token's path; every other key is <group>.<key>
   borders?: Record<string, { color?: string; width?: string; unsolid?: true }>;  // a composite border's reference members
+  colors?: string[];                        // of the keys whose binding depends on the type (`background`), those whose token is a colour in every context
 }
-interface GroupPlan {                       // what a group binds, worked out from its keys in the repository
+interface GroupPlan {                       // what a group binds, worked out from its keys by the reader
   TEXT: Laid;                               // for a TEXT
   box: Laid;                                // for a FRAME or SLOT, whatever its layout
   NONE?: Laid; HORIZONTAL?: Laid; VERTICAL?: Laid; GRID?: Laid;   // laid over `box` by the layer's layoutMode, present only where the group has a gap
 }
 interface Laid { set: Record<string, string>; notes?: string[]; warnings?: string[] }   // Figma field → token path; what was skipped; what could not be bound
-
 ```
 
 The model is plain JSON. A `Member` is what kdlet's tree for one combination becomes once it is Figma's: the diff, the steps and the engine work on it and never on KDL. Positions are kept beside the data so that a problem found in a member after a `when` wrote the offending field points at the line of that `when`.
@@ -1203,7 +1232,7 @@ interface FieldSpec {
   options?: readonly string[];           // an enum's values
   wires?: PropertyType;                  // the property type a (property) value names
   token?: {                              // absent: the field takes no token
-    types: readonly string[];            // the token types it carries: 'dimension', 'number', 'color', 'shadow', 'typography'
+    types: readonly string[];            // the token types it carries: 'dimension', 'number', 'color', 'gradient', 'typography', …
     bind?: {                             // absent: a style when `value` is 'token' (textStyle, effectStyle)
       call: 'field' | 'paint' | 'effect' | 'grid' | 'text' | 'property';   // setBoundVariable, setBoundVariableForPaint, …
       field: string;                     // the name the call takes: the field's own, or 'color' for a paint
@@ -1298,11 +1327,12 @@ in a `set`. A body that does not read has no members, so it names nothing.
 
 ### `run(desired, options): Promise<Report>`
 
-The Figma-side engine, in `main/components/run.ts`, with its steps and types in `shared/components/`. It makes Figma agree with a component file already read: it resolves every name the members use, finds what is already in the file by stamp, takes the difference as steps and applies them. Plugin code, so ES2017 and no Node API. It is designed to run inside a printed script, which an agent runs through `use_figma` (Figma's tool for running a Plugin API script in a file), and that is why `desired` is plain JSON.
+The Figma-side engine, in `main/components/run.ts`, with its steps and types in `shared/components/`. It makes Figma agree with a component file already read: it resolves every name the members use, finds what is already in the file by stamp, takes the difference as steps and applies them. Plugin code, so ES2017 and no Node API.
 
 ```typescript
 interface Desired {
-  component: { name: string; description?: string; properties: Property[] };  // a Component is one
+  artboard?: true;         // an artboard file's: `members` is then its one frame, and only the name of `component` is read
+  component: { name: string; description?: string; properties: Property[]; across?: string[] };  // a Component is one
   members: Member[];
 }
 
@@ -1342,14 +1372,23 @@ interface Report {
 }
 ```
 
-**It throws a `ComponentRunError`** (`main/components/errors.ts`, with `problems: string[]`), always before the first write, for four reasons:
+**It throws a `ComponentRunError`** (`main/components/errors.ts`, with `problems: string[]`), always before the first write, for five reasons:
 
 1. something the members name does not resolve;
-2. a set must not be touched;
-3. a step would break instances and `allowBreaking` was not given;
-4. `pending` was given to a real run.
+2. the file asks for what the target cannot hold;
+3. a set must not be touched;
+4. a step would break instances, or remove a layer of an artboard, and `allowBreaking` was not given;
+5. `pending` was given to a real run.
 
-The plugin does not roll a run back, so the engine checks everything it can foresee before its first write (see *No rollback* above). A dry run throws for the first, returns the second among its steps, and lists the third in `breaking` without throwing.
+The plugin does not roll a run back, so the engine checks everything it can foresee before its first write (see *No rollback* above). A dry run throws for the first two, returns the third among its steps and says it as a warning, and lists the fourth in `breaking` without throwing. The headline is `will not build "Card": nothing was written`; for the fourth it is `will not change "Card": 2 steps would break instances, and nothing was written; pass allowBreaking to take them`, or `… would remove layers, …` for an artboard.
+
+**What Figma cannot hold**, each a problem with its line:
+
+- `"Card": the preferred values of "Icon" by name are not written in Figma until measured in the desktop app; name them by key (line 6)`;
+- `"Card": FRAME "Rule" has height=(literal)0, and Figma holds no size below 0.01 (line 9)`;
+- `"Card": TEXT "Title" and TEXT "Note" share a cell of the GRID "Body", and Figma holds one layer in a cell (line 14)`.
+
+What FigCraft cannot hold is under [*Into FigCraft*](#into-figcraft).
 
 **Breaking steps stop a real run.** A step that carries `breaks` (a member deleted, a layer replaced by another kind, a property deleted or retyped) is listed in `Report.breaking`. A real run with any of them throws, with the lines of `breaking` as its problems, unless `options.allowBreaking` is true. The engine cannot narrow this to members that have instances: it sees the instances in this file, not in files that use it as a library.
 
@@ -1384,7 +1423,7 @@ Every name is looked up and none falls back: a name that matches nothing stops t
 | `modes Scale=small` | the local collection named `Scale`, and its mode named `small`; or the collection a declared library holds (`RunOptions.libraries`, `--use`), found through the lock as the one whose variables' ids begin `Scale/`. A name found in both, or in two libraries, stops the build. A library's collection is pinned in FigCraft only, which checks the mode name itself; Figma refuses it until measured (the messages are under *The lock*) |
 | `options.page` | the page of that name |
 
-One function, `tokenPathToVariableName()` in `main/utils/tokenPath.ts`, spells the variable name: the token path without the collection segment, `/` between groups, as variable sync writes it. Every search for a stamped node, a set by name, or an instance runs page by page (`main/utils/pageRoots.ts`), after each page's `loadAsync()`: under `documentAccess: dynamic-page` (the manifest setting that makes a plugin load pages one at a time) the plugin may not search the document as a whole without `figma.loadAllPagesAsync()`, which `use_figma` does not support, and the page-by-page search is allowed in both ([measured behaviour §11](https://codeberg.org/Toghen/figma/src/branch/main/.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)).
+One function, `tokenPathToVariableName()` in `main/utils/tokenPath.ts`, spells the variable name: the token path without the collection segment, `/` between groups, as variable sync writes it. Every search for a stamped node, a set by name, or an instance runs page by page (`main/utils/pageRoots.ts`), after each page's `loadAsync()`: under `documentAccess: dynamic-page` (the manifest setting that makes a plugin load pages one at a time) the plugin may not search the document as a whole without `figma.loadAllPagesAsync()`, even once every page is loaded ([measured behaviour §11](https://codeberg.org/Toghen/figma/src/branch/main/.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)).
 
 #### Steps
 
@@ -1393,6 +1432,7 @@ A step is data: the diff makes them without touching Figma, and a dry run return
 | Step | Carries | When |
 |---|---|---|
 | `CREATE_SET` | `component` (name, description, properties) and `members` | no set is stamped with the component's name and none of that name exists |
+| `CREATE_ARTBOARD` | `member` | an artboard file, and no frame is stamped with its name |
 | `REFUSE_FOREIGN` | `component`, `nodeIds`, `message` | a set of the component's name that Toghen did not make, or in its own set a property it did not add, of a name the file declares and another type. Neither is adopted by name. Refused before anything else; a dry run says it as a warning |
 | `ADD_PROPERTY` | `property` | the file declares a `BOOLEAN`, `TEXT` or `INSTANCE_SWAP` property the set lacks. A `SLOT` property comes with its `SLOT` layer |
 | `EDIT_PROPERTY` | `property`, `changes` | a property of ours differs: `defaultValue`, `description`, `preferredValues` or `slotSettings`. An `INSTANCE_SWAP` default is a component id, so its edit is always planned, and so is a default that is a token, bound to a variable only the Figma side resolves |
@@ -1409,6 +1449,7 @@ A step is data: the diff makes them without touching Figma, and a dry run return
 | `DELETE_LAYER` | `member`, `memberId`, `nodeId`, `address`, `breaks?`, `strip?`, `message?` | a stamped layer the file no longer has. `breaks` on an artboard. `strip` as for `DELETE_MEMBER`; it is named in `breaks` where there is one, and otherwise in `message`: `removes "Footer"; its copy "Footer" (12:3) keeps no stamp` |
 | `LEAVE` | `what`, `message` | something found and left alone: `unstamped-node`, `unstamped-member`, `field`, `property`, `drift`, a field edited by hand since Toghen wrote it, kept without `overwriteDrift`, and `copy`, a person's copy of a layer, a member, a set or an artboard frame: `member "Tone=calm": "Footer" (FRAME:12) is a copy of Toghen's layer "Footer", left alone`; `"Tone=calm copy" (COMPONENT:9) in the set is a copy of Toghen's member "Tone=calm", left alone`; `"Card" (COMPONENT_SET:30) is a copy of Toghen's set "Card", left alone` |
 | `RELAYOUT` | | always, for a set that exists: the members are laid out again and the set resized |
+| `REMOVE_STRAY` | `id`, `name`, `breaks` | a stamped member outside any set. The end of the run plans it, not the diff, and takes it only with `allowBreaking` |
 
 A real run throws for a refusal; a dry run returns it. The steps of an update are in the order they can be applied: properties, then an axis renamed, then each member that exists (its own layers, parents before children, deletions last), then the members to create, then those to delete, then the layout. The new members are built away from the set and appended together, with the set's property keys read once before: from the first append until the last deletion the members may disagree on axes, and Figma then refuses every read of the set's properties.
 
@@ -1430,7 +1471,7 @@ The root layer of a component file is the member's component itself: its fields 
 
 #### Stamps
 
-Every node Toghen creates carries one [stamp](#the-stamp): shared plugin data in the `toghen` namespace, under the key `stamp`. Shared rather than private, because the script an agent runs and the plugin are different plugins and both must read them. The snapshot finds a set with `findAllWithCriteria` (`stampedAs`), wherever a designer moved it.
+Every node Toghen creates carries one [stamp](#the-stamp): shared plugin data in the `toghen` namespace, under the key `stamp`. The snapshot finds a set with `findAllWithCriteria` (`stampedAs`), wherever a designer moved it.
 
 | Node | `is` | `receipt` | `placed` |
 |---|---|---|---|
@@ -1482,7 +1523,7 @@ A layer's place is *after the previous layer the file names*, so a node Toghen d
 
 #### The command line: `toghen-figma`
 
-The package declares one command, `toghen-figma` (`cli/bin.mjs`, `cli/main.ts`). A dependent repository runs it with `pnpm exec toghen-figma …`, as an npm script. It replaces the earlier `toghen-components`. Relative paths are resolved against the directory it runs in, `process.cwd()`: where it was typed, with `pnpm exec`; in an npm script, the package's folder, or the folder the script changes to first. `INIT_CWD` is not read.
+The package declares one command, `toghen-figma` (`cli/bin.mjs`, `cli/main.ts`). A dependent repository runs it with `pnpm exec toghen-figma …`, as an npm script. Relative paths are resolved against the directory it runs in, `process.cwd()`: where it was typed, with `pnpm exec`; in an npm script, the package's folder, or the folder the script changes to first. `INIT_CWD` is not read.
 
 **A path in a message is as it was typed**, wherever a person typed it: an entry, a component or artboard file, `--overrides`, `--input`, `--figcraft-file`, `--library`, `--use`. Lib and FigCraft are still sent the path made absolute. A path nobody typed is printed as it is: a folder the run derives from a typed one, a location lib's `load` names, a path FigCraft lists. So a message reads the same on every machine, and `<path>` in the messages below is the path as typed. A file the command cannot read gives Node's reason without the path Node appends to it, `ENOENT: no such file or directory`, since the message names the file already: `<file> cannot be read: ENOENT: no such file or directory`.
 
@@ -1522,7 +1563,7 @@ toghen-figma lock <library.figcraft> (--figcraft <port> | --figcraft-file <path.
 | `--figcraft <port>` | `variables`, `components` and `sync`: run into the file FigCraft shows, through its control socket on `127.0.0.1:<port>`, instead of through the plugin: no pairing (step 2 below); see *Into FigCraft* below |
 | `--figcraft-file <path.figcraft>` | `variables`, `components` and `sync`: run the same into a `.figcraft` file with no app, through a headless `figcraft-cli mcp`, and save it once the run has completed; see *Headless* below. A path not ending in `.figcraft` is refused; it does not go with `--figcraft` |
 | `--library <library>` | `variables`, `components` and `sync`: build in the library file and write the target's lock (specs, *A run with a library*). In Figma, the library's name as Figma names it, and two plugins pair. With `--figcraft` or `--figcraft-file`, the library's `.figcraft` file: the run builds there, publishes and saves it, enables it in the target, accepts its updates and writes the lock; see *Libraries in FigCraft* below. A path not ending in `.figcraft` is refused, `--library takes the library's .figcraft file with --figcraft or --figcraft-file; got <path>`, and so is a share link, `--library <link> names a team library on a figcraft-server, which reaches outside this machine and is not built: name a .figcraft file` |
-| `--use <library>` | `components` and `sync`, as often as needed: `RunOptions.libraries` for every file run, the libraries its names may come from through the lock. In Figma the library's name as the lock holds it; in FigCraft its `.figcraft` file, whose lock entry is the file's name without `.figcraft`. In FigCraft a real run first enables each in the target and writes its entry again from the target's listing (`by: 'command line'`), printing `Using <path>: the lock in "<target>" holds "<name>", N components · N styles · N variables.`, and a line when the library has updates the target has not accepted; a dry run does neither. Beside `--library`: `--use and --library do not go together: …` |
+| `--use <library>` | `components` and `sync`, as often as needed: `RunOptions.libraries` for every file run, the libraries its names may come from through the lock. In Figma the library's name as the lock holds it; in FigCraft its `.figcraft` file, whose lock entry is the file's name without `.figcraft`. In FigCraft a real run first enables each in the target and writes its entry again from the target's listing (`by: 'command line'`), printing `Using <path>: the lock in "<target>" holds "<name>", N components · N styles · N variables.`, and, when the library has updates the target has not accepted, `<path> has N updates for "<target>" not accepted: a run with --library accepts them, or lock does.`; a dry run does neither. Beside `--library`: `--use and --library do not go together: …` |
 | `--skip-unchanged` | `components` and `sync`: `RunOptions.skipUnchanged`. Each set and artboard whose stamp holds the fingerprint of what this run would write for it is left unread, `<name>: unchanged, its fingerprint the same; not read` (` (dry run)` after the name in a dry run); every other one is read and compared as without it. A change made by hand in one left unread is not looked for. In FigCraft, a dry run with it reads a top-level frame's layers only where it compares that frame |
 | `--prune` | `components` and `sync`: the files given are the whole system for the file the run writes (`prune` of `CHECK_COMPONENTS`). Each set and artboard Toghen made there that no file declares is listed as `breaking: <line>`; a real run stops before its first write without `--allow-breaking`, and with it removes them at its end, leaving a page it empties. A dry run that lists any ends with `N sets and artboards have no source; a run with --prune and --allow-breaking removes them.` (`one set or artboard has…` for one) on standard error, and exits 1 |
 | `--verbose` | `variables`, `components` and `sync`: lists every skip of a plan, the unchanged ones too, as `unchanged: <path>`, with no list cut at ten; every style a plan writes, `create <path>`, `update <path>: <fields>` (the fields that differ, a text style's binding as `<field> binding`) or `restamp <path>`; and every patch of a component set, `patch <member> <address>: <fields>`, a field whose receipt is only taken again marked `(restamp)` |
@@ -1536,10 +1577,10 @@ A variable plan that stopped (its `WARNING` carries `stops: true`: the base coll
 
 **A run**, in this order, each step printing what it did:
 
-1. **Read from disk.** The entry is loaded by lib's `load`, every path made absolute against the working directory, and each file it reads is kept with its text. Each component file is read as text. A file that cannot be read is the only problem the command finds itself: it stops, exit code 1, before it listens.
+1. **Read from disk.** The entry is loaded by lib's `load`, every path made absolute against the working directory, and each file it reads is kept with its text. Each component file is read as text. A file that cannot be read stops the command, exit code 1, before it listens.
 2. **Pair.** The command listens on `ws://localhost:3055` (loopback only) and waits for the plugin. If a code was kept by an earlier run it first waits `pairedWaitMs` (3 seconds) for the plugin paired with it, which reconnects by itself; if none comes it makes a new code, writes it to the file, prints it and waits without a limit. The command reports a taken port and stops, exit code 1.
 3. **Check, with nothing written.** `LOAD_DOCUMENT` with the files the load read, by their absolute paths, the entry as absolute paths, and `name` and `overrides` when given; the plugin loads them again with the same `load`, so its screen shows the composition and the plugin's own collision rows, and adds the bundle to Recents. Each row of the answer's `report` is printed as `warning: <path> — <message>` or `note: <message>`. Then `CHECK_COMPONENTS` with every file's text and name. The plugin reads, evaluates and checks each file; for `sync` it also checks that every token and style a file names is in the loaded design system (in any mode, as the file writes it, `space.md`), and is not a part the fold took into its rest's variable (as `check` does). It also reads each component's set already in the Figma file, and names one Figma reports as broken. The command prints each problem to standard error as `<file>:<line>:<column> <message>`, and any problem stops it, exit code 1, before a sync writes anything.
-4. **Variables.** `PLAN_VARIABLE_SYNC`, a summary line, `Variable plan: 3 creates · 0 updates · 239 skips (180 unchanged · 40 cannot be written · 19 unsupported type)`: the skips by cause, most frequent first, in the words of *A skip's cause*, then `modes`, `renames`, `scopes`, `warnings` and `breaking` when not zero (`drifted` only beside a plan that gives no causes, since the causes count it). Then each warning, drifted path, breaking line, reported skip as `skipped: …` and note as `note: …`; then the other skips, cause by cause: `unchanged` is counted and not listed, and every other cause's rows are printed as `skipped: <reason>`, ten per cause, then `…and N more; --verbose lists them` (R12: the counts are whole, only the list is cut). Then `EXECUTE_VARIABLE_SYNC` and `Variable sync: N applied · N skipped`, with `· N failed` and `· N cancelled` when not zero, and each reason a step failed for on a line of its own, `failed: <reason>`, with ` (N operations)` where several failed for it; `skipped` counts skips, failed prerequisites and cancellations, not warnings, notes or breaking rows (*Operation summary*). A step with a failed operation stops the run, exit code 1.
+4. **Variables.** `PLAN_VARIABLE_SYNC`, a summary line, `Variable plan: 3 creates · 0 updates · 239 skips (180 unchanged · 40 cannot be written · 19 unsupported type)`: the skips by cause, most frequent first, in the words of *A skip's cause*, then `modes`, `renames`, `scopes`, `warnings` and `breaking` when not zero (`drifted` only beside a plan that gives no causes, since the causes count it). Then each warning, drifted path, breaking line, reported skip as `skipped: …` and note as `note: …`; then the other skips, cause by cause: `unchanged` is counted and not listed, and every other cause's rows are printed as `skipped: <reason>`, ten per cause, then `…and N more; --verbose lists them`: the counts are whole, only the list is cut. Then `EXECUTE_VARIABLE_SYNC` and `Variable sync: N applied · N skipped`, with `· N failed` and `· N cancelled` when not zero, and each reason a step failed for on a line of its own, `failed: <reason>`, with ` (N operations)` where several failed for it; `skipped` counts skips, failed prerequisites and cancellations, not warnings, notes or breaking rows (*Operation summary*). A step with a failed operation stops the run, exit code 1.
 5. **Styles.** The same with `PLAN_STYLE_SYNC` and `EXECUTE_STYLE_SYNC`. A dry run sends the plan the variables its variable plan would create, as `pending`.
 6. **Each component file**, one at a time, in the order above, with `RUN_COMPONENT` carrying its text, name and options. The report is printed as steps (every step but the `RELAYOUT` that ends a set's plan, so an unchanged set counts 0, as an unchanged artboard does), created, updated, deleted, and breaking and drifted when not zero: `Chip: 3 steps · 0 created · 1 updated · 0 deleted`, or `… · 0 deleted · 2 drifted`. A dry run of a set applies nothing, so it counts from its steps as its real run would: `Chip (dry run): 3 steps · 1 would create · 1 would update · 0 would delete`, the members a `CREATE_SET` or a `CREATE_MEMBER` makes, the members a write step names (`CREATE_LAYER`, `REPLACE_LAYER`, `MOVE_LAYER`, `PATCH_LAYER`, `SWAP_COMPONENT`, `DELETE_LAYER`), and the `DELETE_MEMBER`s; and with `--verbose` one line per patch, `  patch <member> <address>: <fields>`. An artboard's dry run counts as its real run would, from its steps: `Page (dry run): 4 steps · 3 would create · 1 would update · 0 would delete`, the layers it would make (every layer of a new artboard, its frame included), patch or swap, and remove; then it prints its layers, one line each. Then a line each for `pending`, `breaking`, `warning` and `left`; a reader's warning is among them as `<file>:<line>:<column> warning: …`. A run the engine stopped prints `<file>: was not built: …` and every problem to standard error, and the run goes on to the next file with the exit code set to 1.
 7. **The end of the run.** `FINISH_COMPONENTS`, once: strays removed when `--allow-breaking`, then the restack; a line each for what was removed, moved and noted. The check in step 3 lists the strays as `breaking:` lines, and stops the run without the flag.
@@ -1547,9 +1588,13 @@ A variable plan that stopped (its `WARNING` carries `stops: true`: the base coll
 
 With `--dry-run`, steps 4 and 5 stop after the plan, and between 5 and 6 the command sends `GET_FIGMA_COLLECTIONS` and gives each component's dry run `pending` from `pendingNames` over both plans.
 
-**Into FigCraft.** With `--figcraft <port>` the command connects to FigCraft's control socket (newline-delimited JSON, `{id, method, params}` answered by `{id, ok, result | error}`, each reply given to the request its `id` names; a request after FigCraft closed the connection, as its idle timeout does, is refused, `FigCraft closed the connection`, with FigCraft's last refusal after it where there was one), prints `Writing into "<file>" in FigCraft on port <port>.`, and runs `LOAD_DOCUMENT` and steps 4 and 5 with the plugin's own handlers in its own process (`openFigcraft` in `cli/figcraft.ts`, a `Bridge` like the plugin's). A port with nothing listening stops it, exit code 1, with `Nothing answered on 127.0.0.1:<port>: … Start FigCraft with --control <port>.`
+**Pairing** is described under *Running from the command line* above. The code is eight characters from an alphabet without look-alikes, written `XXXX-XXXX`. It is kept in `~/.toghen/figma-pairing` (directory `0700`, file `0600`), and the plugin keeps it only in memory, so closing the plugin ends the pairing: the next run finds nobody with the old code and makes a new one.
 
-- **The token.** From 0.19.0 FigCraft makes a token at each launch and refuses a connection whose first request does not carry it as `token`. The command sends `FIGCRAFT_CONTROL_TOKEN` when it holds 32 characters or more, as FigCraft requires, else what `<port>.token` holds, in the folder `FIGCRAFT_CONTROL_DIR` names or else in `control/` in FigCraft's settings folder (`tokenFile` in `cli/figcraft.ts`): the one `FIGCRAFT_CONFIG_DIR` names, else `~/Library/Application Support/FigCraft` on macOS, `%APPDATA%\FigCraft` on Windows and `$XDG_CONFIG_HOME/FigCraft` or `~/.config/FigCraft` elsewhere. With neither it sends none, and an older FigCraft asks for none. A token refused stops the run before it reads the file, exit code 1: `FigCraft closed the connection: this FigCraft control channel needs its token: …`. The token is never printed.
+#### Into FigCraft
+
+With `--figcraft <port>` the command connects to FigCraft's control socket (newline-delimited JSON, `{id, method, params}` answered by `{id, ok, result | error}`, each reply given to the request its `id` names; a request after FigCraft closed the connection, as its idle timeout does, is refused, `FigCraft closed the connection`, with FigCraft's last refusal after it where there was one), prints `Writing into "<file>" in FigCraft on port <port>.`, and runs `LOAD_DOCUMENT` and steps 4 and 5 with the plugin's own handlers in its own process (`openFigcraft` in `cli/figcraft.ts`, a `Bridge` like the plugin's). A port with nothing listening stops it, exit code 1, with `Nothing answered on 127.0.0.1:<port>: … Start FigCraft with --control <port>.`
+
+- **The token.** From 0.19.0 FigCraft makes a token at each launch and refuses a connection whose first request does not carry it as `token`. The command sends `FIGCRAFT_CONTROL_TOKEN` when it holds 32 characters or more, as FigCraft requires, else what `<port>.token` holds, in the folder `FIGCRAFT_CONTROL_DIR` names or else in `control/` in FigCraft's settings folder (`tokenFile` in `cli/figcraft.ts`): the one `FIGCRAFT_CONFIG_DIR` names, else `~/Library/Application Support/FigCraft` on macOS, `%APPDATA%\FigCraft` on Windows and `$XDG_CONFIG_HOME/FigCraft` or `~/.config/FigCraft` elsewhere. With neither it sends none, and an older FigCraft asks for none. A token refused stops the run before it reads the file, exit code 1: `FigCraft closed the connection: this FigCraft control channel needs its token: …`. The token is never printed: where an answer of FigCraft's repeats it, `<token>` stands in its place.
 - **Reads.** A `figma` that offers only what the variable and style plans read: local collections and variables, from `variable.list`; local text, effect and paint styles by id and name, from `style.list`; the fonts, from `text.fonts`. `figmaView` in `cli/figcraftFile.ts` gives them Figma's shapes: types `COLOR`, `FLOAT`, `STRING`, `BOOLEAN`, `EASING`; an alias `{type: 'VARIABLE_ALIAS', id}`; a variable listed without scopes at `ALL_SCOPES`; the first mode the default; a style with the fields `reportOf` reads, from the value `style.list` gives it (below). Anything else the handlers ask for throws `The FigCraft target does not offer figma.<name>.` The document root's shared plugin data and client storage last the run; a variable's and a style's are its stamp, from the record (below).
 - **Writes.** Each operation is `translate(op, held?)` in `cli/figcraftFile.ts`, run as one `command.batch` labelled with `labelForOperation(op)`:
 
@@ -1561,10 +1606,10 @@ With `--dry-run`, steps 4 and 5 stop after the plan, and between 5 and 6 the com
 | `SET_VARIABLE_VALUE` | `variable.set {variable, mode, value}`: a colour as `{r, g, b, a}` in 0–1, an alias as `{alias: id}` |
 | `RENAME_VARIABLE` · `SET_CODE_SYNTAX` · `SET_VARIABLE_SCOPES` | `variable.update` with `name`, `codeSyntax: {WEB}` or `scopes` |
 | `DELETE_VARIABLE` | `variable.delete {variable}` |
-| `CREATE_STYLE` | `style.create {type, name, value}`, then `style.bind {style, field, variable}` per binding |
+| `CREATE_STYLE` | `style.update {style, name}` first, for a style in `frees`; `style.create {type, name, value}`, then `style.bind {style, field, variable}` per binding |
 | `UPDATE_STYLE` | `style.bind {style, field}` for each field FigCraft lists as bound, `style.update {style, value}`, then the bindings |
 | `STAMP` | none: the stamp goes into the record |
-| `BIND_VARIABLE` · `UNBIND_VARIABLE` · `APPLY_TOKEN` | refused: `Binding layers is not built for FigCraft yet` |
+| `BIND_VARIABLE` · `UNBIND_VARIABLE` · `APPLY_TOKEN` | refused: `Binding layers is not built for FigCraft yet; the FigCraft target syncs variables and styles.` |
 
 A text style's value is `{fontFamily, fontStyle, fontSize, lineHeight, letterSpacing, case, decoration}`: a length in `PIXELS` is a number, in `PERCENT` a string such as `"150%"`, `AUTO` is `"auto"`; case and decoration in lower case (`smallCaps`). An effect is `{type: dropShadow | innerShadow, color, offset: [x, y], radius, spread, visible, blend}`. A gradient is `{type: 'gradient', kind, stops: [{color, position}], from, to}`, where `from` and `to` are the ramp's ends in the layer: the inverse of Figma's `gradientTransform` applied to (0, ½) (to (½, ½) for a radial, angular or diamond gradient) and to (1, ½). A style binding's field is FigCraft's: a text style's `fontSize`, `lineHeight`, `letterSpacing`, `fontFamily`, `fontStyle`, `fontWeight` (a bound weight names the face by itself, so the plan compares the family alone, and binds a weight only where the family lists its face and the token has no `fontStyle`: `nameFaceByWeight(true)` while a FigCraft run lasts), an effect's `effects/<index>/<field>`.
 
@@ -1594,45 +1639,56 @@ Read back, `style.list` gives a text style's value under `style` as `{font_famil
 | a slot | a frame with `slot: "<name>"` as a `SLOT`, in a main and in its instances; a definition `{type: "slot"}` as `SLOT`, its `preferred` ids as Figma's preferred values, each by the key the view gives that component or set; what fills an instance's slot is the instance's own, its layer data read as its own |
 | the fields FigCraft takes and does not report | `toghen.unreported`, written by the apply: `{fields?: {field: value as Figma holds it}}` on a layer, `{slots?: {name: {description?, slotSettings?}}}` on a set. `fields` holds `blendMode`, `cornerSmoothing`, `constraints`, what a stroke is like (`strokeWeight` and the four sides, `strokeAlign`, `strokeJoin`, `strokeCap`, `dashPattern`: for a layer with no stroke) and a grid's cell (`grid`, `gridChildHorizontalAlign`, `gridChildVerticalAlign`: for a child hidden or absolute), all as the file gives them (`UNREPORTED_FIELDS` in `cli/figcraftApply.ts`), each read back from there wherever `node.get` reports nothing |
 
-  The run hands its steps to the component writer (`writeComponentsWith`, `main/components/run.ts`), `figcraftWriter` in `cli/figcraftApply.ts`. Before the plan is reported or written, `refuses` lists what the writer does not build, and the run stops with `will not build "<component>": nothing was written` and one line each (`"<component>" <address>: the field <name> is not built in FigCraft yet`; `… textTruncation is not built in FigCraft, whose truncation is a text's sizing …`; `the preferred values of "<property>" name Figma's published keys, which FigCraft does not hold; name the components with name=`, for `key=` only; `a component named by a Figma key is not built in FigCraft, whose keys are <library id>:<asset id>; name the component, and declare its library with --use`).. Each step is one batch, `page.select` first:
+  The run hands its steps to the component writer (`writeComponentsWith`, `main/components/run.ts`), `figcraftWriter` in `cli/figcraftApply.ts`. Each step is one batch, `page.select` first. Before the plan is reported or written, `refuses` lists what the writer does not build, and the run, a dry one too, stops with `will not build "<component>": nothing was written` and one line each. A line about a layer begins `"<component>" <address>: `, one about a property `"<component>": `:
+
+| The file writes | The line |
+|---|---|
+| a field the writer has not | `the field <name> is not built in FigCraft yet` |
+| `strokeCap=TRIANGLE_FILLED` | `the line cap TRIANGLE_FILLED has no match in FigCraft, whose one triangle is ARROW_EQUILATERAL` |
+| `textCase=SMALL_CAPS_FORCED` | `the text case SMALL_CAPS_FORCED has no match in FigCraft, whose one small caps is SMALL_CAPS` |
+| `textTruncation` | `textTruncation is not built in FigCraft, whose truncation is a text's sizing (textAutoResize "truncate"), not Figma's ending` |
+| `component=(key)"…"` with a Figma key | `a component named by a Figma key is not built in FigCraft, whose keys are <library id>:<asset id>; name the component, and declare its library with --use` |
+| `preferred … key="…"` | `the preferred values of "<property>" name Figma's published keys, which FigCraft does not hold; name the components with name=` |
+| a `TEXT` or `BOOLEAN` property whose default is a token | `the default of "<property>" is a token, which FigCraft does not bind to a property yet` |
+
+  What each step sends:
 
 | Step | FigCraft commands |
 |---|---|
 | `CREATE_SET` | per member `frame.create {name}`, its fields, its layers (`frame.create`, `text.create`, `node.create {type: "line"}`, `instance.create {component, parent}`, each named and given its fields, an instance its properties before them; an instance emptied of the `toghen.stamp` and `toghen.unreported` it copies from its main), `component.create`, `component.makeSlot {id, name}` per `SLOT` layer; then `component.combineVariants`, each member named again (combining names one without `=` `Property 1=Default`), the set named, `component.addProperty` per property, `component.bindProperty` per wired layer |
 | `CREATE_ARTBOARD` | the frame and its layers as above; then, as a second batch, what fills the new instances' slots, each layer made with the instance's slot layer as its parent |
-| `ADD_PROPERTY` · `EDIT_PROPERTY` · `DELETE_PROPERTY` · `RENAME_AXIS` | `component.addProperty` · `component.editProperty {default}`, then, for an `INSTANCE_SWAP`, `variable.bind` for the layout grids of the instances that follow it, and for a `TEXT` `node.set {x, y}` for the texts that do · `component.deleteProperty` · `component.editProperty {name, newName}` |
-| `CREATE_MEMBER` | every new member built as above, then `node.reparent` into the set, then wired |
+| `ADD_PROPERTY` · `EDIT_PROPERTY` · `DELETE_PROPERTY` · `RENAME_AXIS` | `component.addProperty` · `component.editProperty {default, preferred}`, each where it changed, then, for an `INSTANCE_SWAP`, `variable.bind` for the layout grids of the instances that follow it, and for a `TEXT` `node.set {x, y}` for the texts that do · `component.deleteProperty` · `component.editProperty {name, newName}` |
+| `CREATE_MEMBER` | every new member in one batch, `Add members to <component>`: built as above, given each of the set's properties (`component.addProperty {id: <the member>}`), wired, moved off the set's top-left corner, whose member FigCraft takes for the default, then `node.reparent`ed after the members there |
 | `CREATE_LAYER` · `REPLACE_LAYER` · `MOVE_LAYER` | the layer made, then `node.reorder`; a replacement then deletes the old one, its children, or the ones in `rescue`, moved out before with `node.reparent`; a `SLOT` layer by `component.makeSlot` where the set has no such property, which gives it to every member, else by `component.bindProperty {layer, property, field: "slot"}`, `makeSlot` refusing a property that exists · `node.reparent {parent, index}`, then the `rotation`, `x` and `y` the layer had, since FigCraft keeps its place on the canvas. The `index` counts the parent's children as the run's earlier steps left them, without the layer that moves. One that went with its instance's slot is made again, with what it holds |
 | `PATCH_LAYER` · `SWAP_COMPONENT` | `instance.swap` for a swap, to the variant nearest to the one shown (`variantFor`), an instance's properties, then the fields the patch writes, with every field of the instance nobody changed by hand when a property is written, then what a person changed and those writes took (`giveBack`: a sizing a size fixes, an instance's own fields another variant drops), then its name again |
 | `DELETE_MEMBER` · `DELETE_LAYER` | `edit.delete`; nothing for a layer that went with its parent or its slot |
 
   A field: a plain value by `node.set` (`layout`, `gap`, `crossGap`, `sizingH`, `mainAlign`, `clip`, `textAlign`…, in FigCraft's spelling); a token bound by `variable.bind` (a paint as a stand-in black, then `fills/<i>/color`, whose alpha is the token's: no opacity is written beside it). A field FigCraft keeps as one value with parts (the four corners, the four sides, a paint list, `effects`, `grids`) is written whole first and its parts bound after, since a value written to it lets every part's variable go; a patch first lets go every variable the layer holds under a field it writes, and a size's where it has the layer hug, fill or size itself on that axis (`variable.bind {variable: null}`, by the names `node.get` gives: `gap`, `fills/<i>/color`, `effects/<i>/<part>`, `componentProperties/<name>`), which a value equal to the one shown, or one in `effects`, in `grids` or in an instance's property, would leave bound: a layer with a corner of its own writes the four corners as a list and binds each corner, never `cornerRadius`, one with a side of its own does the same with the sides and `strokeWeight` (a side written lets a bound `strokeWeight` go too), and a patch to a corner or a side writes the four again, each from the file, or as the layer has it where a person changed it or the file gives it no value (0, for the sides of a layer given its first weight); a width or a height, which fixes its axis, before the sizing the file declares for it; a text style or an effect style by `style.apply`; a mode by `variable.setMode`, a mode of a `--use` library's collection by `library.setVariableMode {library, collection, mode, ids}`, which copies the collection in (linked, read-only) and checks the mode's name, a patch taking off first every mode the layer holds (`variable.setMode {mode: null}`); a wired field by its default and `component.bindProperty`, a field taken off its property by `component.bindProperty {property: null}` before its value is written or its instance swapped; an instance's properties by `instance.setProperties`, a token's by `variable.bind {field: componentProperties/<name>}`. The receipts, the layout of the members (`placeMembers`) and the set's receipt are written last, through the view, as one batch labelled `Toghen stamps`.
 
-**Headless.** With `--figcraft-file <path.figcraft>` the command starts `figcraft-cli mcp --headless` as a child process, with one `--automation-read-root` and one `--automation-write-root` for each folder that holds the target, a `--library` or a `--use`, and, where one of them is a symbolic link, for the folder of the file it leads to: the binary named by `FIGCRAFT_CLI`, else `figcraft-cli` on the PATH, with this process's environment. It speaks MCP's newline-delimited JSON-RPC 2.0 over the child's stdio (`headless` in `cli/figcraft.ts`, a `Control` like the socket's), and everything after the connection is *Into FigCraft* above, unchanged.
+#### Headless
 
-- **Start.** `initialize` with protocol `2025-06-18`. The answer's `serverInfo.version` must be `0.19.0` or later, else the run stops, exit code 1, before anything is opened: `<cli> is <version>: a headless run needs figcraft-cli 0.19.0 or later.` A CLI that refuses the flag gets `<cli> takes no --headless: a headless run needs figcraft-cli 0.19.0 or later.` A binary that does not start stops it with `<cli> was not found: put figcraft-cli on the PATH, or name it with FIGCRAFT_CLI.` Then `notifications/initialized`, and `open_file {path}` with the path made absolute against the working directory, when a file is there; when none is, the session's untitled file is written, renamed first by `file.rename {name}` to the file's name without `.figcraft`, as the save would name it, so a first run's lines name it as later runs do: for `app.figcraft`, `Enabled <path> in "app"`, not `in "Untitled"`. The rename is the session's alone: a dry run leaves nothing on disk. A FigCraft that refuses `file.rename` keeps `Untitled` until the save names it; the run goes on. The command prints `Writing into <path> headless, with figcraft-cli <version>.`
-- **Waits.** `initialize` is waited for 60 seconds, as long as FigCraft's control socket waits for a request, and every later request 10 minutes, as long as the socket lets one ask for (`HEADLESS_WAITS` in `cli/figcraft.ts`). A request not answered by then stops the session and the run, exit code 1: `<cli> mcp did not answer <command> within <s> s, so the session was stopped`. So does a line on the child's standard output that is not JSON, which MCP's stdio does not allow: `<cli> mcp wrote what is not MCP on its standard output: "<line>"`. A request after the session ended is refused with the message that ended it, never sent.
+With `--figcraft-file <path.figcraft>` the command starts `figcraft-cli mcp --headless` as a child process, with one `--automation-read-root` and one `--automation-write-root` for each folder that holds the target, a `--library` or a `--use`, and, where one of them is a symbolic link, for the folder of the file it leads to: the binary named by `FIGCRAFT_CLI`, else `figcraft-cli` on the PATH, with this process's environment. It speaks MCP's newline-delimited JSON-RPC 2.0 over the child's stdio (`headless` in `cli/figcraft.ts`, a `Control` like the socket's), and everything after the connection is *Into FigCraft* above, unchanged.
+
+- **Start.** `initialize` with protocol `2025-06-18`. The answer's `serverInfo.version` must be `0.19.0` or later, else the run stops, exit code 1, before anything is opened: `<cli> is <version>: a headless run needs figcraft-cli 0.19.0 or later.` A CLI that refuses the flag gets `<cli> takes no --headless: a headless run needs figcraft-cli 0.19.0 or later.` A binary that is not there stops it with `<cli> was not found: put figcraft-cli on the PATH, or name it with FIGCRAFT_CLI.`, and one that does not start with `<cli> did not start: <reason>`. Then `notifications/initialized`, and `open_file {path}` with the path made absolute against the working directory, when a file is there; when none is, the session's untitled file is written, renamed first by `file.rename {name}` to the file's name without `.figcraft`, as the save would name it, so a first run's lines name it as later runs do: for `app.figcraft`, `Enabled <path> in "app"`, not `in "Untitled"`. The rename is the session's alone: a dry run leaves nothing on disk. A FigCraft that refuses `file.rename` keeps `Untitled` until the save names it; the run goes on. The command prints `Writing into <path> headless, with figcraft-cli <version>.`
+- **Waits.** `initialize` is waited for 60 seconds, as long as FigCraft's control socket waits for a request, and every later request 10 minutes, as long as the socket lets one ask for (`HEADLESS_WAITS` in `cli/figcraft.ts`). A request not answered by then stops the session and the run, exit code 1: `<cli> mcp did not answer <command> within <s> s, so the session was stopped`. So does a line on the child's standard output that is not JSON, which MCP's stdio does not allow: `<cli> mcp wrote what is not MCP on its standard output: "<line>"`. A child that ends by itself ends the session with `<cli> mcp ended (exit <code>): <what it wrote on standard error>`, or the signal's name in place of the exit code. A request after the session ended is refused with the message that ended it, never sent.
 - **Requests.** `engine.execute {command, params}` goes as `tools/call run_command {command, params}`. The tool's text is the command's result as JSON; `isError: true` is a refusal, as the socket's `ok: false`, with its text as the message. Any other method (`window.list`) is refused in the command line: there is no window, so the pin names none.
 - **Save.** Once every step succeeded, and never in a dry run: the stamps are written (*The stamps*), then `save_file {path}` with the path made absolute, and the command prints `Saved <path>.` A run that stopped partway saves nothing and says `<path> was not saved: the run did not complete.`; the file on disk is as it was. A `--figcraft-file`, or a `--library` the run builds, in a folder that does not exist stops the run before it connects or reads FigCraft, exit code 1: `<flag> <path>: the folder <folder> does not exist, so the run could not save the file there; nothing was written`. A save that fails all the same is the run's error, exit code 1.
 - **Fonts.** The child sees the machine's fonts, as the app does. `FIGCRAFT_NO_SYSTEM_FONTS=1` in the environment reaches it and narrows them to FigCraft's own; `text.fonts` lists what is left, and the style plan reads that.
 
-**Libraries in FigCraft.** With `--library <library.figcraft>` beside `--figcraft` or `--figcraft-file`:
+#### Libraries in FigCraft
+
+With `--library <library.figcraft>` beside `--figcraft` or `--figcraft-file`:
 
 - **Two files over one connection.** The target is pinned as above. The library is pinned by its path (`pinPath`): `file.open` (headless: `open_file`, a second document in the same session), whose answer's `index` is its tab whether it was open already or not. The tab is never found by `doc.list`'s `path`, which FigCraft lists only to a call that names no agent, and so never to a headless session's. A file that does not exist is `file.new`, named after it, at the `index` it answers, with no path until the run saves it; the save's `file.save {path}` answers the path it wrote. The target's path is what `doc.list` lists for it, or the `--figcraft-file`. Each pinned file has its own bridge (`bridgeOn`); each request makes its own `figma` and writers the global ones. The command prints `Building the library <path>, in "<tab>".`, or `…, a new file.` A target that is the library stops the run, `The target is the library <path> itself: show, or name, the file that uses it.`
-- **Then, after the build completed:** the library's record is written, then `library.publish` in a batch labelled `Publish library`, then `file.save {path}` in a batch of its own, and once it is saved: `Published the library <path> as version N, and saved it.` In the target, `library.add {path}` (`Enable library`), `library.updates`, and `library.acceptUpdates {ids: [the library's id]}` (`Accept library updates`) when that library has any: `Enabled <path> in "<target>", and accepted N updates from it.` or `…, with no update to accept.` Then `LOCK_WRITE` with the entry from the target's `library.list {assets: true}`: `The lock in "<target>" holds "<name>" (<path>), written by the build: N components · N styles · N variables.` Headless, the target is saved after that.
+- **Then, after the build completed:** the library's record is written, then `library.publish` in a batch labelled `Publish library`, then `file.save {path}` in a batch of its own, and once it is saved: `Published the library <path> as version N, and saved it.` A library with nothing new since its last version is still saved, and the line is `The library <path> is already published as version N: nothing to publish.` In the target, `library.add {path}` (`Enable library`), `library.updates`, and `library.acceptUpdates {ids: [the library's id]}` (`Accept library updates`) when that library has any: `Enabled <path> in "<target>", and accepted N updates from it.` or `…, with no update to accept.` Then `LOCK_WRITE` with the entry from the target's `library.list {assets: true}`: `The lock in "<target>" holds "<name>" (<path>), written by the build: N components · N styles · N variables.` Headless, the target is saved after that.
 - **A build that did not complete:** `The library was not published and the lock in the target was not written: the build in the library did not complete.` Nothing is published, saved or enabled.
-- **A dry run** publishes, saves, enables and accepts nothing, and writes no lock. It looks for the library in the target's `library.list {assets: true}` by the id the target's lock holds for it, and by its path when the lock holds none, so a library whose folder moved is found where it is enabled. It prints `Dry run: <path> is not enabled in "<target>"; a run would enable it.`; for a library FigCraft lists at another path, `Dry run: "<target>" has the library at <the path FigCraft lists>; a run would point it at <path>.`; or the updates waiting there, `Dry run: "<target>" has N updates from <path> waiting; a run would publish the library first, then accept them.`, and from `lock`, which publishes nothing, `…waiting; a run would accept them, then write the lock.`; then `Dry run: the library was not published or saved, and the lock in the target was not written.`, and from `lock` `Dry run: the lock in the target was not written.` A file it made is closed (`file.close {force: true}`).
+- **A dry run** publishes, saves, enables and accepts nothing, and writes no lock. It looks for the library in the target's `library.list {assets: true}` by the id the target's lock holds for it, and by its path when the lock holds none, so a library whose folder moved is found where it is enabled. It prints `Dry run: <path> is not enabled in "<target>"; a run would enable it.`; for a library FigCraft lists at another path, `Dry run: "<target>" has the library at <the path FigCraft lists>; a run would point it at <path>.`; for one FigCraft cannot read, `Dry run: "<target>" cannot read <path>: <FigCraft's reason>`; or the updates waiting there, `Dry run: "<target>" has N updates from <path> waiting; a run would publish the library first, then accept them.`, and from `lock`, which publishes nothing, `…waiting; a run would accept them, then write the lock.`; then `Dry run: the library was not published or saved, and the lock in the target was not written.`, and from `lock` `Dry run: the lock in the target was not written.` A file it made is closed (`file.close {force: true}`).
 - **Resolving through a library** (`--use`). `figma.importComponentByKeyAsync` and `importComponentSetByKeyAsync` run `library.import {library, component: <asset id>}` in a batch labelled `Import library component`. The copy is read with `node.get` by id, with what is in it, and is viewed outside every page as a remote main whose `key` is the one imported. `figma.variables.importVariableByKeyAsync` runs `library.importVariable` (`Import library variable`) and answers the copy from `variable.list`. `figma.importStyleByKeyAsync` answers the copy from `style.list`, or, before it exists, from the library's listing, with the copy's id `<library id>:S:n`. The writer applies such a style with `library.applyStyle {library, style: <asset id>, ids}`. A key not in FigCraft's form is `… with key "<key>" not found: a FigCraft key is <library id>:<asset id>, and a Figma key names nothing in FigCraft`.
 - **The record** on the divider holds, beside `stamps`, `root` (the root's shared plugin data, by `<namespace>/<key>`, which holds the lock) and `copies` (a copy's id → the key it was imported by). Both are read when a run begins and written when it ends; an old record reads as holding neither.
-- **A new member of a set that exists** is made whole, given each of the set's properties (`component.addProperty {id: <the member>}`), wired, moved off the set's top-left corner, then `node.reparent`ed after the members there, all in the batch `Add members to <component>`.
 
-**Pairing** is described under *Running from the command line* above. The code is eight characters from an alphabet without look-alikes, written `XXXX-XXXX`. It is kept in `~/.toghen/figma-pairing` (directory `0700`, file `0600`), and the plugin keeps it only in memory, so closing the plugin ends the pairing: the next run finds nobody with the old code and makes a new one.
+#### The report over the socket
 
-#### No printed scripts
-
-The command prints no standalone Plugin API script per component and stores no engine in the Figma file: a component reaches Figma only through the plugin, which holds the reader, kdlet's evaluator and the engine. `--print`, `--stored`, `--out` and `--engine` are unknown options. A file holding an engine from an older version keeps it, unread. Why, and what the scripts cost, is in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#one-runtime-the-plugin).
-
-The report goes over the socket as a `CompactReport`: the `Report` with each step reduced to a `StepSummary`, `{ kind, member?, address?, property?, from?, to?, changes?, members?, message?, breaks? }` (both in `shared/components/steps.ts`), which is what the result surface's rows read.
+The report goes over the socket as a `CompactReport`: the `Report` with each step reduced to a `StepSummary`, `{ kind, member?, address?, property?, from?, to?, changes?, members?, layers?, message?, breaks? }` (both in `shared/components/steps.ts`), which is what the result surface's rows read. `members` is how many members a new set has, and `layers` how many layers a new artboard has, its frame included.
 
 #### The snapshot
 
