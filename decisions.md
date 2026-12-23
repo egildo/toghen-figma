@@ -2060,6 +2060,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **The bridge outlives a stranger.** A malformed frame, or a text that is JSON and no message, from any connection to the port ended a run that was waiting or writing. That connection is now closed and the run goes on. A question a paired plugin answers so is refused with a reason.
 - **A dry run passes an instance of a set that an earlier file changes.** Only a set the run would create was pending, so a value, a property or a slot added to a set already there stopped the dry run, and the real run went through. Every set whose steps change what it offers is pending now. The line is printed also when everything matches, since a value the run removes passes the dry run and stops the real one. *Pending* still carries the name alone (*Ruled: the nine issues of 24 October 2026*, 7a).
 - **A dry run counts a variable someone renamed by the name the sync gives it back**, as the real run does, and a style named back because another token takes its name. The component file that uses it was refused, `names no variable`.
+- **The check reads the token a property's default names, and the one an instance's `set` gives.** A name the design system does not have passed there, and the dry run stopped on it.
 - **An artboard's `modes` is checked against `figma.include`**, as a component file's is, in a file of its own and in a blueprint. `check` passed it and the run stopped later.
 - **A reason several steps failed for is said once**, with a count. A file that left its tab printed the same sentence for every operation left.
 - **A `.figcraft` file may be reached through a link.** The session is given the folder the file is in, beside the folder of the link. A library that is the target through a link is named as the target. *Rejected:* following links in every path, which would rename a library in the lock and point an enabled one somewhere else.
@@ -2083,7 +2084,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 - **A target that is a link to a file not there yet** runs whole and is refused at the save. Nothing is saved.
 - **A program on the port that takes the connection and never answers** holds the command until Ctrl-C.
-- **`check` passes two names the sync refuses:** a token whose value only CSS holds and that has no Figma value, and a property's default that names a token the design system does not have.
+- **`check` passes a name the sync refuses:** a token whose value only CSS holds and that has no Figma value.
 - **The fonts in `ui.html` have no notice yet.** It comes with the next release of `@toghen/ui`.
 
 ## Fixed: what FigCraft keeps, drops and reports when a component file is built again (23 December 2026)

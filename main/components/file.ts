@@ -250,7 +250,7 @@ export function checkComponents(
     return first && first !== token ? `"${first.path}" is "${name}" too. Rename one of them.` : undefined;
   };
   for (const { fileName, read } of reads) {
-    const named = namedTokens(read.members);
+    const named = namedTokens(read.members, read.component?.properties);
     for (const [what, names] of [
       ['token', named.floats],
       ['token', named.colors],

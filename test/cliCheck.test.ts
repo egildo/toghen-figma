@@ -93,6 +93,24 @@ describe('toghen-figma check', () => {
     assert.match(out.stdout, /^1 file read: 1 error\n$/);
   });
 
+  it("holds a property's default and what an instance sets against the design system, as any other token", async () => {
+    const labelled = `component Labelled
+properties {
+    TEXT Label default="{type.name}"
+}
+FRAME Labelled layoutMode=VERTICAL {
+    TEXT Text characters=(property)Label
+    INSTANCE Icon component=Icon {
+        set Shown="{type.shown}"
+    }
+}
+`;
+    const out = await check(['tokens.resolver.json', 'labelled.component.kdl'], { ...FILES, '/repo/labelled.component.kdl': labelled });
+    assert.equal(out.code, 1);
+    assert.match(out.stderr, /^labelled\.component\.kdl:3:\d+ token \{type\.name\} is not in the design system "[^"]+"$/m);
+    assert.match(out.stderr, /^labelled\.component\.kdl:8:\d+ token \{type\.shown\} is not in the design system "[^"]+"$/m);
+  });
+
   it('says every problem of every file, not the first', async () => {
     const out = await check(['tokens.resolver.json', 'a.component.kdl', 'b.component.kdl'], {
       ...FILES,

@@ -210,21 +210,25 @@ function references(layer: Layer, into: References, member?: Member): void {
         const key = `${collection}=${mode}`;
         into.modes.set(key, into.modes.get(key) ?? { loc: at });
       }
+    } else if (spec.value === 'set') {
+      // An instance's property: only the built component says its type, and so the variable's (`checkInstances`).
+      for (const { value: set, loc } of Object.values(value as SetField))
+        if (typeof set === 'object' && 'token' in set && !into.set.has(set.token)) into.set.set(set.token, { loc: loc ?? at });
     }
   }
   for (const child of layer.children) references(child, into, member);
 }
 
-/** The tokens and text styles the members name, each with where the file first wrote it: what a repository can check without Figma. */
+/** The tokens and text styles the members and the properties name, each with where the file first wrote it: what a repository can check without Figma. */
 export function namedTokens(
   members: Member[],
+  properties: readonly Property[] = [],
 ): Pick<References, 'floats' | 'colors' | 'textStyles' | 'effectStyles' | 'effects'> & { others: Map<string, Wanted> } {
-  const into = emptyReferences();
-  for (const member of members) references(member.tree, into, member);
-  // The tokens of the text fields, `visible` and `characters`, once each.
-  const others = new Map<string, Wanted>();
-  for (const entry of [...into.typed.values(), ...into.metrics.values()]) if (!others.has(entry.path)) others.set(entry.path, entry);
-  return { ...into, others };
+  const wanted = wantedOf(members, properties);
+  // The tokens of the text fields, `visible` and `characters`, of a property's default and of what an instance sets, once each.
+  const others = new Map(wanted.set);
+  for (const entry of [...wanted.typed.values(), ...wanted.metrics.values()]) if (!others.has(entry.path)) others.set(entry.path, entry);
+  return { ...wanted, others };
 }
 
 const emptyReferences = (): References => ({
@@ -239,6 +243,7 @@ const emptyReferences = (): References => ({
   typed: new Map(),
   metrics: new Map(),
   effects: new Map(),
+  set: new Map(),
 });
 
 /** A token whose variable of this type is bound, once per type: a path wanted as two types is refused by the second lookup. */
@@ -275,6 +280,8 @@ export interface References {
   metrics: Map<string, Wanted & { field: string; path: string }>;
   /** Each token on `effects`: a shadow or a blur, as the design system says (unit 4). */
   effects: Map<string, Wanted>;
+  /** Each token an instance's `set` gives a property. */
+  set: Map<string, Wanted>;
 }
 
 /** What a failed import says. An unpublished key fails as an unknown one does (measured), so the error cannot tell which. */
@@ -332,10 +339,10 @@ export function variableSlots(
 }
 
 /** What a file names, as `resolve` looks it up. */
-function wantedOf(desired: Desired): References {
+function wantedOf(members: readonly Member[], properties: readonly Property[]): References {
   const wanted = emptyReferences();
-  for (const member of desired.members) references(member.tree, wanted, member);
-  for (const property of desired.component.properties) {
+  for (const member of members) references(member.tree, wanted, member);
+  for (const property of properties) {
     if (property.type === 'INSTANCE_SWAP') addComponent(wanted, property.default, property.loc);
     // A preferred value by name is found as an instance swap's default is; one by key is the target's to take.
     for (const value of preferredOf(property)) if ('name' in value) addComponent(wanted, { name: value.name }, value.loc ?? property.loc);
@@ -359,7 +366,7 @@ function wantedOf(desired: Desired): References {
 // ponytail: a component named only as an instance's `set` value of an INSTANCE_SWAP is left out, since which `set`
 // values name components is known only from the built component; add it if a run is found misordered by one.
 export const namedComponents = (desired: Desired): string[] =>
-  [...wantedOf(desired).components.values()]
+  [...wantedOf(desired.members, desired.component.properties).components.values()]
     .map(({ ref }) => ('name' in ref ? ref.name : undefined))
     .filter((name): name is string => name !== undefined);
 
@@ -377,7 +384,7 @@ export const namedComponents = (desired: Desired): string[] =>
  * library stops the build. See `specs.md`, *The lock*.
  */
 export async function resolve(desired: Desired, options: RunOptions): Promise<Resolved> {
-  const wanted = wantedOf(desired);
+  const wanted = wantedOf(desired.members, desired.component.properties);
 
   const problems: string[] = [];
   const pending: string[] = [];
