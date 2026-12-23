@@ -40,11 +40,10 @@ The plugin runs inside Figma's sandboxed environment with two threads:
 ┌────────────────────▼────────────────────────────┐
 │  UI Thread (ui.html → main.js)                  │
 │                                                 │
-│  commandBus → panel routing → action handlers    │
-│  state.js (reactive state) → render.js (DOM)    │
-│  icons.js (SVG icon library)                    │
+│  commandBus.js (messages) → main.js → state.js  │
+│  state.js (the store) → render.js (elements)    │
 │                                                 │
-│  Panes: Load · Sync · Tokens · Selection · Templates │
+│  Panes: Load · Sync · Tokens · Apply · Build    │
 └─────────────────────────────────────────────────┘
 ```
 
@@ -69,25 +68,26 @@ figma/
 │   ├── dispatcher.ts        # Message routing
 │   ├── runtimeState.ts      # Plugin runtime state
 │   ├── engines/             # Core logic: batchRunner, ioAdapter, operationExecutor, propertyMapper, queryEngine, styleSyncEngine, variableSyncEngine
-│   ├── components/          # The component engine: resolve, snapshot, apply, update, run, file (the run for a file's text), stamp, receipt, endOfRun, errors
+│   ├── components/          # The component engine: resolve, snapshot, apply, update, run, file (the run for a file's text), fieldWriter, stamp, receipt, fingerprint, endOfRun, errors
 │   ├── handlers/            # Message handlers, one per command (index.ts lists them)
 │   └── utils/               # sum.ts (a token's home per modifier), folds.ts (parts folded or not), standing.ts (what an existing collection is), resolverModes.ts, designSource.ts, shardedData.ts, syncState.ts, templateStore.ts, lockStore.ts (the lock), tokenPath.ts, pageRoots.ts, tokenStamps.ts (the stamps the syncs keep), figma adapters, and more
-├── cli/                     # toghen-figma: main.ts (arguments), run.ts (a run through the plugin), bridge.ts (the socket and pairing), figcraft.ts, figcraftFile.ts and figcraftRecord.ts (a run into FigCraft)
-├── shared/                  # Shared between main and UI
+├── cli/                     # toghen-figma: bin.mjs (what npm runs), main.ts (arguments), check.ts and members.ts (the two commands that need no Figma file), run.ts (a run through the plugin), bridge.ts (the socket and pairing), figcraft.ts and figcraft*.ts (a run into FigCraft)
+├── shared/                  # Shared between main, UI and command line
 │   ├── protocol.ts          # Message type definitions
 │   ├── operations.ts        # Operation types (plan/execute)
 │   ├── conventions.ts       # PropertyConvention interface
 │   ├── inputs.ts            # The data an artboard file is evaluated with
 │   ├── tokenTypeMap.ts      # Token type → Figma target mapping
 │   ├── pendingNames.ts      # Plan operations → the names a dry run counts as present
-│   └── components/          # Component files, with no Figma and no Node: read.ts (Toghen's five words), validate.ts, axes.ts, groups.ts, bindings.ts, fields.ts, check.ts, members.ts, model.ts, diff.ts, steps.ts, artboard.ts
-├── scripts/                 # expectation-sheet.ts (what the plugin should produce for a document), preview.mjs (serves the screen's preview)
+│   ├── version.ts           # The package's version, part of every fingerprint
+│   └── components/          # Component, artboard and blueprint files, with no Figma and no Node: read.ts (Toghen's five words), validate.ts, axes.ts, groups.ts, bindings.ts, fields.ts, check.ts, members.ts, model.ts, diff.ts, steps.ts, artboard.ts, blueprint.ts, order.ts, stack.ts
+├── scripts/                 # expectation-sheet.ts (what the plugin should produce for a document), preview.mjs (serves the screen's preview), check-purity.mjs and check-leaks.mjs (the gate's own checks)
 ├── ui/                      # UI thread (see ui.md)
 │   ├── ui.html              # Shell: tabs, panes, result surface, status bar, popover
 │   ├── styles.css           # Every rule of the screen, reading the design system's --tg-* properties
 │   ├── main.js              # UI entry point and response routing
 │   ├── state.js · render.js # The store, and handing it to each element
-│   ├── components/          # Light-DOM custom elements: panes (system, tokens, selection, templates), results, status bar, popover, tabs, base
+│   ├── components/          # Light-DOM custom elements: panes (load, sync, tokens, apply, build), results, status bar, popover, tabs, overrides table, base
 │   ├── shell.js             # Window resize grip and result-surface splitter
 │   ├── commandBus.js        # Figma message bridge: who sent the command that is running
 │   ├── bridge.js            # The socket to the command line: pairing and relay
@@ -140,13 +140,12 @@ variable, it follows the variable's modes. See *A member becomes a binding*.
 
 ### BatchRunner
 
-Executes operation plans with progress reporting, cancellation support, and symbolic ID resolution.
+Executes operation plans.
 
 **Features:**
 - Symbolic-id resolution between operations, with a failed producer's dependents reported as skipped prerequisites rather than as their own failures. A producer is what `producedSymbols()` names: a collection, with the modes it is made with, a mode added, a variable. So a mode the file's plan refuses is one failure, and its values are skipped. *Whether a plan is internally consistent* is checked at **plan** time by `main/utils/planSymbols.ts`, not by a separate execution mode (see below)
 - Progress callback for UI updates
-- Cancellation signal (via `AbortController`)
-- Automatic symbolic ID resolution between CREATE and subsequent operations
+- Cancellation signal (`main/utils/abortController.ts`, since the sandbox has no `AbortController`)
 - Summary/result aggregation
 
 ### OperationExecutor
@@ -159,11 +158,14 @@ Executes individual Figma API operations:
 | `ADD_MODE` | Add a mode to an existing collection |
 | `DELETE_MODE` | Remove a mode its modifier no longer has; never the default |
 | `CREATE_VARIABLE` | Create a new Variable |
+| `DELETE_VARIABLE` | Remove the variable a token left behind when it changed collection, and the stamp of its copies |
 | `SET_VARIABLE_VALUE` | Set a variable's value for a specific mode, a value or an alias |
+| `SET_VARIABLE_SCOPES` | Write the fields an existing variable is offered to |
 | `RENAME_VARIABLE` | Give a variable its token's current name |
 | `SET_CODE_SYNTAX` | Write a variable's web code syntax |
 | `CREATE_STYLE` | Create a new style (text, effect, or paint) |
 | `UPDATE_STYLE` | Update an existing style |
+| `STAMP` | Write the stamp of a moved variable or style again, with its own id, and nothing else |
 | `BIND_VARIABLE` | Bind a variable to a node property; a field of the field table through the field writer |
 | `UNBIND_VARIABLE` | Remove a variable binding |
 | `APPLY_TOKEN` | Apply: one token on one field of one layer, through the field writer; no stamp |
@@ -181,9 +183,9 @@ Handles conventions-based audit and binding flows:
 
 Node querying with wildcard support and scope traversal (`selection` / `page` / `file`).
 
-`*` matches within one path segment, and a query of `**` (the field's default)
-or nothing matches everything; every other regex metacharacter is escaped to its
-literal self.
+`*` matches within one path segment, and a query of `**` (what the screen
+sends) or nothing matches everything; every other regex metacharacter is escaped
+to its literal self.
 
 ### IoAdapter
 
@@ -191,7 +193,7 @@ Handles token JSON export:
 
 - Nested token path serialization, refusing rather than overwriting when a path would make one node both a token and a group
 - `$extensions`: each token's stamp is written *into* whatever the token already carries under `com.toghen.figma`, as `stamp`, so keys written by another build survive the round trip. For reading only: a load never reads it back
-- One mode per export. A DTCG token file holds a single mode, so the person chooses the mode explicitly (it defaults to the document's) and the filename names it.
+- One combination of contexts per export. A DTCG token file holds one value per token, so the person chooses a context of each modifier (each starts at the modifier's default) and the filename names the combination.
 
 ---
 
@@ -202,10 +204,8 @@ Handlers are the message-level entry points, one per user action:
 | Handler | Message Type | Description |
 |---|---|---|
 | `loadDocument` | `LOAD_DOCUMENT`, `LOAD_RECENT`, `FORGET_RECENT`, `GET_RECENTS`, `GET_DOCUMENT_STATE`, `GET_SYNC_STATE` | Load the picked files through lib's `load` (a resolver document, one token file or several, under an overrides map), report its collisions as rows, build `DesignSystem`, turn an older build's root record into stamps, remember the document in Recents; answer what is loaded and what the file's stamps say |
-| `loadConventions` | `GET_CONVENTIONS` | Answer how many conventions are loaded |
-| `resizeUi` | `RESIZE_UI` | Resize the window, and persist the size when a drag ends |
 | `inspectCorrespondence` | `INSPECT_CORRESPONDENCE` | Read Figma back and report where every token stands, stamped with when it looked |
-| `loadConventions` | `LOAD_CONVENTIONS` | Validate/normalize conventions JSON |
+| `loadConventions` | `LOAD_CONVENTIONS`, `GET_CONVENTIONS` | Check a conventions file and hold it; answer how many are loaded |
 | `getSelection` | `GET_SELECTION` | Report current Figma selection |
 | `getSelection` | `GET_FIGMA_COLLECTIONS` | List existing Variable Collections, with their modes |
 | `planVariableSync` | `PLAN_VARIABLE_SYNC` | Generate variable sync plan |
@@ -223,10 +223,10 @@ Handlers are the message-level entry points, one per user action:
 | `readSelectionBindings` | `READ_SELECTION_BINDINGS` | What the selection, the page or the file is bound to, property by property, for the Apply pane |
 | `boundLayers` | `COUNT_BOUND_LAYERS`, `SELECT_NODES` | The layers on the current page bound to a variable, and selecting them |
 | `tokenGraph` | `GET_TOKEN_GRAPH` | The document's tokens as a graph, for the Tokens pane; also posted after every load |
-| `templates` | `GET_TEMPLATES`, `KEEP_TEMPLATE`, `FORGET_TEMPLATE`, `PLAN_BUILD`, `EXECUTE_BUILD` | Component files kept in the Figma file, and building from them |
+| `templates` | `GET_TEMPLATES`, `KEEP_TEMPLATE`, `FORGET_TEMPLATE`, `PLAN_BUILD`, `EXECUTE_BUILD`, `LOOK_UP_NEEDS`, `PLAN_RELINK` | Component files and blueprints kept in the Figma file, building from a component file, what a blueprint needs, and what a relink would swap |
 | `lock` | `GET_LOCK`, `DISCOVER_VARIABLES`, `LOCK_PICK`, `LOCK_FORGET`, `SET_BUILD_OVERRIDES`, `LIBRARY_KEYS`, `LOCK_WRITE` | The lock: library variables by discovery, a component or a style by a person's pick, forgetting a library, Build's overrides map; a library file's own keys, and one library's entry written whole, for the command line |
 | `resizeUi` | `RESIZE_UI` | The window's two remembered sizes, the switch and the grip |
-| `runComponent` | `RUN_COMPONENT` | Run the component engine on a component file the command line sent, and answer with its report |
+| `runComponent` | `CHECK_COMPONENTS`, `RUN_COMPONENT`, `FINISH_COMPONENTS` | A command line's run of files: check them all, run the component engine on each and answer with its report, and end the run |
 | `cancelOperation` | `CANCEL_OPERATION` | Abort the active operation, leaving the plan in place |
 
 ---
@@ -269,7 +269,7 @@ The lib accepts a few values that have no Figma spelling, or a different one. Th
   - *It is said.* A style that did not take the first family carries a note naming what it passed over: `"ds.txt.code.sm" uses "Menlo": "ui-monospace" and "SFMono-Regular" are not available in Figma.` A style that takes its first family says nothing.
   - *The choice depends on the machine,* as CSS's does: the same tokens can give Menlo on one Mac and Consolas on another computer. A deterministic rule (the first non-generic family on every machine, skipped when missing) was considered and rejected, since a missing font would cost a style where a fallback was wanted. The drift check hashes the resolved token, not the family used, so two machines do not report each other's styles as drifted.
   - *A style none of whose families loads is skipped* with its reason, `"ds.txt.code.sm" has no family Figma can load: "ui-monospace", "SFMono-Regular", "Menlo", "Consolas" and "monospace" are not available.`, and the rest of the run goes on. A font that was listed and then fails to load at execution is the same skip, not a stop. This is the rule for every value Figma cannot hold.
-  - *The dry run checks it,* in the plugin, which is where the list can be read, so `figma:check` reports the notes and the skips before a real run.
+  - *The dry run checks it,* in the plugin, which is where the list can be read, so `--dry-run` reports the notes and the skips before a real run.
   - *Measured in a test file:* `figma.listAvailableFontsAsync()` lists `Inter` and `Roboto Mono` and does not list `ui-monospace`, `monospace`, `system-ui`, `Menlo` or `SF Mono`; loading each unlisted one fails with "the font family … does not exist". The list agreed with loadability for every family probed. The runtime was the connector's, which has no local fonts, so what a designer's own machine lists was not measured; the rule reads the list where the plugin runs.
   - *The variable keeps its meaning.* A `fontFamily` variable holds the stack's first family. A style that fell back to another leaves its family unbound, with nothing said, as the unit rule leaves an `em` letter spacing unbound; the other members still bind. Making the variable hold the family used was rejected: its value would depend on the machine that ran the sync.
 - **A literal `fontWeight`** has no field on a text style: the style takes its weight from its font style, the `fontStyle` member, `Regular` when the token names none. A token that names no `fontStyle` takes its family's face at its weight, in the spelling the app lists (*ruled 20 December 2026*), since families spell one weight differently and a name the family does not list cannot be loaded. Only an upright face of exactly that weight is taken: a near one would be a guess. With none, the style is `Regular` and a warning says so: `"ds.txt.heading.fontWeight" is 500, and "Inter" has no face of that weight listed, so the style is "Regular".` A weight that refers to a token takes its face by the same rule, and is bound too where the target binds one (*A member becomes a binding*). In a stack the family comes before the weight, as in CSS: the first family listed with the face or with `Regular` is taken.
@@ -390,8 +390,8 @@ The second reader of `referencesOf()`. `snapshotModes()` records, per path and m
 - **Atomic enough.** Every variable is fetched before the style is touched, so
   a variable deleted between plan and execute fails the operation with nothing
   written, and a create leaves no empty style behind.
-- **Out.** Paint styles: a gradient stop can hold a colour binding, but gradient
-  stops are not handled this round. Interpolated references, and members inside
+- **Out.** Paint styles: a gradient stop can hold a colour binding, but Toghen
+  writes its value. Interpolated references, and members inside
   a member (`fontFamily.0`), since nothing can bind to part of a value.
 
 The style planner's warning that styles have no modes now ends by saying that a
@@ -533,7 +533,7 @@ The case this section covers is a large document: seven modifiers of 6, 14, 3, 3
 
 **Nothing builds the product.** Loading resolves the sum, never every combination of contexts: a product of that size (21,168 modes in a document of this shape) does not finish loading. Variable sync, style sync and component files work from the sum. So the design system the plugin holds is the sum (`resolveSumModes`): the base, and a mode per context of each modifier.
 
-- **The export** writes one mode, and a mode may be a combination of contexts. It resolves that one combination when asked (`resolver.resolve(input)` with one context per modifier), not all of them in advance. Its screen shows one context per modifier, each at its default, before it runs (R10).
+- **The export** writes one mode, and a mode may be a combination of contexts. It resolves that one combination when asked (`resolver.resolveToDesignSystem(input)` with one context per modifier), not all of them in advance. Its screen shows one context per modifier, each at its default, before it runs (R10).
 - **A modifier with no default** cannot build the sum. Loading such a document is refused, naming each modifier without a default and saying that the sum needs one. 
 - **A component file's checks** (the names it uses, in any mode, and the modes its pins name) read the sum: a pin names one modifier's context, which the sum holds.
 
