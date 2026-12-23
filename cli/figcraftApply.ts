@@ -11,7 +11,7 @@
  * write, a dry run included.
  */
 
-import { renameAxis, slotKey } from '../shared/components/diff.js';
+import { bare, keyName, parseCombination, placed, renameAxis, slotKey } from '../shared/components/diff.js';
 import { FIELDS } from '../shared/components/fields.js';
 import type {
   ComponentRef,
@@ -28,10 +28,10 @@ import type {
 import type { Desired, SetSpec, Step } from '../shared/components/steps.js';
 import { placeMembers, slotNodesOf, stampSet, withResets, type Applied, type AppliedArtboard } from '../main/components/apply.js';
 import { effectsOf, gradientPaint, layoutGridOf, literalBlur, withAlias } from '../main/components/fieldWriter.js';
-import { stampReceipts, type Written } from '../main/components/receipt.js';
+import { reportedOf, stampReceipts, type Written } from '../main/components/receipt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
-import { stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
+import { receiptOf, stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
 import type { Updated } from '../main/components/update.js';
 import { reportedBy, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
@@ -746,6 +746,26 @@ async function stampAll(target: Target, scene: Scene, wrote: Wrote[], label: str
   await target.flush(label);
 }
 
+/**
+ * The variant of its new component an instance is swapped to: the one that holds most of the variant values it shows,
+ * with what the file `writes` next in place of its own, then most of the default's. `instance.swap` shows exactly the
+ * component it is given, and a variant set after it drops the instance's own fields where the two variants differ
+ * (measured 23 December 2026, 0.20.0 and 0.21.0).
+ */
+function variantFor(main: ComponentNode, instance: InstanceNode, layer: Layer, writes: readonly string[]): ComponentNode {
+  if (main.parent?.type !== 'COMPONENT_SET') return main;
+  const valuesOf = (variant: BaseNode): Map<string, unknown> => new Map(parseCombination(variant.name) ?? []);
+  const wanted = new Map<string, unknown>(Object.entries(instance.componentProperties).map(([name, { value }]) => [name, value]));
+  for (const [name, { value }] of Object.entries((layer.fields.set as SetField | undefined) ?? {}))
+    if (writes.includes(`set ${name}`)) wanted.set(name, value);
+  const agrees = (variant: BaseNode, values: Map<string, unknown>): number =>
+    [...valuesOf(variant)].filter(([axis, value]) => String(values.get(axis)) === value).length;
+  const usual = valuesOf(main);
+  return ([...main.parent.children] as ComponentNode[]).sort(
+    (one, other) => agrees(other, wanted) - agrees(one, wanted) || agrees(other, usual) - agrees(one, usual),
+  )[0];
+}
+
 const pageSelect = (batch: Batch, page: { id: string }): void => void batch.add('page.select', { id: Number(page.id) });
 
 /**
@@ -761,6 +781,18 @@ function figcraftResets(layer: Layer, fields: Set<string>): Set<string> {
     if (group.some((name) => fields.has(name))) for (const name of group) if (name in layer.fields) fields.add(name);
   }
   return fields;
+}
+
+/**
+ * The fields an instance holds as Toghen wrote them, its component and properties aside. Another variant of the same
+ * component takes with it those the two variants hold differently (measured 23 December 2026, 0.20.0 and 0.21.0), so they
+ * are written again; one changed by hand is not, being drift.
+ */
+async function asWritten(node: SceneNode, layer: Layer): Promise<string[]> {
+  const { receipt } = stampOn(node)!;
+  const fields = Object.keys(layer.fields).filter((field) => field !== 'component' && field !== 'set' && receipt[field]);
+  const reported = receiptOf(await reportedOf(node, fields));
+  return fields.filter((field) => reported[field] === receipt[field]);
 }
 
 export function figcraftWriter(to: Target) {
@@ -858,13 +890,10 @@ export function figcraftWriter(to: Target) {
     // What a delete or a replace took with it: a later delete of a layer in there finds nothing, and is done already,
     // as the plugin's writer takes it (`applyArtboardUpdate`).
     const gone = new Set<string>();
+    const idsIn = (node: SceneNode | undefined): string[] =>
+      node ? [node.id, ...('children' in node ? node.children.flatMap(idsIn) : [])] : [];
     const goes = (id: string): void => {
-      const visit = (node: SceneNode): void => {
-        gone.add(node.id);
-        for (const child of 'children' in node ? node.children : []) visit(child);
-      };
-      const node = scene.byId(id);
-      if (node) visit(node);
+      for (const inside of idsIn(scene.byId(id))) gone.add(inside);
     };
     const page = (() => {
       let up: BaseNode | null = root;
@@ -925,8 +954,35 @@ export function figcraftWriter(to: Target) {
       return at >= 0 ? at + 1 : named ? order.length : 0;
     };
 
+    const plan = [...steps];
+    /**
+     * After an instance on an artboard took another component or variant: its slots are found again, and what filled one
+     * it no longer has went with it. The layers the file still wants are made again where the file has them, in place of
+     * what was left to do to them. Read again only where the instance holds something or is to.
+     */
+    const refill = async (step: Extract<Step, { kind: 'PATCH_LAYER' | 'SWAP_COMPONENT' }>, address: string): Promise<void> => {
+      const instance = scene.byId(step.nodeId);
+      const layer = layerAt(step.member, address);
+      if (!instance || !layer || (layer.children.length === 0 && !slotNodesOf(instance).some((slot) => slot.children.length > 0))) return;
+      const layers = await layersOf(step.memberId);
+      const held = idsIn(instance);
+      scene = await target.scene();
+      const went = new Set(held.filter((id) => !scene.byId(id)));
+      const lost = [...layers].filter(([, id]) => went.has(String(id))).map(([key]) => key);
+      for (const id of went) gone.add(id);
+      for (const key of lost) layers.delete(key);
+      for (const slot of slotNodesOf(scene.byId(step.nodeId)!)) layers.set(slotKey(address, slot.name), Number(slot.id));
+      const { member, memberId } = step;
+      const tree = desired.members.find((candidate) => candidate.name === member)!.tree;
+      const again = placed(tree)
+        .filter((entry) => lost.includes(entry.layer.address))
+        .map((entry): Step => ({ kind: 'CREATE_LAYER', member, memberId, ...entry, layer: bare(entry.layer) }));
+      const left = plan.splice(plan.indexOf(step) + 1);
+      plan.push(...again, ...left.filter((next) => next.kind === 'DELETE_LAYER' || !('nodeId' in next && went.has(next.nodeId))));
+    };
+
     let createdMembers = false;
-    for (const step of steps) {
+    for (const step of plan) {
       const batch = new Batch();
       pageSelect(batch, page);
       switch (step.kind) {
@@ -1003,7 +1059,7 @@ export function figcraftWriter(to: Target) {
           const layers = await layersOf(step.memberId);
           const parent = layers.get(step.parent);
           if (parent === undefined)
-            throw new Error(`"${step.member}": the parent "${step.parent}" of "${step.layer.address}" does not exist`);
+            throw new Error(`"${step.member}": the parent "${keyName(step.parent)}" of "${step.layer.address}" does not exist`);
           const made: Array<{ ref: Ref; layer: Layer }> = [];
           const ref = createCommands(batch, build, step.layer, parent, made);
           if (step.layer.kind === 'SLOT' && !artboard) slotRecord(batch, Number(rootId), spec);
@@ -1055,9 +1111,19 @@ export function figcraftWriter(to: Target) {
               `"${step.member}": the layer "${step.kind === 'PATCH_LAYER' ? step.layer.address : step.address}" is no longer in the file`,
             );
           const isRoot = step.nodeId === step.memberId;
-          const only = step.kind === 'PATCH_LAYER' ? figcraftResets(layer, withResets(layer, step.fields)) : new Set(['component']);
+          const setsProperty =
+            step.kind === 'PATCH_LAYER' && layer.kind === 'INSTANCE' && step.fields.some((field) => field.startsWith('set '));
+          const kept = setsProperty ? await asWritten(scene.byId(step.nodeId)!, layer) : [];
+          const only =
+            step.kind === 'PATCH_LAYER' ? figcraftResets(layer, withResets(layer, [...step.fields, ...kept])) : new Set(['component']);
           const id = Number(step.nodeId);
-          if (step.kind === 'SWAP_COMPONENT') batch.add('instance.swap', { ids: [id], component: Number(componentOf(build, layer).id) });
+          if (step.kind === 'SWAP_COMPONENT') {
+            // The patch that follows a swap writes what the file changed of the instance's properties.
+            const next = plan.find((other) => other.kind === 'PATCH_LAYER' && other.nodeId === step.nodeId);
+            const instance = scene.byId(step.nodeId) as InstanceNode;
+            const variant = variantFor(componentOf(build, layer), instance, layer, next?.kind === 'PATCH_LAYER' ? next.fields : []);
+            batch.add('instance.swap', { ids: [id], component: Number(variant.id) });
+          }
           // Its properties, then its fields: the sizing a variant switch may undo is among them (`withResets`).
           instanceCommands(batch, build, id, layer, only);
           letGo(batch, build, id, layer, reportedBy(scene.byId(step.nodeId)!), only);
@@ -1066,6 +1132,7 @@ export function figcraftWriter(to: Target) {
           batch.add('node.set', { ids: [id], props: { name: isRoot && !artboard ? step.member : (layer.name ?? layer.address) } });
           wireCommands(batch, build);
           await send(`${step.kind === 'PATCH_LAYER' ? 'Update' : 'Swap'} ${layer.address}`, batch);
+          if (artboard && (step.kind === 'SWAP_COMPONENT' || setsProperty)) await refill(step, layer.address);
           wrote.push({ id, layer, fields: step.kind === 'PATCH_LAYER' ? [...only, ...(step.restamp ?? [])] : ['component'] });
           const name = artboard ? layer.address : step.member;
           if (!result.updated.includes(name)) result.updated.push(name);

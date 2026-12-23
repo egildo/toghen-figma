@@ -50,7 +50,13 @@ async function receiptAndReported(
   const own = await read(fields.includes('component') ? fields : [...fields, 'component']);
   const component = await node.getMainComponentAsync();
   const shown = component?.parent?.type === 'COMPONENT_SET' ? component.parent : component;
-  if (!shown) return own;
+  // Its component is gone, and with it the variant it showed: neither was changed by hand.
+  if (!shown) {
+    const lost = Object.keys(own.receipt).filter(
+      (field) => (field === 'component' || field.startsWith('set ')) && own.reported[field] !== own.receipt[field],
+    );
+    return { ...own, orphaned: [...(own.orphaned ?? []), ...lost] };
+  }
   return {
     ...own,
     main: { name: shown.name, key: shown.key, ...(shown.remote ? { library: libraryOf().get(shown.key) ?? '' } : {}) },

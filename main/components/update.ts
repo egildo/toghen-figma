@@ -8,7 +8,7 @@
  * so that a layer can be wired to a property the same run added.
  */
 
-import { renameAxis } from '../../shared/components/diff.js';
+import { keyName, renameAxis } from '../../shared/components/diff.js';
 import type { Layer, Member, Value } from '../../shared/components/model.js';
 import type { Desired, Step } from '../../shared/components/steps.js';
 import {
@@ -340,7 +340,8 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
     case 'CREATE_LAYER': {
       const { node: owner, layers } = await member(step.memberId);
       const parent = layers.get(step.parent) as Container | undefined;
-      if (!parent) throw new Error(`member "${step.member}": the parent "${step.parent}" of "${step.layer.address}" does not exist`);
+      if (!parent)
+        throw new Error(`member "${step.member}": the parent "${keyName(step.parent)}" of "${step.layer.address}" does not exist`);
       const b = build(owner);
       const node = createNode(b, step.layer);
       if (step.layer.kind === 'SLOT') madeSlot = true;

@@ -36,7 +36,7 @@ export type Layer = Record<string, any> & {
   type: string;
   name: string;
   children?: Layer[];
-  hidden?: { fields?: Record<string, unknown> };
+  hidden?: { fields?: Record<string, unknown>; slot?: string };
 };
 
 /** What FigCraft takes and does not report (measured 23 October 2026): kept on the layer, never in `node.get`. */
@@ -319,7 +319,12 @@ function place(f: File, node: Layer, parent: number | undefined): void {
   if (parent === undefined) {
     const page = f.pages.find((candidate) => candidate.current) ?? f.pages[0];
     (page.children ??= []).push(node);
-  } else (layer(f, parent).children ??= []).push(node);
+  } else {
+    const into = layer(f, parent);
+    (into.children ??= []).push(node);
+    // A slot of an instance that holds something is one of its overrides (measured 23 December 2026).
+    if (into.slot !== undefined && ancestorsOf(f, into.id).some((above) => above.type === 'INSTANCE')) into.overrides = ['slot'];
+  }
 }
 
 const membersOf = (f: File, id: number): Layer[] => {
@@ -344,6 +349,57 @@ function instanceOf(f: File, main: Layer): Layer {
     Object.entries(main.componentPropertyDefinitions ?? {}).map(([name, definition]: [string, any]) => [name, definition.default]),
   );
   return node;
+}
+
+/** What an instance keeps whatever component it shows. */
+const OWN_KEYS =
+  'id type name x y width height sizing absolute gridCell pluginData children mainComponent componentProperties boundVariables variableModes hidden'.split(
+    ' ',
+  );
+
+/**
+ * An instance takes another component, or another variant (measured 23 December 2026, 0.20.0 and 0.21.0). A field of its
+ * own stays, but another variant of the set it showed, by `instance.setProperties` or by `instance.swap`, drops it where
+ * the two variants differ; every other is the new component's. A property keeps its value where the component has the property. A slot
+ * of a name the component has keeps its layer and what fills it; every other layer is the component's, with a new id,
+ * and what filled a slot the component lacks is gone.
+ */
+function showComponent(f: File, node: Layer, next: Layer): void {
+  const was = allLayers(f).find(({ node: candidate }) => candidate.id === node.mainComponent)?.node;
+  const switched = was !== undefined && ancestorsOf(f, was.id)[0]?.children?.includes(next) === true;
+  const fresh = instanceOf(f, next);
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  const take = (from: 'fields' | 'boundVariables', keys: string[], own: Record<string, any>, given: Record<string, any>): void => {
+    const last: Record<string, any> = (from === 'fields' ? was : was?.boundVariables) ?? {};
+    for (const key of keys) {
+      if (!same(own[key], last[key]) && !(switched && !same(last[key], given[key]))) continue;
+      if (given[key] === undefined) delete own[key];
+      else own[key] = given[key];
+    }
+  };
+  node.boundVariables ??= {};
+  const theirs: Record<string, any> = fresh.boundVariables ?? {};
+  take('boundVariables', [...new Set([...Object.keys(node.boundVariables), ...Object.keys(theirs)])], node.boundVariables, theirs);
+  const fields = [...new Set([...Object.keys(node), ...Object.keys(fresh)])].filter((key) => !OWN_KEYS.includes(key));
+  take('fields', switched ? fields : [...fields, 'width', 'height'], node, fresh);
+  node.componentProperties = Object.fromEntries(
+    Object.entries(fresh.componentProperties).map(([name, value]) => [name, node.componentProperties?.[name] ?? value]),
+  );
+  const slots = new Map<string, Layer>();
+  for (const { node: inner } of walk(node.children ?? [])) {
+    const name = inner.slot ?? inner.hidden?.slot;
+    if (name !== undefined && !slots.has(name)) slots.set(name, inner);
+  }
+  const placed = (children: Layer[] = []): Layer[] =>
+    children.map((child) => {
+      const held = child.slot === undefined ? undefined : slots.get(child.slot);
+      if (!held) return { ...child, ...(child.children ? { children: placed(child.children) } : {}) };
+      held.slot = child.slot;
+      delete held.hidden?.slot;
+      return held;
+    });
+  node.children = placed(fresh.children);
+  node.mainComponent = next.id;
 }
 
 /** A layer's ancestors, nearest first. */
@@ -953,6 +1009,15 @@ export async function startFakeFigcraft(
       }
       case 'edit.delete': {
         for (const id of params.ids) detach(f, id);
+        // An instance whose component is gone names it still, and its slots are frames no read calls slots (measured 23
+        // December 2026, 0.20.0 and 0.21.0): what fills one stays, and the frame lists `slot` among its overrides.
+        for (const { node } of allLayers(f))
+          if (node.type === 'INSTANCE' && !allLayers(f).some((held) => held.node.id === node.mainComponent))
+            for (const { node: inner } of walk(node.children ?? []))
+              if (inner.slot !== undefined) {
+                inner.hidden = { ...inner.hidden, slot: inner.slot };
+                delete inner.slot;
+              }
         return { deleted: params.ids };
       }
       case 'node.reparent': {
@@ -973,7 +1038,9 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'instance.swap': {
-        for (const id of params.ids) layer(f, id).mainComponent = params.component;
+        let main = layer(f, params.component);
+        if (main.type === 'COMPONENT_SET') main = [...(main.children ?? [])].sort((a, b) => a.y - b.y || a.x - b.x)[0];
+        for (const id of params.ids) showComponent(f, layer(f, id), main);
         return { ok: true };
       }
       case 'instance.setProperties': {
@@ -993,7 +1060,7 @@ export async function startFakeFigcraft(
           if (combination !== main.name) {
             const variant = parentOf(f, main.id).find((sibling) => sibling.name === combination);
             if (!variant) throw new Error(`no variant ${combination}`);
-            node.mainComponent = variant.id;
+            showComponent(f, node, variant);
             // Measured 24 October 2026 (0.10.0, headless): a switch to another variant gives a fixed axis the variant's
             // size, a width written before included, and a hug axis the variant's hugged size; a fill axis keeps its
             // size, and each axis keeps its sizing. Setting the variant the instance shows changes nothing.

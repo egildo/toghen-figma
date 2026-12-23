@@ -107,6 +107,8 @@ export interface ArtboardSnapshot {
  */
 export const slotKey = (address: string, slot: string): string => `${address}\u0000${slot}`;
 const slotPrefix = (address: string): string => `${address}\u0000`;
+/** A parent's key as a message says it. */
+export const keyName = (key: string): string => key.replace('\u0000', ' slot ');
 
 /** The fields a layer's receipt lists: its field names, and for an instance each property its `set` writes. */
 export function fieldNames(layer: Layer): string[] {
@@ -205,7 +207,7 @@ function inferRename(members: Member[], set: SetSnapshot): { from: string; to: s
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** The layer without its children: a step patches one layer, and its children are steps of their own. */
-const bare = (layer: Layer): Layer => ({ ...layer, children: [] });
+export const bare = (layer: Layer): Layer => ({ ...layer, children: [] });
 
 /**
  * Properties: what to add, edit and delete on the set.
@@ -298,7 +300,7 @@ interface Placed {
 }
 
 /** The layers of a tree but the root, parents before their children. */
-function placed(parent: Layer, out: Placed[] = []): Placed[] {
+export function placed(parent: Layer, out: Placed[] = []): Placed[] {
   // Under one parent, the layers of each slot are a row of their own.
   const previous = new Map<string, string>();
   for (const layer of parent.children) {

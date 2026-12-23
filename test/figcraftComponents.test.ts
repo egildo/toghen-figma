@@ -1183,6 +1183,182 @@ FRAME Nest layoutMode=VERTICAL {
   });
 });
 
+describe('an instance that changes component, in FigCraft', () => {
+  const at = (name: string): string => join(here, `fixtures/figcraft/${name}.kdl`);
+  /** A set of tones, with a label, a slot of the name given, and an effect of its own for its last tone. */
+  const card = (name: string, tones: string, slot?: string) => `component ${name}
+properties {
+    VARIANT Tone ${tones}
+    TEXT Label default="${name}"
+${slot ? `    SLOT ${slot}\n` : ''}}
+guard loud { is (input)Tone ${tones.split(' ').at(-1)}; }
+FRAME ${name} layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical=HUG {
+    effects (literal)1
+    when loud { effects (literal)2; }
+    TEXT Name characters=(property)Label
+${slot ? `    SLOT ${slot} layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical=HUG\n` : ''}}
+`;
+  const page = (component: string, set: string, inside = '') => `artboard Page
+FRAME Page layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical=HUG {
+    INSTANCE Row component=${component} {
+        effects (literal)7
+        set ${set}
+        ${inside}
+    }
+}
+`;
+  const held = (slot: string) =>
+    `slot ${slot} { FRAME Held layoutMode=VERTICAL { TEXT Note characters=(literal)"held"; }; TEXT After characters=(literal)"after"; }`;
+  /** Runs the sets and the page; answers the page's line of counts, and fails the test on a run that fails. */
+  const runs =
+    (fake: FakeFigcraft) =>
+    async (sets: Record<string, string>, artboard: string, flags: string[] = []) => {
+      const files = Object.fromEntries(Object.entries(sets).map(([name, text]) => [at(`${name}.component`), text]));
+      const ran = await sync(fake, flags, { ...files, [at('page.artboard')]: artboard }, [
+        ...Object.keys(sets).map((name) => `fixtures/figcraft/${name}.component.kdl`),
+        'fixtures/figcraft/page.artboard.kdl',
+      ]);
+      assert.equal(ran.code, 0, ran.stdout + ran.stderr);
+      return ran.stdout;
+    };
+  const row = (fake: FakeFigcraft) => named(fake, 'INSTANCE', 'Row');
+  const shows = (fake: FakeFigcraft) => {
+    const main = layers(fake).find((node) => node.id === row(fake).mainComponent)!;
+    const set = layers(fake).find((node) => node.children?.includes(main))!;
+    return `${set.name} ${main.name}`;
+  };
+  const STILL = /Page: 0 steps · 0 created · 0 updated · 0 deleted/;
+
+  it('shows the variant it showed, with its own label and fields', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud'), two: card('Two', 'soft loud') };
+    try {
+      await run(sets, page('One', 'Tone=loud Label="hello"'));
+      assert.equal(shows(fake), 'One Tone=loud');
+      const id = row(fake).id;
+      await run(sets, page('Two', 'Tone=loud Label="hello"'));
+      assert.equal(shows(fake), 'Two Tone=loud');
+      assert.equal(row(fake).id, id);
+      assert.equal(row(fake).componentProperties.Label, 'hello');
+      assert.equal(row(fake).effects[0].radius, 7);
+      assert.match(await run(sets, page('Two', 'Tone=loud Label="hello"')), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('keeps the fields the file states when the file names another variant, and one a person changed', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud') };
+    const at = (tone: string) => page('One opacity=(literal)0.9', `Tone=${tone}`);
+    try {
+      await run(sets, at('loud'));
+      await run(sets, at('soft'));
+      assert.equal(shows(fake), 'One Tone=soft');
+      assert.equal(row(fake).effects[0].radius, 7, 'FigCraft drops what the two variants hold differently');
+      assert.match(await run(sets, at('soft')), STILL);
+      row(fake).opacity = 0.5;
+      assert.match(await run(sets, at('loud')), /layer "Row": "opacity" was changed in Figma/);
+      assert.equal(row(fake).effects[0].radius, 7);
+      assert.equal(row(fake).opacity, 0.5);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('shows the variant the file names with the component, and keeps its own fields where the variants differ', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud'), two: card('Two', 'soft loud') };
+    try {
+      await run(sets, page('One', 'Tone=soft'));
+      await run(sets, page('Two', 'Tone=loud'));
+      assert.equal(shows(fake), 'Two Tone=loud');
+      assert.equal(row(fake).effects[0].radius, 7);
+      assert.match(await run(sets, page('Two', 'Tone=loud')), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('keeps the label and the variant a person gave it, and says so', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud'), two: card('Two', 'soft loud') };
+    try {
+      await run(sets, page('One', 'Tone=loud Label="hello"'));
+      row(fake).componentProperties.Label = 'by hand';
+      const first = named(fake, 'COMPONENT_SET', 'One');
+      row(fake).mainComponent = first.children!.find((member) => member.name === 'Tone=soft')!.id;
+      for (let time = 0; time < 2; time++) {
+        const out = await run(sets, page('Two', 'Tone=loud Label="hello"'));
+        assert.equal(shows(fake), 'Two Tone=soft');
+        assert.equal(row(fake).componentProperties.Label, 'by hand');
+        assert.match(out, /layer "Row": "set Label" was changed in Figma/);
+        assert.match(out, /layer "Row": "set Tone" was changed in Figma/);
+      }
+      await run(sets, page('Two', 'Tone=loud Label="hello"'), ['--overwrite-drift']);
+      assert.equal(shows(fake), 'Two Tone=loud');
+      assert.match(await run(sets, page('Two', 'Tone=loud Label="hello"')), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('keeps what fills its slot when the variant it showed is gone and another takes its place', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    try {
+      await run({ one: card('One', 'soft loud', 'Content') }, page('One', 'Tone=loud', held('Content')));
+      const { id } = named(fake, 'FRAME', 'Held');
+      const out = await run({ one: card('One', 'soft bold', 'Content') }, page('One', 'Tone=bold', held('Content')), ['--allow-breaking']);
+      assert.doesNotMatch(out, /changed in Figma/);
+      assert.equal(shows(fake), 'One Tone=bold');
+      assert.equal(named(fake, 'FRAME', 'Held').id, id, 'the same layer, not another');
+      assert.match(await run({ one: card('One', 'soft bold', 'Content') }, page('One', 'Tone=bold', held('Content'))), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('makes what filled its slot again where the component it takes has a slot of another name', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud', 'Content'), two: card('Two', 'soft loud', 'Inner') };
+    try {
+      await run(sets, page('One', 'Tone=loud', held('Content')));
+      await run(sets, page('Two', 'Tone=loud', held('Inner')));
+      assert.equal(shows(fake), 'Two Tone=loud');
+      const slot = row(fake).children!.find((node) => node.slot === 'Inner')!;
+      assert.deepEqual(
+        slot.children!.map((node) => [node.name, ...(node.children ?? []).map((inner) => inner.name)]),
+        [['Held', 'Note'], ['After']],
+      );
+      assert.equal(layers(fake).filter((node) => ['Held', 'Note', 'After'].includes(node.name)).length, 3, 'one of each');
+      assert.match(await run(sets, page('Two', 'Tone=loud', held('Inner'))), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('removes what filled its slot where the component it takes has none, which took it away already', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud', 'Content'), two: card('Two', 'soft loud') };
+    try {
+      await run(sets, page('One', 'Tone=loud', held('Content')));
+      await run(sets, page('Two', 'Tone=loud'), ['--allow-breaking']);
+      assert.equal(shows(fake), 'Two Tone=loud');
+      assert.equal(layers(fake).filter((node) => ['Held', 'Note', 'After'].includes(node.name)).length, 0);
+      assert.match(await run(sets, page('Two', 'Tone=loud')), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+});
+
 describe("FigCraft's layers as Figma nodes", () => {
   const node = (fields: Partial<FcNode> & { id: number; type: string; name: string }): FcNode => fields as FcNode;
 

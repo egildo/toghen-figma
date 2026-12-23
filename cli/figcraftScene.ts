@@ -60,6 +60,8 @@ export interface FcNode {
   paragraphIndent?: number;
   /** A slot layer's property name: a frame FigCraft made a slot (`component.makeSlot`). */
   slot?: string;
+  /** On an instance and a layer in one, what it holds of its own. */
+  overrides?: string[];
   sizing?: { horizontal?: string; vertical?: string };
   absolute?: boolean;
   minWidth?: number;
@@ -499,6 +501,9 @@ function viewerOf(
       writes.data.set(node.id, { ...writes.data.get(node.id), [key]: value });
       forget();
     };
+    // An instance whose component is gone keeps its slots, with what fills them, but no read calls them slots until it takes
+    // another (measured 23 December 2026, 0.20.0 and 0.21.0): what it holds of its own does. Toghen names one for its property.
+    const slot = node.slot !== undefined || (inInstance && node.type === 'FRAME' && node.overrides?.includes('slot') === true);
     const layout = node.layout ?? {};
     const recorded = (field: string): any => unreported().fields?.[field];
     const padding = layout.padding ?? [0, 0, 0, 0];
@@ -511,7 +516,7 @@ function viewerOf(
     const out: Record<string, unknown> = {
       id,
       // A frame FigCraft made a slot is Figma's SLOT, in a main and in its instances alike.
-      type: node.slot !== undefined ? 'SLOT' : node.type,
+      type: slot ? 'SLOT' : node.type,
       name: node.name,
       parent,
       removed: false,
@@ -710,7 +715,7 @@ function viewerOf(
     }
     // What fills an instance's slot is the instance's own, with ids of its own (measured 23 October 2026), and Toghen
     // stamps what it placed there: inside a slot, a layer is no longer inside the instance.
-    const inside = node.slot !== undefined && inInstance ? false : inInstance || node.type === 'INSTANCE';
+    const inside = slot && inInstance ? false : inInstance || node.type === 'INSTANCE';
     const children = (node.children ?? []).map((child) =>
       (node.type === 'PAGE' && viewer.keep ? viewer.keep : view)(child, out as unknown as SceneNode, inside),
     );
