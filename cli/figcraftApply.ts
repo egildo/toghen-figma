@@ -33,7 +33,7 @@ import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
 import { stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
 import type { Updated } from '../main/components/update.js';
-import { UNREPORTED_KEY, type Scene, type Unreported } from './figcraftScene.js';
+import { reportedBy, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
 import { splitKey } from './figcraftLibrary.js';
 
@@ -103,20 +103,11 @@ export const CONSTRAINT: Record<'horizontal' | 'vertical', Record<string, string
 };
 
 /**
- * Fields FigCraft takes and does not report (measured 23 October 2026): normal against pass-through, corner smoothing,
- * a line's cap, a text's maximum lines, paragraph spacing and indent, and constraints where FigCraft leaves them out. What
- * Toghen wrote of them is kept beside the stamp, and read back from there wherever FigCraft reports nothing.
+ * Fields FigCraft takes and does not report (measured 23 October 2026, and again with 0.20.0 and 0.21.0 on 23 December
+ * 2026): normal against pass-through, corner smoothing, constraints where FigCraft leaves them out, and the cap of a line
+ * with no stroke. What Toghen wrote of them is kept beside the stamp, and read back from there wherever FigCraft reports nothing.
  */
-export const UNREPORTED_FIELDS = [
-  'blendMode',
-  'cornerSmoothing',
-  'strokeCap',
-  'maxLines',
-  'paragraphSpacing',
-  'paragraphIndent',
-  'constraints',
-  'isExposedInstance',
-];
+export const UNREPORTED_FIELDS = ['blendMode', 'cornerSmoothing', 'strokeCap', 'constraints'];
 
 /** A dimension: its `node.set` name, and the field `variable.bind` binds. */
 const DIMENSION: Record<string, string> = {
@@ -521,10 +512,7 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
       } else batch.add('variable.setMode', { ids: [ref], collection: pin.collection.id, mode: pin.modeId });
     }
   }
-  // FigCraft keeps the wiring and the modes but does not report them: what the layer now holds of them, as the file
-  // says, is kept beside the stamp whenever one of them is written, a wiring the file took away included.
-  if (['visible', 'characters', 'component', 'modes', ...UNREPORTED_FIELDS].some(has))
-    set({ pluginData: { [UNREPORTED_KEY]: JSON.stringify(unreportedOf(build, layer)) } });
+  if (UNREPORTED_FIELDS.some(has)) set({ pluginData: { [UNREPORTED_KEY]: JSON.stringify(unreportedOf(build, layer)) } });
 }
 
 /** A library mode's pin, by its command's params, as the file wrote it: FigCraft's error about the mode names no line. */
@@ -539,25 +527,18 @@ function withPins(error: unknown, commands: readonly Command[]): Error {
     : new Error(`${message}; this batch pinned a library collection's mode at ${wheres.join(', ')}`);
 }
 
-/** A layer's wiring by field, and its pinned modes by collection id, as the file declares them. */
+/**
+ * Lets go what a layer holds and a write of these fields would leave: a mode pinned to one collection stays beside the
+ * mode of another (measured 23 December 2026, 0.20.0 and 0.21.0).
+ */
+function letGo(batch: Batch, id: number, layer: Layer, held: FcNode, only: ReadonlySet<string>): void {
+  if ('modes' in layer.fields && only.has('modes'))
+    for (const collection of Object.keys(held.variableModes ?? {})) batch.add('variable.setMode', { ids: [id], collection, mode: null });
+}
+
+/** What the file declares of the fields FigCraft does not report, as Figma would hold them: a bound one is read from its binding instead. */
 function unreportedOf(build: Build, layer: Layer): Unreported {
   const out: Unreported = {};
-  for (const [field, name] of [
-    ['visible', 'visible'],
-    ['characters', 'characters'],
-    ['mainComponent', 'component'],
-  ] as const) {
-    const v = layer.fields[name] as Value | undefined;
-    if (v?.kind === 'property') out.references = { ...out.references, [field]: v.name };
-  }
-  if (layer.fields.modes) {
-    out.modes = {};
-    for (const [collection, mode] of Object.entries(layer.fields.modes as Record<string, string>)) {
-      const pin = build.resolved.mode(collection, mode);
-      out.modes[pin.collection.id] = pin.modeId;
-    }
-  }
-  // The fields FigCraft does not report, as Figma would hold them: a bound one is read from its binding instead.
   for (const field of UNREPORTED_FIELDS) {
     const v = layer.fields[field] as Value | undefined;
     if (v === undefined || (v.kind === 'token' && FIELDS[field]?.token?.bind)) continue;
@@ -1055,6 +1036,7 @@ export function figcraftWriter(to: Target) {
           if (step.kind === 'SWAP_COMPONENT') batch.add('instance.swap', { ids: [id], component: Number(componentOf(build, layer)) });
           // Its properties, then its fields: the sizing a variant switch may undo is among them (`withResets`).
           instanceCommands(batch, build, id, layer, only);
+          letGo(batch, id, layer, reportedBy(scene.byId(step.nodeId)!), only);
           fieldCommands(batch, build, id, layer, isRoot, only);
           // A layer a person renamed is found by its stamp, and gets the file's name back.
           batch.add('node.set', { ids: [id], props: { name: isRoot && !artboard ? step.member : (layer.name ?? layer.address) } });

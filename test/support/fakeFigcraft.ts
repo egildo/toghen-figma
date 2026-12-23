@@ -4,8 +4,8 @@
  * commands act on the active tab, as FigCraft's do. Pages hold layer data and layers. A `command.batch` resolves
  * `{"$step": n}` and is undone whole when a step fails. Layers are kept in `node.get`'s shapes, with what was measured
  * against FigCraft 0.9.0 (plan, *Components in FigCraft*): a node id is never given again, an instance is made with a
- * copy of its main's layer data, an edit of a bound field lets its variable go, and a property's wiring and a frame's
- * modes are kept but not reported. The shapes are the ones FigCraft 0.7.0 answered with, measured (decisions.md, *A FigCraft target*), and
+ * copy of its main's layer data, and an edit of a bound field lets its variable go. A layer lists its wiring, a frame the
+ * modes it pins, as FigCraft does from 0.19.0. The shapes are the ones FigCraft 0.7.0 answered with, measured (decisions.md, *A FigCraft target*), and
  * `style.list` the one 0.9.0 answers with (`listedStyle`). As 0.18.1 does, it refuses a parameter a command does not take
  * (`PARAMETERS`), and lists each open file with an id, and with its path only to a call that names no agent.
  */
@@ -36,11 +36,13 @@ export type Layer = Record<string, any> & {
   type: string;
   name: string;
   children?: Layer[];
-  hidden?: { refs?: Record<string, string>; modes?: Record<string, string>; fields?: Record<string, unknown> };
+  hidden?: { fields?: Record<string, unknown> };
 };
 
 /** What FigCraft takes and does not report (measured 23 October 2026): kept on the layer, never in `node.get`. */
-const UNREPORTED = ['cornerSmoothing', 'maxLines', 'paragraphSpacing', 'paragraphIndent', 'strokeCap'];
+const UNREPORTED = ['cornerSmoothing'];
+/** What it lists only away from its default (measured 23 December 2026, 0.20.0 and 0.21.0): `none` for a cap, no limit and 0 for a text's. */
+const DEFAULTED = ['startCap', 'endCap', 'maxLines', 'paragraphSpacing', 'paragraphIndent'];
 const LAYOUT_KEYS = ['contentAlign', 'gridColumns', 'gridRows'];
 const CELL_KEYS: Record<string, string> = {
   gridRow: 'row',
@@ -299,6 +301,14 @@ const detach = (f: File, id: number): void => {
   );
 };
 
+/** Wires a layer's field to a property, or takes it off with none; a layer wired to nothing lists no `propertyReferences` (measured 23 December 2026). */
+function rewire(node: Layer, field: string, property: string | null): void {
+  const { [field]: _was, ...rest } = node.propertyReferences ?? {};
+  const wiring = property === null ? rest : { ...rest, [field]: property };
+  if (Object.keys(wiring).length > 0) node.propertyReferences = wiring;
+  else delete node.propertyReferences;
+}
+
 const newId = (f: File): number => {
   f.nextNode ??= Math.max(1, ...f.pages.map((page) => page.id), ...allLayers(f).map(({ node }) => node.id)) + 1;
   return f.nextNode++;
@@ -317,13 +327,17 @@ const membersOf = (f: File, id: number): Layer[] => {
   return node.type === 'COMPONENT_SET' ? (node.children ?? []).filter((child) => child.type === 'COMPONENT') : [node];
 };
 
-/** An instance: a copy of its main with ids of its own, carrying the main's layer data, as FigCraft's does (measured). */
+/**
+ * An instance: a copy of its main with ids of its own, carrying the main's layer data, as FigCraft's does (measured). It
+ * lists neither the wiring of its layers nor the modes its main pins (measured 23 December 2026).
+ */
 function instanceOf(f: File, main: Layer): Layer {
   const copy = (node: Layer): Layer => {
-    const { id: _id, children, hidden: _hidden, componentPropertyDefinitions: _definitions, ...rest } = node;
+    const { id: _id, children, hidden: _hidden, componentPropertyDefinitions: _definitions, propertyReferences: _wiring, ...rest } = node;
     return { ...JSON.parse(JSON.stringify(rest)), id: newId(f), ...(children ? { children: children.map(copy) } : {}) };
   };
   const node = copy(main);
+  delete node.variableModes;
   node.type = 'INSTANCE';
   node.mainComponent = main.id;
   node.componentProperties = Object.fromEntries(
@@ -354,7 +368,7 @@ function colourAt(f: File, id: string, at: Layer[]): { r: number; g: number; b: 
   const v = f.variables.find((candidate) => candidate.id === id);
   if (!v) return undefined;
   const collection = f.collections.find((c) => c.id === v.collection)!;
-  const mode = at.map((node) => node.hidden?.modes?.[collection.id]).find((pinned) => pinned !== undefined) ?? collection.modes[0].id;
+  const mode = at.map((node) => node.variableModes?.[collection.id]).find((pinned) => pinned !== undefined) ?? collection.modes[0].id;
   const held = v.values[mode] ?? v.values[collection.modes[0].id];
   return held.type === 'alias' ? colourAt(f, held.value, at) : held.value;
 }
@@ -395,6 +409,8 @@ function shown(f: File, node: Layer, above: Layer[]): Record<string, unknown> {
       paint.color = hexOf(colour);
     });
   }
+  // A cap is listed only on a layer with a stroke (measured 23 December 2026).
+  if (!node.strokes?.length) for (const end of ['startCap', 'endCap']) delete out[end];
   const text = node.type === 'TEXT';
   if (bound.height !== undefined) {
     out.sizing = { horizontal: 'fixed', ...out.sizing, vertical: 'fixed', ...(text ? { horizontal: 'fixed' } : {}) };
@@ -470,7 +486,12 @@ function setProps(node: Layer, props: Record<string, any>): void {
         ...node.gridCell,
         [CELL_KEYS[key]]: value,
       };
-    else if (UNREPORTED.includes(key)) node.hidden = { ...node.hidden, fields: { ...node.hidden?.fields, [key]: value } };
+    else if (key === 'strokeCap') setProps(node, { startCap: value, endCap: value });
+    else if (DEFAULTED.includes(key)) {
+      if (value === null || value === 0 || value === 'none') delete node[key];
+      else node[key] = value;
+      unbind(key);
+    } else if (UNREPORTED.includes(key)) node.hidden = { ...node.hidden, fields: { ...node.hidden?.fields, [key]: value } };
     else if (key === 'blend') {
       // Normal and pass-through both read back with no `blend` key (measured 23 October 2026).
       if (value === 'normal' || value === 'pass through') delete node.blend;
@@ -844,8 +865,15 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'component.deleteProperty': {
-        for (const member of membersOf(f, params.id))
+        // The layers wired to it are wired no more, and a slot is a frame again (measured 23 December 2026).
+        for (const member of membersOf(f, params.id)) {
           if (member.componentPropertyDefinitions) delete member.componentPropertyDefinitions[params.name];
+          for (const { node } of walk(member.children ?? [])) {
+            for (const [field, property] of Object.entries(node.propertyReferences ?? {}))
+              if (property === params.name) rewire(node, field, null);
+            if (node.slot === params.name) delete node.slot;
+          }
+        }
         return { ok: true };
       }
       case 'component.makeSlot': {
@@ -859,6 +887,7 @@ export async function startFakeFigcraft(
           );
         const frame = layer(f, params.id);
         frame.slot = params.name ?? frame.name;
+        rewire(frame, 'slot', frame.slot!);
         main.componentPropertyDefinitions = {
           ...main.componentPropertyDefinitions,
           [frame.slot]: { type: 'slot', preferred: params.preferred ?? [] },
@@ -875,14 +904,12 @@ export async function startFakeFigcraft(
         return { id: node.id, slot: slot.id };
       }
       case 'component.exposeInstance': {
-        // Kept, and not reported by `node.get` (measured).
         const node = layer(f, params.id);
-        node.hidden = { ...node.hidden, fields: { ...node.hidden?.fields, isExposedInstance: params.exposed ?? true } };
+        node.exposedInstance = (params.exposed ?? true) || undefined;
         return { id: node.id, exposed: params.exposed ?? true };
       }
       case 'component.bindProperty': {
-        // Kept, and never reported: no read answers it (measured). A layer of a member that does not hold the property is
-        // refused: a member that joined a set after its properties were added holds none of them (measured 23 October 2026).
+        // A layer of a member that does not hold the property is refused: a member that joined a set after its properties were added holds none of them (measured 23 October 2026).
         const node = layer(f, params.layer);
         const holder = allLayers(f)
           .map(({ node: candidate }) => candidate)
@@ -894,7 +921,7 @@ export async function startFakeFigcraft(
         if (!holder) throw new Error("invalid parameters for `component.bindProperty`: the layer isn't inside a component");
         if (params.property && !holder.componentPropertyDefinitions?.[params.property])
           throw new Error(`invalid parameters for \`component.bindProperty\`: the component has no property \`${params.property}\``);
-        node.hidden = { ...node.hidden, refs: { ...node.hidden?.refs, [params.field]: params.property } };
+        rewire(node, params.field, params.property);
         return { ok: true };
       }
       case 'variable.bind': {
@@ -907,10 +934,12 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'variable.setMode': {
-        // Kept, and never reported (measured).
         for (const id of params.ids) {
           const node = layer(f, id);
-          node.hidden = { ...node.hidden, modes: { ...node.hidden?.modes, [params.collection]: params.mode } };
+          const { [params.collection]: _was, ...others } = node.variableModes ?? {};
+          const pinned = params.mode === null ? others : { ...others, [params.collection]: params.mode };
+          if (Object.keys(pinned).length > 0) node.variableModes = pinned;
+          else delete node.variableModes;
         }
         return { ok: true };
       }
@@ -976,7 +1005,7 @@ export async function startFakeFigcraft(
       }
       case 'library.setVariableMode': {
         // FigCraft 0.9.0's command list: copies the collection in (linked, read-only), its id the library's behind the
-        // library id and its mode ids not, as a variable's import does; the mode is kept on the frames and never reported.
+        // library id and its mode ids not, as a variable's import does; the frames list the mode by those two ids (measured 23 December 2026).
         const { libraries } = libraryCommand(libraryHelpers, f, 'library.list', { assets: true }) as {
           libraries: Array<Record<string, any>>;
         };
@@ -1006,7 +1035,7 @@ export async function startFakeFigcraft(
           } as File['collections'][number]);
         for (const node of params.ids ?? []) {
           const held = layer(f, node);
-          held.hidden = { ...held.hidden, modes: { ...held.hidden?.modes, [id]: mode.id } };
+          held.variableModes = { ...held.variableModes, [id]: mode.id };
         }
         return { collection: id };
       }

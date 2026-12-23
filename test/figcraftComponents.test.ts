@@ -76,18 +76,18 @@ describe('component files into FigCraft, end to end', () => {
       assert.ok(Object.keys(stampOf(small).receipt).includes('paddingTop'), 'the receipt lists the fields the file declares');
       assert.deepEqual(Object.keys(small.componentPropertyDefinitions), ['Label', 'Show icon']);
 
-      // The instance of Icon, wired to "Show icon"; the wiring is kept beside the stamp, since FigCraft does not report it.
+      // The instance of Icon, wired to "Show icon"; FigCraft lists the wiring, so nothing is recorded beside the stamp.
       const mark = small.children!.find((child) => child.name === 'Mark')!;
       assert.equal(mark.type, 'INSTANCE');
       assert.equal(mark.mainComponent, named(fake, 'COMPONENT', 'Icon').id);
-      assert.deepEqual(mark.hidden?.refs, { visible: 'Show icon' });
-      assert.deepEqual(JSON.parse(mark.pluginData!['toghen.unreported']), { references: { visible: 'Show icon' } });
+      assert.deepEqual(mark.propertyReferences, { visible: 'Show icon' });
+      assert.equal(mark.pluginData!['toghen.unreported'], '');
       assert.equal(small.boundVariables.paddingTop, fake.tabs[0].variables.find((v) => v.name === 'spacing/sm')!.id);
 
       // The artboard, its frame pinned to the dark theme.
       const showcase = named(fake, 'FRAME', 'Showcase');
       assert.deepEqual(stampOf(showcase).is, { artboard: 'Showcase', address: 'Showcase' });
-      assert.equal(Object.values(showcase.hidden!.modes!).length, 1);
+      assert.equal(Object.values(showcase.variableModes).length, 1);
       const primary = showcase.children!.find((child) => child.name === 'Primary')!;
       assert.equal(primary.mainComponent, button.children![1].id, 'Size=large picks the large member');
       assert.equal(primary.componentProperties.Label, 'Go');
@@ -165,7 +165,7 @@ describe('component files into FigCraft, end to end', () => {
     }
   });
 
-  it('takes a layer off its property when the file writes a value instead, and keeps no wiring for it', async () => {
+  it('takes a layer off its property when the file writes a value instead', async () => {
     const fake = await startFakeFigcraft();
     const path = join(here, 'fixtures/figcraft/tag.component.kdl');
     const tag = (hint: string) =>
@@ -174,12 +174,11 @@ describe('component files into FigCraft, end to end', () => {
     try {
       assert.equal((await run('(property)Name')).code, 0);
       const hint = () => named(fake, 'COMPONENT', 'Tag').children!.find((child) => child.name === 'Hint')!;
-      assert.deepEqual(hint().hidden?.refs, { characters: 'Name' });
+      assert.deepEqual(hint().propertyReferences, { characters: 'Name' });
       const changed = await run('(literal)"Send"');
       assert.equal(changed.code, 0, changed.stderr);
       assert.equal(hint().characters, 'Send');
-      assert.equal(hint().hidden?.refs?.characters, null, 'unwired');
-      assert.deepEqual(JSON.parse(hint().pluginData!['toghen.unreported']), {});
+      assert.equal(hint().propertyReferences, undefined, 'unwired');
       assert.match((await run('(literal)"Send"')).stdout, /Tag: 0 steps · 0 created · 0 updated/);
     } finally {
       await fake.close();
@@ -361,13 +360,13 @@ describe('component files into FigCraft, end to end', () => {
         ['right', 'bottom', 'upper', 'underline'],
         'the alignments, the case and the decoration are written, so the second run below plans nothing',
       );
-      assert.equal(note.hidden!.fields!.paragraphSpacing, 4, 'written, though FigCraft does not report it');
+      assert.equal(note.paragraphSpacing, 4);
       assert.equal(child('Row').layout.contentAlign, 'spaceBetween');
       assert.deepEqual(child('Row').dashes, [4, 2]);
       assert.equal(child('Row').strokeJoin, 'round');
       assert.deepEqual(child('Pin').constraints, { horizontal: 'leftRight', vertical: 'bottom' });
       assert.equal(child('Rule').type, 'LINE');
-      assert.equal(child('Rule').hidden!.fields!.strokeCap, 'round');
+      assert.deepEqual([child('Rule').startCap, child('Rule').endCap], ['round', 'round']);
       assert.equal(panel.blend, 'multiply');
       assert.equal(panel.hidden!.fields!.cornerSmoothing, 0.6);
       assert.deepEqual(JSON.parse(panel.pluginData!['toghen.unreported']).fields, { blendMode: 'MULTIPLY', cornerSmoothing: 0.6 });
@@ -375,10 +374,83 @@ describe('component files into FigCraft, end to end', () => {
 
       // A hand edit FigCraft reports is drift; one it does not report goes unseen, as the specs say.
       child('Row').dashes = [1, 1];
-      note.hidden!.fields!.paragraphSpacing = 9;
+      panel.hidden!.fields!.cornerSmoothing = 0.2;
       const kept = await run();
       assert.match(kept.stdout, /layer "Row": "dashPattern" was changed in Figma/);
-      assert.doesNotMatch(kept.stdout, /paragraphSpacing/);
+      assert.doesNotMatch(kept.stdout, /cornerSmoothing/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("sees a hand change to a layer's wiring, a pinned mode, an exposed instance, a cap and a text's lines and paragraphs", async () => {
+    const fake = await startFakeFigcraft();
+    const path = join(here, 'fixtures/figcraft/sheet.component.kdl');
+    const sheet = `component Sheet
+properties {
+    TEXT Name default="Sheet"
+}
+FRAME Sheet layoutMode=VERTICAL {
+    TEXT Label characters=(property)Name maxLines=(literal)2 paragraphSpacing=(literal)4 paragraphIndent=(literal)3
+    FRAME Night layoutMode=VERTICAL {
+        modes theme=dark
+    }
+    INSTANCE Mark component=Icon isExposedInstance=#true
+    LINE Rule width=(literal)100 strokeWeight=(literal)2 strokeCap=ROUND {
+        strokes "{color.border.default}"
+    }
+    LINE Bare width=(literal)100 strokeCap=ROUND {
+        strokes
+    }
+}
+`;
+    const run = (flags: string[] = []) => sync(fake, flags, { [path]: sheet }, ['fixtures/figcraft/sheet.component.kdl']);
+    const changed = (stdout: string): string[] =>
+      [...stdout.matchAll(/layer "(\w+)": "(\w+)" was changed in Figma/g)].map((found) => `${found[1]} ${found[2]}`).sort();
+    try {
+      assert.equal((await run()).code, 0);
+      const settled = await run();
+      assert.match(settled.stdout, /Sheet: 0 steps · 0 created · 0 updated · 0 deleted/);
+      assert.deepEqual(changed(settled.stdout), []);
+
+      const child = (name: string) => named(fake, 'COMPONENT', 'Sheet').children!.find((node) => node.name === name)!;
+      const before = structuredClone(named(fake, 'COMPONENT', 'Sheet').children);
+      delete child('Label').propertyReferences;
+      delete child('Label').maxLines;
+      child('Label').paragraphSpacing = 9;
+      child('Label').paragraphIndent = 9;
+      delete child('Night').variableModes;
+      delete child('Mark').exposedInstance;
+      child('Rule').endCap = 'square';
+      const all = [
+        'Label characters',
+        'Label maxLines',
+        'Label paragraphIndent',
+        'Label paragraphSpacing',
+        'Mark isExposedInstance',
+        'Night modes',
+        'Rule strokeCap',
+      ];
+      const kept = await run();
+      assert.equal(kept.code, 0, kept.stderr);
+      assert.deepEqual(changed(kept.stdout), all);
+      assert.equal(child('Rule').endCap, 'square', 'left as it is');
+
+      assert.deepEqual(changed((await run(['--overwrite-drift'])).stdout), all);
+      const written = named(fake, 'COMPONENT', 'Sheet').children!;
+      for (const [at, node] of before!.entries())
+        for (const key of [
+          'propertyReferences',
+          'maxLines',
+          'paragraphSpacing',
+          'paragraphIndent',
+          'variableModes',
+          'exposedInstance',
+          'startCap',
+          'endCap',
+        ])
+          assert.deepEqual(written[at][key], node[key], `${node.name} ${key}`);
+      assert.match((await run()).stdout, /Sheet: 0 steps · 0 created · 0 updated · 0 deleted/);
     } finally {
       await fake.close();
     }
@@ -396,7 +468,7 @@ describe('component files into FigCraft, end to end', () => {
       assert.equal(slot.slot, 'Content');
       assert.deepEqual(slot.fills, [], 'a slot the file gives no fills loses the white a new frame starts with, as a frame does');
       assert.equal(holder.componentPropertyDefinitions.Content.type, 'slot');
-      assert.equal(holder.children!.find((node) => node.name === 'Mark')!.hidden!.fields!.isExposedInstance, true);
+      assert.equal(holder.children!.find((node) => node.name === 'Mark')!.exposedInstance, true);
       const set = named(fake, 'COMPONENT_SET', 'Holder');
       assert.deepEqual(JSON.parse(set.pluginData!['toghen.unreported']).slots, {
         Content: { description: 'What the holder holds.', slotSettings: { minChildren: 0 } },
