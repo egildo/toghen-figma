@@ -172,6 +172,12 @@ artboard Sheet {
         'page A\ncomponent Badge {\n    component Badge\n    FRAME Badge\n}\n',
         /has its own "component" line/,
       ],
+      ['a body on its header line', 'page A\ncomponent Badge { FRAME Badge }\n', /the body of component starts on the line after its \{/],
+      [
+        'an artboard body there',
+        'page A\nartboard Docs tokens="{a}" { FRAME Docs\n}\n',
+        /the body of artboard starts on the line after its \{/,
+      ],
       [
         'each in a component body',
         'page A\ncomponent Badge {\n    FRAME Badge {\n        each p in=(input)rows key=name { FRAME Row }\n    }\n}\n',

@@ -658,7 +658,7 @@ artboard "Button reference" {
 | `artboard <Name> { … }` | any number | An artboard file, the same way |
 | `guard`, `define` | any number | kdlet's, shared by every body, as its scope gives |
 
-**A body is read as its file would be.** The reader hands each body, with the shared `guard` and `define` nodes, to the reader of a component file or of an artboard file, at the lines and columns it has in the blueprint. So a body starts on the line after its `{`: written on the header's own line, it is refused with `component needs its name as its only argument`. Every check under [What is checked](#what-is-checked) and [Artboard files](#artboard-files) applies, and every problem points at the blueprint's own line. A shared `guard` or `define` is read with every body, so it is checked by each, and a problem with it is said once. On the plugin's screen nothing supplies an artboard's inputs, so a body that reads `(input)` is refused there, as a missing input.
+**A body is read as its file would be.** The reader hands each body, with the shared `guard` and `define` nodes, to the reader of a component file or of an artboard file, at the lines and columns it has in the blueprint. So a body starts on the line after its `{`, and one written on the header's own line is refused. Every check under [What is checked](#what-is-checked) and [Artboard files](#artboard-files) applies, and every problem points at the blueprint's own line. A shared `guard` or `define` is read with every body, so it is checked by each, and a problem with it is said once. On the plugin's screen nothing supplies an artboard's inputs, so a body that reads `(input)` is refused there, as a missing input.
 
 **Refused**, each with its line:
 
@@ -666,6 +666,7 @@ artboard "Button reference" {
 - a second `tokens`; a `tokens` with no location, or with a property other than `name` and `overrides`;
 - a word that is none of the blueprint's, nor `guard` or `define`;
 - a body with its own header line (a `component` or `artboard` node inside the braces);
+- a body that starts on the line of its `{`;
 - two `component` bodies of one name, or two `artboard` bodies of one name;
 - inside a body, whatever its file refuses, such as `each` in a component body.
 

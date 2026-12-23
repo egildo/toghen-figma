@@ -125,13 +125,17 @@ export function readBlueprint(source: string, design?: DesignSource, inputs?: Re
     const word = node.getName();
     if (word === 'guard' || word === 'define') continue;
     if (word === 'component' || word === ARTBOARD_WORD) {
-      const header = (node.children?.nodes ?? []).find((child) => child.getName() === 'component' || child.getName() === ARTBOARD_WORD);
+      const inside = node.children?.nodes ?? [];
+      const header = inside.find((child) => child.getName() === 'component' || child.getName() === ARTBOARD_WORD);
       if (header)
         report(
           sink,
           `the body of ${word} has its own "${header.getName()}" line: in a blueprint the name and its attributes go on the ${word} line, and the body holds the rest`,
           header,
         );
+      // Its braces blanked, a body on the header's line would read as the header's own arguments.
+      else if (inside.length > 0 && getLocation(inside[0])!.start.line === getLocation(node.children!)!.start.line)
+        report(sink, `the body of ${word} starts on the line after its {, as in a file of its own`, inside[0]);
       else bodies.push(node);
       continue;
     }
