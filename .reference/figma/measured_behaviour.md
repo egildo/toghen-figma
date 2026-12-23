@@ -406,11 +406,11 @@ Nothing was run for this section. Figma's documentation was read on 23 October 2
 
 - **§3, the mode cap.** Figma's plans table now gives the modes per collection: 10 on Professional, 20 on Organization, Enterprise unlimited through extended collections; two readings of the table disagreed about Starter. The REST `POST` caps a collection at 40. The measured cap of 10 on a pro file agrees.
 - **§7, pattern fills.** Settable since Update 123 (26 January 2026) through `setFillsAsync` and `setStrokesAsync`; the vendored `api_node_properties.md` already says so. §7 came from another project's scripts, before that update. Toghen writes no pattern fill.
-- **§8, `slotContentId`.** Still undeclared in typings 1.142.0, and missing from the `SlotNode` page, but the *Working with component properties* guide documents it as the slot's key. Figma's docs disagree with each other; the measurement holds.
+- **§8, `slotContentId`.** Still undeclared in typings 1.142.0, and missing from the `SlotNode` page, but the *Working with component properties* guide documents it as the slot's key. Figma's docs disagree with each other; the measurement holds. On 23 December 2026: still undeclared in 1.143.0.
 - **§8, undo.** The docs say `figma.triggerUndo()` reverts to the last `figma.commitUndo()`. Measured here, it went past the commit in five trials of six. The measurement stands, and so does the rule that the plugin never undoes.
 - **§14, vertical wrap.** `layoutWrap = 'WRAP'` on a `VERTICAL` frame is documented since Update 140 and typed since 1.141.0. The measurement stands; the heading's "where the typings say it throws" was true of 1.139.0.
 - **§15, the `teamlibrary` permission.** The manifest documentation says the `figma.teamLibrary` methods throw without it. The manifest declares it. Documented, not measured: whether the desktop plugin fails without it is still unrun.
-- **Typings.** The package typechecks against `@figma/plugin-typings` 1.142.0 with no change to the code: `CUSTOM_ANIMATION` joins `StyleType`, and Toghen reads styles by kind.
+- **Typings.** The package typechecks against `@figma/plugin-typings` 1.142.0 with no change to the code: `CUSTOM_ANIMATION` joins `StyleType`, and Toghen reads styles by kind. On 23 December 2026: against 1.143.0 too, again with no change to the code.
 
 ## Re-running this probe
 
