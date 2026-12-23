@@ -35,6 +35,7 @@ const fileMock = () =>
     .withVariable('Tokens', 'surface/page', 'COLOR', { light: { r: 1, g: 1, b: 1, a: 1 } })
     .withStyle('TEXT', 'text/label', { fontName: { family: 'Inter', style: 'Regular' } });
 
+const NOTHING: Pending = { variables: [], textStyles: [] };
 const XL: Pending = { variables: [{ collection: 'Tokens', name: 'space/xl', type: 'FLOAT' }], textStyles: [] };
 
 describe('a dry run across steps: pending names', () => {
@@ -158,6 +159,28 @@ describe('a dry run across steps: pending names', () => {
     );
   });
 
+  it('looks for a variable and a style by the name the sync gives them back, not the one a person gave', async () => {
+    const mock = fileMock().withVariable('Tokens', 'mine', 'FLOAT', { light: 32 }).install();
+    const [mine] = mock.variables().filter((variable) => variable.name === 'mine');
+    const [label] = mock.styles('TEXT');
+    label.name = 'text/note';
+    await assert.rejects(run(desiredFrom(panel()), { dryRun: true }), /token \{space\.xl\} \(line 5\) names no variable/);
+
+    const renamed = [
+      { id: mine.id, name: 'space/xl' },
+      { id: label.id, name: 'text/label' },
+    ];
+    const report = await run(desiredFrom(panel()), { dryRun: true, pending: { ...NOTHING, renamed } });
+    assert.deepEqual(report.pending, [], 'both are in the file');
+
+    // The name a person gave belongs to the token that makes it, and is no longer this variable's.
+    const taken = await run(desiredFrom(panel('{mine}')), {
+      dryRun: true,
+      pending: { variables: [{ collection: 'Tokens', name: 'mine', type: 'FLOAT' }], textStyles: [], renamed },
+    });
+    assert.deepEqual(taken.pending, ['token {mine} (line 5): the variable sync would create "mine"']);
+  });
+
   it('is refused by a real run, before anything is written', async () => {
     const mock = fileMock().install();
     const writes = mock.writes().length;
@@ -187,7 +210,6 @@ FRAME Stage layoutMode=VERTICAL itemSpacing="{space.sm}" {
     INSTANCE Second component=${nested}
 }
 `;
-const NOTHING: Pending = { variables: [], textStyles: [] };
 
 describe('a dry run across files: pending components (ruling 7a)', () => {
   useFigmaMock();

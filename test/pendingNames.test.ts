@@ -73,11 +73,29 @@ describe('pendingNames: what a pair of plans would create', () => {
   it('ignores operations that create nothing', () => {
     const operations: Operation[] = [
       { kind: 'SKIP', reason: 'unchanged', path: 'Tokens.space.sm' },
-      { kind: 'RENAME_VARIABLE', variableId: 'v', name: 'Tokens/space/sm', path: 'Tokens.space.sm' },
       { kind: 'UPDATE_STYLE', styleId: 's', props: {}, tokenPath: 'Tokens.text.label' },
       { kind: 'WARNING', message: 'x' },
     ];
     assert.deepEqual(pendingNames(operations, []), { variables: [], textStyles: [], effectStyles: [], modes: [] });
+  });
+
+  it('keeps the name a variable or a style is given back, the last one where a variable steps aside first', () => {
+    const operations: Operation[] = [
+      { kind: 'RENAME_VARIABLE', variableId: 'v1', name: 'gap (being renamed)', path: 'Tokens.gap' },
+      { kind: 'RENAME_VARIABLE', variableId: 'v2', name: 'pad', path: 'Tokens.pad' },
+      { kind: 'RENAME_VARIABLE', variableId: 'v1', name: 'gap', path: 'Tokens.gap' },
+      { ...style('TEXT', 'text/note'), frees: { styleId: 's1', name: 'text/label' } } as Operation,
+    ];
+    const pending = pendingNames(operations, []);
+    assert.deepEqual(
+      new Map(pending.renamed!.map(({ id, name }) => [id, name])),
+      new Map([
+        ['v1', 'gap'],
+        ['v2', 'pad'],
+        ['s1', 'text/label'],
+      ]),
+    );
+    assert.deepEqual(pending.textStyles, ['text/note']);
   });
 
   it('takes the operations of both plans in one list, in order', () => {

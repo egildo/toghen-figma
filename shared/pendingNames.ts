@@ -11,6 +11,7 @@ import type { Operation } from './operations.js';
  * The modes of a collection the plan creates, and a mode it adds to one, are kept too, for a `modes` pin.
  * A variable whose collection is neither is left out, since there is no name to give it.
  * A variable a plan removes because its token moved to another collection (a `BREAKING` row that says so) is kept as removed.
+ * A variable or a style a plan names back after a person renamed it is kept as renamed, in order: the last name is the one it has.
  */
 export function pendingNames(operations: readonly Operation[], collections: readonly { id: string; name: string }[]): Pending {
   const collectionName = new Map(collections.map((collection) => [collection.id, collection.name]));
@@ -20,6 +21,11 @@ export function pendingNames(operations: readonly Operation[], collections: read
 
   const pending: Pending = { variables: [], textStyles: [], effectStyles: [], modes: [] };
   for (const operation of operations) {
+    if (operation.kind === 'RENAME_VARIABLE') {
+      (pending.renamed ??= []).push({ id: operation.variableId, name: operation.name });
+    } else if (operation.kind === 'CREATE_STYLE' && operation.frees) {
+      (pending.renamed ??= []).push({ id: operation.frees.styleId, name: operation.frees.name });
+    }
     if (operation.kind === 'CREATE_COLLECTION') {
       for (const mode of operation.modes) pending.modes!.push({ collection: operation.name, mode });
     } else if (operation.kind === 'ADD_MODE') {

@@ -446,6 +446,10 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   const textStyles = new Map<string, TextStyle>();
   const effectStyles = new Map<string, EffectStyle>();
 
+  // An object an earlier step of a dry run would name back is looked for by that name, the last where it is given two.
+  const renamed = new Map((options.pending?.renamed ?? []).map(({ id, name }) => [id, name]));
+  const nameOf = (object: Variable | BaseStyle): string => renamed.get(object.id) ?? object.name;
+
   // A variable an earlier step of a dry run would remove, because its token moves to another collection, is not counted.
   const removing = options.pending?.removed ?? [];
   const variableMatches = (path: string): { collection: VariableCollection; variable: Variable }[] => {
@@ -454,7 +458,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     for (const collection of collections) {
       if (removing.some((gone) => gone.collection === collection.name && gone.name === name)) continue;
       for (const variable of variables) {
-        if (variable.variableCollectionId === collection.id && variable.name === name) found.push({ collection, variable });
+        if (variable.variableCollectionId === collection.id && nameOf(variable) === name) found.push({ collection, variable });
       }
     }
     return found;
@@ -577,7 +581,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     }
     // A pending name that is already in the file is the variable in the file, not a second one.
     const coming = pendingVariables(path).filter(
-      (entry) => !matches.some((m) => m.collection.name === entry.collection && m.variable.name === entry.name),
+      (entry) => !matches.some((m) => m.collection.name === entry.collection && nameOf(m.variable) === entry.name),
     );
     if (matches.length === 0 && coming.length === 1 && coming[0].type === type) {
       pending.push(`${label}: the variable sync would create "${coming[0].name}"`);
@@ -833,7 +837,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       }
       const target = targetOf(written, styleType);
       const name = tokenPathToVariableName(target);
-      const matches = local.filter((style) => style.name === name);
+      const matches = local.filter((style) => nameOf(style) === name);
       const fromLibrary = inLibraries((library) => (library.styles[target]?.kind === styleType ? library.styles[target] : undefined));
       if (fromLibrary.length > 0) {
         if (matches.length > 0) problems.push(both(label, `"${name}"`, fromLibrary));

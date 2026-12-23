@@ -1736,6 +1736,7 @@ The engine treats `pending` this way:
 - **In a dry run, a name that does not resolve but is pending counts as present.** It goes into the report's `pending` list, apart from the steps, and the run goes on.
 - **A name that is neither in the file nor pending still stops the run,** as today.
 - **A real run refuses `pending`.** It would build components bound to variables that do not exist; in a real `sync` the variables were made a step earlier, so every name resolves without it.
+- **A name the plan gives back counts as given.** A person may have renamed a variable, and the plan holds a `RENAME_VARIABLE` that the real run applies first; a style is named back only where another token takes its name (`frees`). `pending` holds the object's id and the name (`renamed`), and the lookup compares that name. The object is in the file, so it is not listed as pending, and its fields are compared.
 - **A pending name joins the ambiguity check.** The engine reports a pending variable that matches a token alongside an existing one in another collection as ambiguous, as it would two existing ones.
 
 The style plan of a dry run is told the same way, with the variables the variable plan before it would create (`PLAN_STYLE_SYNC`'s `pending`). A member that refers to one gets no "sync variables first" warning, which the real run, where the variable exists by then, never gives: it is checked for its type as a variable in the file would be, and the dry run plans no binding, since it has no id to bind.

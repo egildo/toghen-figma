@@ -138,6 +138,22 @@ describe('component files into FigCraft, end to end', () => {
     }
   });
 
+  it('counts, in a dry run, a variable renamed by hand by the name the sync gives it back', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      assert.equal((await sync(fake)).code, 0);
+      fake.tabs[0].variables.find((variable) => variable.name === 'spacing/sm')!.name = 'mine';
+      for (const flags of [['--dry-run'], []]) {
+        const run = await sync(fake, flags);
+        assert.equal(run.code, 0, run.stderr);
+        assert.match(run.stdout, /Variable plan: .* · 1 renames/);
+        assert.match(run.stdout, /Button(?: \(dry run\))?: 0 steps/);
+      }
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('binds again, without --overwrite-drift, a field whose variable was removed and took the binding with it', async () => {
     const fake = await startFakeFigcraft();
     try {

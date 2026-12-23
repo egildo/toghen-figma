@@ -2008,7 +2008,6 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Noticed, not fixed:**
 
 - **A style renamed in Figma stops the component files that use it**, since they look for the token's name. A person has to rename it back.
-- **A dry run does not count a rename as done.** A component file that uses a variable someone renamed is refused by the dry run, `names no variable`, and built by the real run, which renames it back first.
 - **A person's own variable that holds the name of one of Toghen's** makes the rename back fail on every run, with a message that names the clash.
 - **Two hand renames in a chain** can leave two styles of one name.
 - **A token whose variable has another type gives two rows**, a warning and a skip, for one event.
@@ -2060,6 +2059,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A step that takes more than a minute on the live port is waited for.** FigCraft answered after its own minute that the step was still running, and landed it all the same, and the run counted it as failed. The run now asks for ten minutes, as a headless one does.
 - **The bridge outlives a stranger.** A malformed frame, or a text that is JSON and no message, from any connection to the port ended a run that was waiting or writing. That connection is now closed and the run goes on. A question a paired plugin answers so is refused with a reason.
 - **A dry run passes an instance of a set that an earlier file changes.** Only a set the run would create was pending, so a value, a property or a slot added to a set already there stopped the dry run, and the real run went through. Every set whose steps change what it offers is pending now. The line is printed also when everything matches, since a value the run removes passes the dry run and stops the real one. *Pending* still carries the name alone (*Ruled: the nine issues of 24 October 2026*, 7a).
+- **A dry run counts a variable someone renamed by the name the sync gives it back**, as the real run does, and a style named back because another token takes its name. The component file that uses it was refused, `names no variable`.
 - **An artboard's `modes` is checked against `figma.include`**, as a component file's is, in a file of its own and in a blueprint. `check` passed it and the run stopped later.
 - **A reason several steps failed for is said once**, with a count. A file that left its tab printed the same sentence for every operation left.
 - **A `.figcraft` file may be reached through a link.** The session is given the folder the file is in, beside the folder of the link. A library that is the target through a link is named as the target. *Rejected:* following links in every path, which would rename a library in the lock and point an enabled one somewhere else.

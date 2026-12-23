@@ -296,6 +296,23 @@ describe('toghen-figma sync', () => {
     assert.ok(!mock.variables().some((v) => v.name === 'space/xl'));
   });
 
+  it('a dry run counts a variable a person renamed by the name the sync gives it back, as the real run does', async () => {
+    const mock = fileMock();
+    await firstSync(mock);
+    mock.variables().find((v) => v.name === 'space/sm')!.name = 'mine';
+    for (const flags of [['--dry-run'], []]) {
+      const run = start(
+        ['sync', 'tokens/resolver.json', 'ui/panel.component.kdl', ...flags],
+        files({ 'ui/panel.component.kdl': panel('{space.sm}') }, false),
+      );
+      await pair(run, mock);
+      const result = await run.done;
+      assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+      assert.match(result.stdout, /Variable plan: .* · 1 renames/);
+      assert.match(result.stdout, /Panel(?: \(dry run\))?: 0 steps/, 'the panel is bound to it already');
+    }
+  });
+
   it('a dry run tells the style plan the variables the variable plan would create, so it gives no advice to sync them first', async () => {
     const mock = fileMock();
     // A text style whose size refers to a token that has no variable in the file yet.
