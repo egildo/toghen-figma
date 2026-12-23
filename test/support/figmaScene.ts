@@ -1720,10 +1720,11 @@ class Impl {
     for (let n = 2; taken.has(name); n += 1) name = `Slot ${n}`;
     slot.setInitialName(name);
     const property: Property = { id: `${this.env.nextId('')}:0`, name, type: 'SLOT', defaultValue: '', slotNodes: [slot] };
-    host.props.push(property);
     // Measured: slots clip by default.
     slot.values.clipsContent = true;
+    // Before the property is the host's: a call a test makes fail changes nothing.
     this.insertAt(this.kids.length, slot, 'appendChild');
+    host.props.push(property);
     return slot.proxy as unknown as SlotNode;
   }
 

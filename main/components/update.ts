@@ -408,16 +408,24 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       const parent = layers.get(step.parent) as Container | undefined;
       if (!old || !parent) throw new Error(`member "${step.member}": cannot replace "${step.layer.address}"`);
       const node = await make(owner, layers, parent, step);
-      // What was inside comes along, so the layers under it stay the same nodes. A text or an instance holds none.
-      if (keepsChildren(step.layer, old)) {
-        for (const child of [...(old as BaseNode & ChildrenMixin).children]) (node as Container).appendChild(child as SceneNode);
+      const comesAlong = keepsChildren(step.layer, old);
+      try {
+        // What was inside comes along, so the layers under it stay the same nodes. A text or an instance holds none.
+        if (comesAlong) {
+          for (const child of [...(old as BaseNode & ChildrenMixin).children]) (node as Container).appendChild(child as SceneNode);
+        }
+        for (const id of step.rescue ?? []) {
+          const wanted = await figma.getNodeByIdAsync(id);
+          // One a step before this moved out is where it belongs already.
+          if (wanted && isInside(wanted, old)) parent.appendChild(wanted as SceneNode);
+        }
+        old.remove();
+      } catch (error) {
+        // Two layers would hold one address, and no later run would remove either: what came along goes back, and the new one goes.
+        if (comesAlong) for (const child of [...(node as Container).children]) (old as Container).appendChild(child as SceneNode);
+        node.remove();
+        throw error;
       }
-      for (const id of step.rescue ?? []) {
-        const wanted = await figma.getNodeByIdAsync(id);
-        // One a step before this moved out is where it belongs already.
-        if (wanted && isInside(wanted, old)) parent.appendChild(wanted as SceneNode);
-      }
-      old.remove();
       await stripNodes(step.strip);
       layers.set(step.layer.address, node);
       updated.add(step.member);

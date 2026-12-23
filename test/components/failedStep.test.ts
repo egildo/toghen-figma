@@ -197,8 +197,6 @@ FRAME Sheet layoutMode=VERTICAL {
             .slice(built)
             .map(({ api }) => api);
           for (const [at, api] of writes.entries()) {
-            // ponytail: a removal of the old layer that fails leaves both; Figma refuses none that a run asks for.
-            if (api === 'node.remove') continue;
             const { mock, id } = await start();
             const nth = writes.slice(0, at + 1).filter((other) => other === api).length;
             mock.failOn(api, nth);
@@ -207,6 +205,58 @@ FRAME Sheet layoutMode=VERTICAL {
             assert.deepEqual(drawn(mock.node(id)), wanted, `${api} ${nth}`);
           }
         });
+});
+
+describe('a step that fails removes what it created: a layer that holds others, or a slot', () => {
+  useFigmaMock();
+
+  const file = (layers: string): string => `component Sheet
+properties {
+    VARIANT kind quiet
+${layers.includes('SLOT') ? '    SLOT Box\n' : ''}}
+FRAME Sheet layoutMode=VERTICAL {
+${layers}
+}
+`;
+  const inside = ' {\n        FRAME First\n        FRAME Last\n    }';
+  const CHANGES: Array<[what: string, before: string, after: string]> = [
+    ['a slot is added', '    FRAME First', '    FRAME First\n    SLOT Box'],
+    ['a frame becomes a slot', `    FRAME Box${inside}`, `    SLOT Box${inside}`],
+    ['a slot becomes a frame', `    SLOT Box${inside}`, `    FRAME Box${inside}`],
+    ['a frame becomes a text beside what it held', `    FRAME Box${inside}`, '    TEXT Box characters="t"\n    FRAME First\n    FRAME Last'],
+  ];
+  const tree = (node: Node): unknown => [node.type, node.name, ('children' in node ? node.children : []).map(tree)];
+  const idsOf = (node: Node): string[] =>
+    node.children.flatMap((child: Node) => [...(/First|Last/.test(child.name) ? [child.id] : []), ...('children' in child ? idsOf(child) : [])]);
+
+  for (const [what, before, after] of CHANGES)
+    it(`whatever write fails, the next run finishes it with the layers it held: ${what}`, async () => {
+      const write = (mock: FigmaMockHandle, layers: string) =>
+        runFile(mock, file(layers), { allowBreaking: true }, 'sheet.component.kdl');
+      const start = async () => {
+        const mock = createFigmaMock().install();
+        return { mock, set: mock.node((await write(mock, before)).setId!) as Node };
+      };
+      const { mock: whole, set: wanted } = await start();
+      const built = whole.writes().length;
+      await write(whole, after);
+      const writes = whole
+        .writes()
+        .slice(built)
+        .map(({ api }) => api);
+      for (const [at, api] of writes.entries()) {
+        const { mock, set } = await start();
+        const held = idsOf(set.children[0]).sort();
+        const nth = writes.slice(0, at + 1).filter((other) => other === api).length;
+        mock.failOn(api, nth);
+        await assert.rejects(write(mock, after), /injected failure/, `${api} ${nth}`);
+        const { notes } = await write(mock, after);
+        assert.deepEqual(tree(set.children[0]), tree(wanted.children[0]), `${api} ${nth}`);
+        assert.deepEqual(idsOf(set.children[0]).sort(), held, `${api} ${nth}`);
+        // A property whose set could not be stamped is not known for Toghen's.
+        if (api !== 'node.setSharedPluginData') assert.deepEqual(notes, [], `${api} ${nth}`);
+      }
+    });
 });
 
 describe('an update that fails partway stamps what it wrote', () => {

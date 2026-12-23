@@ -228,15 +228,23 @@ function createSlot(build: Build, address: string): SlotNode {
     .filter(([key, definition]) => definition.type === 'SLOT' && !before.has(key))
     .map(([key]) => key);
 
-  slot.name = address;
+  try {
+    slot.name = address;
 
-  // unmeasured: whether renaming the slot renames its property. If it did not, the property still
-  // carries the name it was made with, and a slot shared across members by name would not be shared.
-  const definitions = build.host.componentPropertyDefinitions;
-  const named = Object.entries(definitions).some(([key, definition]) => definition.type === 'SLOT' && nameOf(key) === address);
-  if (!named) {
-    if (added.length !== 1) throw new Error(`cannot tell which component property is the slot "${address}"`);
-    build.host.editComponentProperty(added[0], { name: address });
+    // unmeasured: whether renaming the slot renames its property. If it did not, the property still
+    // carries the name it was made with, and a slot shared across members by name would not be shared.
+    const definitions = build.host.componentPropertyDefinitions;
+    const named = Object.entries(definitions).some(([key, definition]) => definition.type === 'SLOT' && nameOf(key) === address);
+    if (!named) {
+      if (added.length !== 1) throw new Error(`cannot tell which component property is the slot "${address}"`);
+      build.host.editComponentProperty(added[0], { name: address });
+    }
+  } catch (error) {
+    // It is in its member already, where no later run would know it for Toghen's.
+    slot.remove();
+    // unmeasured: whether the property goes with its slot
+    for (const key of added) if (key in build.host.componentPropertyDefinitions) build.host.deleteComponentProperty(key);
+    throw error;
   }
   return slot;
 }
