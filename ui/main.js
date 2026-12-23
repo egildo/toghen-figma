@@ -224,11 +224,16 @@ function initResponses() {
           errorMessage: null,
           ...(dryRun ? {} : { boundLayers: {}, popover: null }),
         });
-        // The Apply pane in front reads its layers again, as after any run. A read still waiting runs after this build
-        // anyway, so a run of many files asks for one. Asked after the surface is drawn, which names who asked last.
-        if (!dryRun && getState().activePanel === 'apply' && !getState().selectionReading) readSelection();
+        // The Apply pane in front reads its layers again, as after any run; a command line's run of files, at its end.
+        // Asked after the surface is drawn, which names who asked last.
+        if (!dryRun && getState().activePanel === 'apply' && lastAsker() === 'screen') readSelection();
         break;
       }
+      case 'COMPONENTS_FINISHED':
+        // The end of a run of files from the command line, which may have removed some of the layers counted.
+        if (response.payload.removed.length) setState({ boundLayers: {}, popover: null });
+        if (getState().activePanel === 'apply') readSelection();
+        break;
       case 'ERROR': {
         // A component run that stopped names every reason, and they are rows, not a banner.
         if (response.payload.problems) {

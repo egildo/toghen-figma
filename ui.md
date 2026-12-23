@@ -272,7 +272,8 @@ the one binding and executes it, and both reports go to the result surface (R2).
 The pane acts from a standing picture only through the surface, which R15
 allows. A property the conventions read that has no field row keeps a row of its
 own, so its Bind is not lost. After any run, the pane in front reads its layers
-again, and with the scope on Page, after a change of page.
+again, a command line's run of files once, at its end; and with the scope on
+Page, after a change of page.
 
 Below the rows, Apply's command group (R3): **Tokens**, a field with every
 token's and group's path as suggestions, and under it what the query names (*a

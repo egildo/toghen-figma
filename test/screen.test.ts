@@ -317,13 +317,29 @@ describe('what was counted or opened on the file as it was goes when the file mo
     assert.notEqual(state.getState().popover, null);
   });
 
-  it('a component run that wrote has the Apply pane read its layers again, once however many files a run builds', () => {
+  it('a build from the screen that wrote has the Apply pane read its layers again', () => {
     stage('apply');
     receive('COMPONENT_RUN', run(true));
     assert.equal(asked('READ_SELECTION_BINDINGS'), 0);
     receive('COMPONENT_RUN', run(false));
-    receive('COMPONENT_RUN', run(false));
     assert.equal(asked('READ_SELECTION_BINDINGS'), 1);
+  });
+
+  it('a run of files from the command line has it read once, at the end, which clears the counts if it removed any', async () => {
+    const { sendFromCommandLine } = await screen('commandBus.js');
+    stage('apply');
+    // Each file waits for the answer to the one before, so a read asked between two of them would be answered between them.
+    for (const _file of ['badge', 'tag']) {
+      sendFromCommandLine({ type: 'RUN_COMPONENT', payload: {} });
+      receive('COMPONENT_RUN', run(false));
+      state.setState({ selectionReading: false });
+    }
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 0);
+    state.setState({ boundLayers: { 'color/c0': counted } });
+    sendFromCommandLine({ type: 'FINISH_COMPONENTS', payload: {} });
+    receive('COMPONENTS_FINISHED', { removed: ['removed "kind=loud" (1:1)'], moved: [], notes: [] });
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 1);
+    assert.deepEqual(state.getState().boundLayers, {});
   });
 
   it('a change of page has the Apply pane read the page again, when that is its scope', () => {
