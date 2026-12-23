@@ -357,14 +357,14 @@ class TgPaneBuild extends TgElement {
       send({ type: 'LOCK_FORGET', payload: { library: button.dataset.library } }),
     );
 
-    // The map is sent whole, so it is written here as it goes: an edit made before the answer starts from it, and the
-    // LOCK that answers replaces it. Before the lock is read there is no map to start from.
+    // The map is sent whole, so it is written here as it goes: an edit made before the answer starts from it, and it
+    // stands until the LOCK that answers it. Before the lock is read there is no map to start from.
     const edit = (change) => {
-      const { lock } = getState();
+      const { lock, overridesWaiting } = getState();
       if (!lock) return;
       const overrides = { ...lock.overrides };
       change(overrides);
-      setState({ lock: { ...lock, overrides } });
+      setState({ lock: { ...lock, overrides }, overridesWaiting: overridesWaiting + 1 });
       send({ type: 'SET_BUILD_OVERRIDES', payload: { overrides } });
     };
     this.on('click', '[data-action="override-add"]', () => {

@@ -151,6 +151,8 @@ const initialState = {
   pendingBuild: null,
   /** The lock, as last read; null before the first answer. */
   lock: null,
+  /** How many edits of its overrides map wait for an answer. */
+  overridesWaiting: 0,
   /** The last look at each blueprint's needs, by its name (`NeedsPayload`). No entry is "not looked", never "fine". */
   needs: {},
   /** The blueprint whose needs are being looked up; cleared by the answer and by any error. */

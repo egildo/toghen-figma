@@ -201,9 +201,16 @@ function initResponses() {
       case 'TEMPLATES':
         setState({ templates: response.payload });
         break;
-      case 'LOCK':
-        setState({ lock: response.payload });
+      case 'LOCK': {
+        // While a later edit of the overrides map waits for its own answer, the map stays as it was edited last.
+        const { lock, overridesWaiting } = getState();
+        const waiting = Math.max(0, overridesWaiting - 1);
+        setState({
+          lock: waiting ? { ...response.payload, overrides: lock.overrides } : response.payload,
+          overridesWaiting: waiting,
+        });
         break;
+      }
       case 'NEEDS':
         // A standing picture of one blueprint's needs, drawn in the Build pane and kept whatever runs elsewhere (R15).
         setState({ needs: { ...getState().needs, [response.payload.name]: response.payload }, needsLooking: null });
@@ -264,7 +271,10 @@ function initResponses() {
           ...(commandType.startsWith('PLAN_') ? { planAsked: null } : {}),
         });
         // The Build pane shows an overrides map as it sends it, and this one was not saved.
-        if (commandType === 'SET_BUILD_OVERRIDES') send({ type: 'GET_LOCK', payload: {} });
+        if (commandType === 'SET_BUILD_OVERRIDES') {
+          setState({ overridesWaiting: 0 });
+          send({ type: 'GET_LOCK', payload: {} });
+        }
         break;
       }
       default:

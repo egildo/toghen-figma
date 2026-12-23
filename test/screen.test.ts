@@ -663,6 +663,7 @@ describe("Build's overrides map keeps every edit, however soon the next one come
       status: 'idle',
       templates: { templates: [], lookedAt: at('10:00') },
       lock: held,
+      overridesWaiting: 0,
     });
     sent.length = 0;
   };
@@ -684,6 +685,26 @@ describe("Build's overrides map keeps every edit, however soon the next one come
     assert.deepEqual(maps(), [{ b: '2', c: '3' }, { c: '3' }, { c: '3', d: '4' }]);
   });
 
+  it('a third edit before the second answer, which starts from the second and not from the first', () => {
+    stage(lock);
+    const pane = mount('tg-pane-build');
+    const remove = (key: string) => fire(pane, 'click', '[data-action="override-remove"]', { dataset: { key } });
+    const answer = (overrides?: object) => receive('LOCK', { libraries: {}, ...(overrides ? { overrides } : {}) });
+    const shown = () => state.getState().lock.overrides;
+    remove('a');
+    remove('b');
+    answer({ b: '2', c: '3' });
+    assert.deepEqual(shown(), { c: '3' });
+    remove('c');
+    assert.deepEqual(maps().at(-1), {});
+    answer({ c: '3' });
+    assert.deepEqual(shown(), {});
+    // An emptied map is no map in the lock. Once the last edit is answered, the lock is what any answer says.
+    answer();
+    answer({ d: '4' });
+    assert.deepEqual(shown(), { d: '4' });
+  });
+
   it('nothing is added before the lock is read, which would send a map without what it holds', () => {
     stage(null);
     add('d', '4');
@@ -695,11 +716,14 @@ describe("Build's overrides map keeps every edit, however soon the next one come
 
   it('a map that could not be saved is read again', () => {
     stage(lock);
+    add('d', '4');
     receive('ERROR', { message: 'The lock is too large to keep', commandType: 'SET_BUILD_OVERRIDES' });
     assert.deepEqual(
       sent.map((command) => command.type),
-      ['GET_LOCK'],
+      ['SET_BUILD_OVERRIDES', 'GET_LOCK'],
     );
+    receive('LOCK', lock);
+    assert.deepEqual(state.getState().lock, lock);
   });
 });
 
