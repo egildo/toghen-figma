@@ -293,7 +293,7 @@ describe('a second run changes only the difference', () => {
     const writes = mock.writes().length;
     await assert.rejects(
       runFile(mock, PAGE, {}, FILE, one),
-      /will not change "Docs": 2 steps would remove layers, and nothing was written; pass allowBreaking to take them\n.*Row\["size"\]/,
+      /will not change "Docs": 2 steps would remove layers, and nothing was written; pass --allow-breaking to take them\n.*Row\["size"\]/,
     );
     assert.equal(mock.writes().length, writes, 'nothing was written');
     assert.ok(layersOf(frameOf(mock, first.setId)).has('Row["size"]'));

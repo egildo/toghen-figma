@@ -1381,7 +1381,7 @@ interface Report {
 4. a step would break instances, or remove a layer of an artboard, and `allowBreaking` was not given;
 5. `pending` was given to a real run.
 
-The plugin does not roll a run back, so the engine checks everything it can foresee before its first write (see *No rollback* above). A dry run throws for the first two, returns the third among its steps and says it as a warning, and lists the fourth in `breaking` without throwing. The headline for the first is `cannot build "Card": 2 things the file names could not be resolved, and nothing was written`; for the second, the third and the last, `will not build "Card": nothing was written`; for the fourth, `will not change "Card": 2 steps would break instances, and nothing was written; pass allowBreaking to take them`, or `… would remove layers, …` for an artboard.
+The plugin does not roll a run back, so the engine checks everything it can foresee before its first write (see *No rollback* above). A dry run throws for the first two, returns the third among its steps and says it as a warning, and lists the fourth in `breaking` without throwing. The headline for the first is `cannot build "Card": 2 things the file names could not be resolved, and nothing was written`; for the second, the third and the last, `will not build "Card": nothing was written`; for the fourth, `will not change "Card": 2 steps would break instances, and nothing was written; pass --allow-breaking to take them`, or `… would remove layers, …` for an artboard.
 
 **What Figma cannot hold**, each a problem with its line:
 

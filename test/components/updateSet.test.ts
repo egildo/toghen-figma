@@ -621,7 +621,7 @@ describe('a component set updates in place: breaking steps stop a real run', () 
     await assert.rejects(run(desiredFrom(card())), (error: Error & { problems?: string[] }) => {
       assert.match(
         error.message,
-        /will not change "Card": 1 step would break instances, and nothing was written; pass allowBreaking to take it/,
+        /will not change "Card": 1 step would break instances, and nothing was written; pass --allow-breaking to take it/,
       );
       assert.match(error.problems!.join('\n'), /the member "Tone=quiet" is gone/);
       return true;

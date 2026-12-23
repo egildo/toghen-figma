@@ -506,7 +506,7 @@ describe('toghen-figma sync', () => {
     assert.equal(stopped.code, 1);
     assert.match(
       stopped.stderr,
-      /ui\/badge\.component\.kdl: was not built: will not change "Badge": 1 step would break instances, and nothing was written/,
+      /ui\/badge\.component\.kdl: was not built: will not change "Badge": 1 step would break instances, and nothing was written; pass --allow-breaking to take it$/m,
     );
     assert.match(stopped.stderr, /the member "Tone=quiet" is gone/);
     assert.equal(mock.writes().length, writes, 'nothing was written');

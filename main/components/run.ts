@@ -269,7 +269,7 @@ export async function run(desired: Desired, options: RunOptions = {}): Promise<R
   // Breaking steps are advisory in a dry run and a gate in a real one: only someone who read them and said so takes them.
   if (report.breaking.length > 0 && !options.allowBreaking) {
     throw new ComponentRunError(
-      `will not change "${desired.component.name}": ${report.breaking.length} step${report.breaking.length === 1 ? '' : 's'} would break instances, and nothing was written; pass allowBreaking to take ${report.breaking.length === 1 ? 'it' : 'them'}`,
+      `will not change "${desired.component.name}": ${report.breaking.length} step${report.breaking.length === 1 ? '' : 's'} would break instances, and nothing was written; pass --allow-breaking to take ${report.breaking.length === 1 ? 'it' : 'them'}`,
       report.breaking,
     );
   }
@@ -333,7 +333,7 @@ async function runArtboard(
 
   if (report.breaking.length > 0 && !options.allowBreaking) {
     throw new ComponentRunError(
-      `will not change "${member.name}": ${report.breaking.length} step${report.breaking.length === 1 ? '' : 's'} would remove layers, and nothing was written; pass allowBreaking to take ${report.breaking.length === 1 ? 'it' : 'them'}`,
+      `will not change "${member.name}": ${report.breaking.length} step${report.breaking.length === 1 ? '' : 's'} would remove layers, and nothing was written; pass --allow-breaking to take ${report.breaking.length === 1 ? 'it' : 'them'}`,
       report.breaking,
     );
   }
