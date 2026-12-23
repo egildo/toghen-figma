@@ -532,6 +532,15 @@ function sizeText(node: Layer, key: string, value: unknown): void {
   node.textAutoResize = h === 'hug' && v === 'hug' ? 'widthAndHeight' : h === 'hug' || v === 'hug' ? 'height' : 'none';
 }
 
+/** Where a layer's corner is on the canvas, and how far it is turned there: its parents' places and turns, and its own. */
+function onCanvas(f: File, node: Layer): { x: number; y: number; turn: number } {
+  const parent = allLayers(f).find((each) => each.node.children?.includes(node))?.node;
+  const on = parent ? onCanvas(f, parent) : { x: 0, y: 0, turn: 0 };
+  const [sin, cos] = [Math.sin((on.turn * Math.PI) / 180), Math.cos((on.turn * Math.PI) / 180)];
+  const [x, y] = [node.x ?? 0, node.y ?? 0];
+  return { x: on.x + cos * x + sin * y, y: on.y + cos * y - sin * x, turn: on.turn + (node.rotation ?? 0) };
+}
+
 /** `node.set`'s names into `node.get`'s shapes. An edit of a bound field lets its variable go (FigCraft's docs), but for `unmoved`. */
 function setProps(node: Layer, props: Record<string, any>): void {
   const unbind = (field: string): void => {
@@ -1118,8 +1127,17 @@ export async function startFakeFigcraft(
         // Several go in together, in the order they have in the file (measured 23 December 2026, 0.20.0 and 0.21.0).
         for (const id of params.ids) layer(f, id);
         const moving = allLayers(f).flatMap(({ node }) => (params.ids.includes(node.id) ? [node] : []));
-        for (const { id } of moving) detach(f, id);
         const into = layer(f, params.parent);
+        // Each keeps its place and its turn on the canvas, not in its parent (measured 23 December 2026, 0.20.0 and 0.21.0).
+        for (const node of moving) {
+          const { x, y, turn } = onCanvas(f, node);
+          const to = onCanvas(f, into);
+          const [sin, cos] = [Math.sin((to.turn * Math.PI) / 180), Math.cos((to.turn * Math.PI) / 180)];
+          node.x = cos * (x - to.x) - sin * (y - to.y);
+          node.y = sin * (x - to.x) + cos * (y - to.y);
+          node.rotation = turn - to.turn;
+        }
+        for (const { id } of moving) detach(f, id);
         into.children ??= [];
         into.children.splice(params.index ?? into.children.length, 0, ...moving);
         return { ok: true };

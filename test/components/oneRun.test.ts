@@ -687,3 +687,29 @@ describe('a component a person moved into the set, before its members', () => {
     }
   });
 });
+
+describe('a layer placed by its x and y that goes to another frame', () => {
+  const dot = '        FRAME Dot x=(literal)7 y=(literal)9 rotation=15\n';
+  const two = (inOne: string, inOther: string): string => `    FRAME One x=(literal)30 y=(literal)40 {
+${inOne}    }
+    FRAME Other x=(literal)200 y=(literal)300 rotation=30 {
+${inOther}    }`;
+  // FigCraft keeps the place such a layer has on the canvas, not the one in its parent (measured 23 December 2026, 0.20.0 and 0.21.0).
+  it('is in FigCraft where the file puts it, and a second run plans nothing', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      const file = (layers: string): Record<string, string> => ({
+        'card.artboard.kdl': card('artboard', layers).replace(' layoutMode=VERTICAL', ''),
+      });
+      for (const layers of [two(dot, ''), two('', dot), two(dot, '')]) {
+        await sendFiles(fake, file(layers));
+        const [one, other] = heldRoot(fake).children!;
+        const { x, y, rotation } = [...one.children!, ...other.children!][0];
+        assert.deepEqual([x, y, rotation], [7, 9, 15]);
+        assert.match(await sendFiles(fake, file(layers)), /Card: 0 steps/);
+      }
+    } finally {
+      await fake.close();
+    }
+  });
+});
