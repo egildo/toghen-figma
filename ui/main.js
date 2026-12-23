@@ -111,8 +111,8 @@ function initResponses() {
           conventionsLoaded: true,
           conventionCount: response.payload.count,
           conventionsFileName: getState().conventionsPicked,
-          // A plan made from the patterns before is not one these would make.
-          planAsked: null,
+          // A plan made from the patterns before is not one these would make; Apply's own is made from none.
+          ...(getState().plan?.planType === 'apply' ? {} : { planAsked: null }),
           status: 'idle',
           errorMessage: null,
         });

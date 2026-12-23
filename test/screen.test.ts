@@ -502,6 +502,13 @@ describe("Apply's Execute runs the plan the settings on screen would ask for, an
       assert.equal(on(executeAction), false);
     });
 
+  it("Apply's own plan asks nothing of the conventions, so another file of them leaves its Execute on", () => {
+    state.setState({ ...loaded({}), ...settings });
+    plan('plan-apply', 'apply');
+    receive('CONVENTIONS_LOADED', { count: 2 });
+    assert.equal(on('execute-apply'), true);
+  });
+
   it('a Plan that fails leaves Execute off, and not on for the plan before it', () => {
     state.setState({ ...loaded({}), ...settings });
     plan('plan-apply', 'apply');
