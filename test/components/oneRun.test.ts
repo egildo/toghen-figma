@@ -10,7 +10,7 @@ import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from '../support/
 import { diffArtboard } from '../../shared/components/diff.js';
 import type { Layer } from '../../shared/components/model.js';
 import type { CompactReport } from '../../shared/components/index.js';
-import { byAddress, runFile, sendFiles } from './support.js';
+import { byAddress, planned, runFile, sendFiles } from './support.js';
 
 // The nodes a test reads are the mock's, through the API the engine used.
 type Node = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -45,10 +45,6 @@ const heldRoot = (fake: FakeFigcraft): Held => {
   const top = fake.tabs[0].pages[0].children![0];
   return top.type === 'COMPONENT_SET' ? top.children![0] : top;
 };
-
-/** What a run planned to write: laying the set out again is planned every time. */
-const planned = (report: CompactReport): string[] =>
-  report.steps.flatMap((step) => (step.kind === 'RELAYOUT' ? [] : [`${step.kind} ${step.address ?? ''}`]));
 
 const permutations = (names: string[]): string[][] =>
   names.length <= 1

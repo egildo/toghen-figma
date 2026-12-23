@@ -406,6 +406,7 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
           ...(existing.main?.library !== undefined ? { fromLibrary: existing.main.library } : {}),
           to: to.name,
           ...(to.library !== undefined ? { library: to.library } : {}),
+          ...(kept.length > 0 ? { kept } : {}),
         });
       }
     }
@@ -417,7 +418,15 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
       existing.moved ||
       (!artboard && existing.name !== name)
     ) {
-      steps.push({ kind: 'PATCH_LAYER', ...context, nodeId, layer: bare(layer), fields, ...(restamp.length > 0 ? { restamp } : {}) });
+      steps.push({
+        kind: 'PATCH_LAYER',
+        ...context,
+        nodeId,
+        layer: bare(layer),
+        fields,
+        ...(restamp.length > 0 ? { restamp } : {}),
+        ...(kept.length > 0 ? { kept } : {}),
+      });
     }
   };
 

@@ -203,7 +203,6 @@ export async function applyInstanceProperties(build: Build, node: SceneNode, lay
   const instance = node as InstanceNode;
   const present = instance.componentProperties;
   const next: Record<string, string | boolean | VariableAlias> = {};
-  let text = false;
   for (const [name, entry] of set) {
     const key = Object.keys(present).find((candidate) => nameOf(candidate) === name);
     if (key === undefined) throw new Error(`INSTANCE "${layer.address}" has no property "${name}"`);
@@ -214,9 +213,13 @@ export async function applyInstanceProperties(build: Build, node: SceneNode, lay
     else if (typeof value === 'object') next[key] = build.resolved.component({ key: value.key }).id;
     else if (present[key].type === 'INSTANCE_SWAP') next[key] = build.resolved.component({ name: String(value) }).id;
     else next[key] = value;
-    text = text || present[key].type === 'TEXT';
   }
-  if (text) {
+  await setInstanceProperties(instance, next);
+}
+
+async function setInstanceProperties(instance: InstanceNode, next: Record<string, string | boolean | VariableAlias>): Promise<void> {
+  const present = instance.componentProperties;
+  if (Object.keys(next).some((key) => present[key].type === 'TEXT')) {
     // A text that follows a property is written through the instance, so its font has to be loaded first. // unmeasured: that this is needed
     const loadFonts = async (parent: BaseNode): Promise<void> => {
       if (!('children' in parent)) return;
@@ -255,9 +258,17 @@ export function createNode(build: Build, layer: Layer): SceneNode & ChildrenMixi
  * to sit in.
  *
  * With `only`, a layer that exists has just those of its fields written (`withResets` says which those are), and
- * what a new node is given beyond its fields (a cleared fill or stroke, no stroke weight) is not given again.
+ * what a new node is given beyond its fields (a cleared fill or stroke, no stroke weight) is not given again. `kept` are
+ * the fields a person changed that the run leaves (`holdKept`).
  */
-export async function applyFields(build: Build, node: SceneNode, layer: Layer, root: boolean, only?: ReadonlySet<string>): Promise<void> {
+export async function applyFields(
+  build: Build,
+  node: SceneNode,
+  layer: Layer,
+  root: boolean,
+  only?: ReadonlySet<string>,
+  kept: readonly string[] = [],
+): Promise<void> {
   const f = layer.fields;
   const has = (name: string): boolean => name in f && (!only || only.has(name));
   const target = node as unknown as Record<string, unknown>;
@@ -337,19 +348,22 @@ export async function applyFields(build: Build, node: SceneNode, layer: Layer, r
   }
 
   // Measured: resize() resets hug sizing, so it comes before any HUG; and an empty hugging frame stays
-  // 100 tall until resized, so one with a minimum is resized to it and then set back to HUG.
+  // 100 tall until resized, so one with a minimum is resized to it and then set back to HUG: when it starts to hug, and
+  // when the minimum changes while it does.
   const width = literal(has('width') ? f.width : undefined);
   const height = literal(has('height') ? f.height : undefined);
   let nextWidth = width ?? node.width;
   let nextHeight = height ?? node.height;
   if (container && layer.children.length === 0) {
-    if (width === undefined && plain(f.layoutSizingHorizontal) === 'HUG') nextWidth = literal(f.minWidth) ?? nextWidth;
-    if (height === undefined && plain(f.layoutSizingVertical) === 'HUG') nextHeight = literal(f.minHeight) ?? nextHeight;
+    const hugs = (sizing: string, min: string): boolean =>
+      plain(f[sizing]) === 'HUG' && (has(sizing) || (has(min) && target[sizing] === 'HUG'));
+    if (width === undefined && hugs('layoutSizingHorizontal', 'minWidth')) nextWidth = literal(f.minWidth) ?? nextWidth;
+    if (height === undefined && hugs('layoutSizingVertical', 'minHeight')) nextHeight = literal(f.minHeight) ?? nextHeight;
   }
   const resized = nextWidth !== node.width || nextHeight !== node.height;
   if (resized) (node as LayoutMixin).resize(nextWidth, nextHeight);
   // A resize resets hug sizing, so after one the sizing the file declares is written again.
-  const sizing = (name: string): boolean => has(name) || (resized && name in f);
+  const sizing = (name: string): boolean => has(name) || (resized && name in f && !kept.includes(name));
 
   // Measured: FILL and HUG throw on a node with no auto-layout parent, which is why the node was appended first.
   if (sizing('layoutSizingHorizontal')) target.layoutSizingHorizontal = plain(f.layoutSizingHorizontal);
@@ -426,18 +440,81 @@ export async function applyFields(build: Build, node: SceneNode, layer: Layer, r
   }
 }
 
-/** What writing `fields` of a layer comes to: `cornerRadius` sets every corner and `strokeWeight` every side, so those the file declares are written again after it. */
-export function withResets(layer: Layer, fields: string[]): Set<string> {
+/**
+ * What writing `fields` of a layer comes to: `cornerRadius` sets every corner and `strokeWeight` every side, so those the
+ * file declares are written again after it, but the fields in `kept`, which a person changed.
+ */
+export function withResets(layer: Layer, fields: string[], kept: readonly string[] = []): Set<string> {
   const out = new Set(fields);
   for (const [field, after] of Object.entries(BOUND_BY_PARTS)) {
     if (out.has(field)) for (const other of after) if (other in layer.fields) out.add(other);
   }
   // New characters take the text fields the file declares again. unmeasured: whether a whole-text binding survives new characters
   if (out.has('characters')) for (const field of Object.keys(TEXT_FIELDS)) if (field in layer.fields) out.add(field);
-  // An instance's properties may switch its variant, and with it its size: the sizing the file declares is written again.
-  if (layer.kind === 'INSTANCE' && fields.some((field) => field.startsWith('set ')))
+  // An instance's properties may switch its variant, and with it its size, as another component does: the sizing the file
+  // declares is written again.
+  if (layer.kind === 'INSTANCE' && fields.some((field) => field === 'component' || field.startsWith('set ')))
     for (const field of SIZING) if (field in layer.fields) out.add(field);
+  for (const field of kept) out.delete(field);
   return out;
+}
+
+const AXES = { width: 'layoutSizingHorizontal', height: 'layoutSizingVertical' };
+/** The fields another field's write may change, a size after its axis's sizing, which it needs fixed. */
+const DISTURBED = [...[...SIZING].reverse(), ...BOUND_BY_PARTS.cornerRadius, ...BOUND_BY_PARTS.strokeWeight, 'strokeAlign'];
+
+/**
+ * Reads the fields a person changed that a run keeps (`kept`) and its writes may change all the same, with the size of an
+ * axis that person fixed, and returns what gives each back as it was, by its variable or its value.
+ */
+export function holdKept(node: SceneNode, kept: readonly string[]): () => Promise<void> {
+  const target = node as unknown as Record<string, unknown> & { boundVariables?: Record<string, unknown> };
+  const boundTo = (field: string) => boundIdOf(target.boundVariables ?? {}, field);
+  const fixed = (size: string): boolean => size in AXES && target[AXES[size as keyof typeof AXES]] === 'FIXED';
+  const held = DISTURBED.filter((field) => kept.includes(field) || (fixed(field) && kept.includes(AXES[field as keyof typeof AXES]))).map(
+    (field) => ({ field, value: target[field], variable: boundTo(field) }),
+  );
+  // An instance's properties go by name, since another component has keys of its own.
+  const properties = () => {
+    const bound = (target.boundVariables?.componentProperties ?? {}) as Record<string, VariableAlias | undefined>;
+    return Object.entries(node.type === 'INSTANCE' ? node.componentProperties : {})
+      .filter(([key]) => kept.includes(`set ${nameOf(key)}`))
+      .map(([key, { type, value }]) => ({ key, type, value: bound[key] ?? value }));
+  };
+  const set = properties();
+  return async () => {
+    for (const { key, type, value } of set) {
+      const now = properties().find((property) => nameOf(property.key) === nameOf(key) && property.type === type);
+      if (!now || JSON.stringify(now.value) === JSON.stringify(value)) continue;
+      try {
+        await setInstanceProperties(node as InstanceNode, { [now.key]: value });
+      } catch (_noSuchVariant) {
+        // The new component has no such variant, and shows its own.
+      }
+    }
+    for (const { field, value, variable } of held) {
+      if (target[field] === value && boundTo(field) === variable) continue;
+      const own = variable ? await figma.variables.getVariableByIdAsync(variable) : null;
+      if (own || boundTo(field) !== undefined) node.setBoundVariable(field as VariableBindableNodeField, own);
+      if (own) continue;
+      if (BOUND_BY_PARTS.strokeWeight.includes(field)) {
+        // A side is written while the stroke is inside, as `applyFields` does.
+        const align = target.strokeAlign;
+        target.strokeAlign = 'INSIDE';
+        target[field] = value;
+        target.strokeAlign = align;
+      } else if (!(field in AXES)) target[field] = value;
+      else if (fixed(field)) {
+        // A resize resets the hug sizing of both axes.
+        const sizing = Object.values(AXES).map((axis) => [axis, target[axis]] as const);
+        (node as LayoutMixin).resize(
+          field === 'width' ? (value as number) : node.width,
+          field === 'height' ? (value as number) : node.height,
+        );
+        for (const [axis, was] of sizing) if (target[axis] !== was) target[axis] = was;
+      }
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------

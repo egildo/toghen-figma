@@ -104,14 +104,24 @@ export type Step =
       strip?: string[];
     }
   | { kind: 'MOVE_LAYER'; member: string; memberId: string; nodeId: string; address: string; parent: string; after?: string }
-  /** Writes `fields`, those of the layer's fields its receipt says to write (`diff.ts`, `patch`), names the layer for the file and stamps it. The root layer is the member itself: `nodeId` is `memberId`. `restamp` names fields Figma already holds the file's value in, though not their receipt's: their receipt is taken again, and nothing is written. */
-  | { kind: 'PATCH_LAYER'; member: string; memberId: string; nodeId: string; layer: Layer; fields: string[]; restamp?: string[] }
+  /** Writes `fields`, those of the layer's fields its receipt says to write (`diff.ts`, `patch`), names the layer for the file and stamps it. The root layer is the member itself: `nodeId` is `memberId`. `restamp` names fields Figma already holds the file's value in, though not their receipt's: their receipt is taken again, and nothing is written. `kept` names those a person changed and the run leaves: a write that would change one gives it back what it had, and its receipt stays. */
+  | {
+      kind: 'PATCH_LAYER';
+      member: string;
+      memberId: string;
+      nodeId: string;
+      layer: Layer;
+      fields: string[];
+      restamp?: string[];
+      kept?: string[];
+    }
   /**
    * An instance whose component the locator now answers with another one (the lock sent its name to another key, or the
    * file names another): swapped with `swapComponent`, one row per instance. `component` is the set or artboard the
    * instance is in; `from` names the component the instance shows now, `fromLibrary` the library it came from (its
    * name as the lock holds its key, or empty when the lock holds it under none; absent: this file); `to` names the one
-   * it will show, and `library` the declared library the locator took it from (absent: this file).
+   * it will show, and `library` the declared library the locator took it from (absent: this file). Its `set` values and
+   * its sizing are written after the swap, but those in `kept`, as in `PATCH_LAYER`.
    */
   | {
       kind: 'SWAP_COMPONENT';
@@ -124,6 +134,7 @@ export type Step =
       fromLibrary?: string;
       to: string;
       library?: string;
+      kept?: string[];
     }
   /** `breaks` is set for an artboard, where a layer the file stopped producing is removed with whatever a person put in it. Where it is not, `message` names the copies it strips. */
   | {

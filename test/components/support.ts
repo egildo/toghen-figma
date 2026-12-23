@@ -102,10 +102,16 @@ export function keyOfProperty(set: Node, name: string, type?: string): string {
   return key;
 }
 
+/** What a run planned to write, but laying the set out again, which every run does. */
+export const planned = (report: CompactReport): string[] =>
+  report.steps.flatMap((step) => (step.kind === 'RELAYOUT' || step.kind === 'LEAVE' ? [] : [`${step.kind} ${step.address ?? ''}`]));
+
 /** The files, by name, run into a fake FigCraft in that order: what the run said. */
 export async function sendFiles(fake: FakeFigcraft, files: Record<string, string>, ...flags: string[]): Promise<string> {
   let said = '';
-  const say = (text: string): void => void (said += text);
+  const say = (text: string): void => {
+    said += text;
+  };
   const code = await main(['components', ...Object.keys(files), '--figcraft', String(fake.port), ...flags], {
     cwd: '/nowhere',
     readFile: (path) => files[path.split('/').pop()!],

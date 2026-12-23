@@ -555,6 +555,9 @@ function setProps(node: Layer, props: Record<string, any>): void {
     } else {
       node[key] = value;
       unbind(key);
+      // A size written fixes its axis, the other's sizing as it was (measured 23 December 2026, 0.20.0 and 0.21.0).
+      if (node.sizing && (key === 'width' || key === 'height'))
+        node.sizing = { ...node.sizing, [key === 'width' ? 'horizontal' : 'vertical']: 'fixed' };
     }
   }
 }

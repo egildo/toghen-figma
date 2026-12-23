@@ -1,0 +1,289 @@
+/**
+ * A field a person changed in Figma is kept, and noted on every run, whatever else the file changes on its layer in the
+ * same run. The files are made up.
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { startFakeFigcraft, type Layer as Held } from '../support/fakeFigcraft.js';
+import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from '../support/figmaMock.js';
+import { reportedOf } from '../../main/components/receipt.js';
+import { byAddress, planned, runFile, sendFiles } from './support.js';
+
+// The nodes a test reads are the mock's, through the API the engine used.
+type Node = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** A field of a layer: what the file says of it, what it says next, and what a person sets it to. */
+type Fields = Record<string, [before: string, after: string, hand: unknown]>;
+
+const LAYERS: Record<string, Fields> = {
+  'FRAME Bar': {
+    layoutMode: ['HORIZONTAL', 'VERTICAL', 'VERTICAL'],
+    layoutSizingHorizontal: ['FILL', 'FIXED', 'FIXED'],
+    layoutSizingVertical: ['HUG', 'FIXED', 'FIXED'],
+    minHeight: ['(literal)44', '(literal)50', 60],
+    minWidth: ['(literal)10', '(literal)12', 14],
+    cornerRadius: ['(literal)8', '(literal)10', 20],
+    topLeftRadius: ['(literal)2', '(literal)3', 21],
+    topRightRadius: ['"{space.md}"', '(literal)4', 22],
+    strokeWeight: ['(literal)1', '(literal)2', 23],
+    strokeTopWeight: ['(literal)3', '(literal)4', 24],
+    strokeLeftWeight: ['"{space.md}"', '(literal)5', 25],
+    strokeAlign: ['OUTSIDE', 'CENTER', 'INSIDE'],
+    paddingLeft: ['(literal)4', '(literal)5', 26],
+    opacity: ['(literal)0.5', '(literal)0.25', 0.75],
+  },
+  'FRAME Box': {
+    width: ['(literal)100', '(literal)120', 0],
+    height: ['(literal)40', '(literal)50', 0],
+    layoutSizingHorizontal: ['FIXED', 'FILL', 'FILL'],
+    cornerRadius: ['"{space.md}"', '(literal)10', 20],
+    opacity: ['(literal)0.5', '(literal)0.25', 0.75],
+  },
+  'TEXT Name': {
+    characters: ['"One"', '"Two"', 'Mine'],
+    fontSize: ['(literal)12', '(literal)14', 30],
+    letterSpacing: ['(literal)1', '(literal)2', { unit: 'PIXELS', value: 3 }],
+    textAlignHorizontal: ['CENTER', 'LEFT', 'RIGHT'],
+    layoutSizingHorizontal: ['FILL', 'HUG', 'FIXED'],
+    opacity: ['(literal)0.5', '(literal)0.25', 0.75],
+  },
+  'INSTANCE Tag component=Badge': {
+    'set Kind': ['plain', 'tag', 'tag'],
+    'set Label': ['"One"', '"Two"', 'Mine'],
+    'set Dot': ['#true', '#false', false],
+    layoutSizingHorizontal: ['FILL', 'HUG', 'FIXED'],
+    opacity: ['(literal)0.5', '(literal)0.25', 0.75],
+  },
+};
+
+const BADGE = (name: string, wide: number): string => `component ${name}
+properties {
+    VARIANT Kind plain tag
+    TEXT Label default="${name}"
+    BOOLEAN Dot default=#true
+}
+guard tag { is (input)Kind tag }
+FRAME Root layoutMode=HORIZONTAL opacity=(literal)0.9 {
+    TEXT Label characters=(property)Label
+    FRAME Dot visible=(property)Dot width=(literal)${wide}
+    when tag opacity=(literal)0.8
+}
+`;
+const nameOf = (what: string): string => what.split(' ')[1];
+/** The layer in a set or on an artboard, each field at `before` but those `changed`, which are at `after`. */
+const card = (target: string, what: string, changed: string[] = [], line = what): string => {
+  const said = Object.entries(LAYERS[what]).map(([field, [before, after]]) => [field, changed.includes(field) ? after : before]);
+  const [set, own] = [said.filter(([field]) => field.startsWith('set ')), said.filter(([field]) => !field.startsWith('set '))];
+  const inside = [
+    ...(set.length > 0 ? [`set ${set.map(([field, value]) => `${field.slice(4)}=${value}`).join(' ')}`] : []),
+    // FigCraft reports no weight of a stroke that is not there.
+    ...(what.startsWith('FRAME') ? ['strokes (literal)"#000000"'] : []),
+  ].map((child) => ` {\n        ${child}\n    }`);
+  return `${target === 'set' ? 'component Card\nproperties {\n    VARIANT Tone calm\n}' : 'artboard Card'}
+FRAME Card layoutMode=VERTICAL {
+    ${line} ${own.map(([field, value]) => `${field}=${value}`).join(' ')}${inside.join('')}
+}
+`;
+};
+const fileOf = (target: string): string => `card.${target === 'set' ? 'component' : 'artboard'}.kdl`;
+
+/** Every two fields of a layer: the one a person changes, and the one the file does. */
+const pairs = (fields: Fields): Array<[hand: string, file: string]> =>
+  Object.keys(fields).flatMap((hand) =>
+    Object.keys(fields).flatMap((file): Array<[string, string]> => (hand === file ? [] : [[hand, file]])),
+  );
+
+describe('a field changed by hand while the file changes another of its layer', () => {
+  useFigmaMock();
+  const start = async (): Promise<FigmaMockHandle> => {
+    const mock = createFigmaMock().withCollection('Demo', ['light']).withVariable('Demo', 'space/md', 'FLOAT', { light: 16 }).install();
+    await runFile(mock, BADGE('Badge', 10));
+    await runFile(mock, BADGE('Chip', 20));
+    return mock;
+  };
+  const edit = (node: Node, field: string, to: unknown): void => {
+    if (field.startsWith('set ')) {
+      const key = Object.keys(node.componentProperties).find((name) => name.split('#')[0] === field.slice(4))!;
+      node.setProperties({ [key]: to });
+    } else if (field === 'width') node.resize(200, node.height);
+    else if (field === 'height') node.resize(node.width, 200);
+    else {
+      if (field.includes('Radius') || field.includes('Weight')) node.setBoundVariable(field, null);
+      // The mock takes a side's own weight from a script only while the stroke is inside.
+      const align = node.strokeAlign;
+      if (field.includes('Weight')) node.strokeAlign = 'INSIDE';
+      node[field] = to;
+      if (field.includes('Weight')) node.strokeAlign = align;
+    }
+  };
+  const drifted = (report: { notes: string[] }): string[] =>
+    report.notes.flatMap((note) => /: "([^"]+)" was changed in Figma since Toghen wrote it, and was left/.exec(note)?.[1] ?? []);
+
+  /** What a layer shows of a field: a corner's or a side's own value for the field that sets them all, which the file may give one of. */
+  const shows = async (node: Node, field: string): Promise<unknown> => {
+    const part = { cornerRadius: 'bottomLeftRadius', strokeWeight: 'strokeBottomWeight' }[field] ?? field;
+    return (await reportedOf(node, [part]))[part];
+  };
+
+  for (const target of ['set', 'artboard'])
+    for (const [what, fields] of Object.entries(LAYERS))
+      it(`stays as it is, and is noted on that run and on the next: ${what}, ${target}`, async () => {
+        const mock = await start();
+        for (const [hand, file] of pairs(fields)) {
+          const tell = `${hand} by hand, ${file} in the file`;
+          const { setId } = await runFile(mock, card(target, what), {}, fileOf(target));
+          const top = mock.node(setId!) as Node;
+          const node = byAddress(target === 'set' ? top.children[0] : top).get(nameOf(what));
+          edit(node, hand, fields[hand][2]);
+          const mine = await shows(node, hand);
+          const changed = card(target, what, [file]);
+          assert.ok(drifted(await runFile(mock, changed, {}, fileOf(target))).includes(hand), tell);
+          assert.deepEqual(await shows(node, hand), mine, tell);
+          const again = await runFile(mock, changed, {}, fileOf(target));
+          assert.ok(drifted(again).includes(hand), tell);
+          assert.deepEqual(planned(again), [], tell);
+          top.remove();
+        }
+      });
+
+  for (const target of ['set', 'artboard']) {
+    /** The card with its instance of `component`, sent: the report, and the instance as it is now. */
+    const send = async (mock: FigmaMockHandle, component: string) => {
+      const what = 'INSTANCE Tag component=Badge';
+      const report = await runFile(mock, card(target, what, [], what.replace('Badge', component)), {}, fileOf(target));
+      const top = mock.node(report.setId!) as Node;
+      return { report, node: byAddress(target === 'set' ? top.children[0] : top).get('Tag') as Node };
+    };
+    const values = (node: Node): Record<string, unknown> =>
+      Object.fromEntries(
+        Object.entries(node.componentProperties as ComponentProperties).map(([key, { value }]) => [key.split('#')[0], value]),
+      );
+
+    it(`has the file's values on an instance whose component the file changes, and nothing to write after: ${target}`, async () => {
+      const mock = await start();
+      await send(mock, 'Badge');
+      const { node } = await send(mock, 'Chip');
+      assert.equal((await node.getMainComponentAsync()).parent.name, 'Chip');
+      assert.deepEqual(values(node), { Kind: 'plain', Label: 'One', Dot: true });
+      const { report } = await send(mock, 'Chip');
+      assert.deepEqual([planned(report), report.notes], [[], []]);
+    });
+
+    it(`stays as it is on an instance whose component the file changes, and is noted: ${target}`, async () => {
+      for (const [hand, [, , to]] of Object.entries(LAYERS['INSTANCE Tag component=Badge'])) {
+        const mock = await start();
+        const { node } = await send(mock, 'Badge');
+        edit(node, hand, to);
+        const mine = await shows(node, hand);
+        for (const time of ['that run', 'the next']) {
+          const { report } = await send(mock, 'Chip');
+          assert.deepEqual(drifted(report), [hand], `${hand}, ${time}`);
+          assert.deepEqual(await shows(node, hand), mine, `${hand}, ${time}`);
+          if (time === 'the next') assert.deepEqual(planned(report), [], hand);
+        }
+      }
+    });
+  }
+
+  // What a FigCraft command takes with it beyond the field it writes: the layer, what the file changes, what a person
+  // changed, how, and where the file shows it.
+  const IN_FIGCRAFT: Array<[what: string, file: string, hand: string, edit: (node: Held) => unknown, read: (node: Held) => unknown]> = [
+    [
+      'FRAME Bar',
+      'topLeftRadius',
+      'cornerRadius',
+      (n) => Object.assign(n, { cornerRadius: [2, 16, 20, 20] }),
+      (n) => n.cornerRadius.slice(2),
+    ],
+    ['FRAME Bar', 'cornerRadius', 'topLeftRadius', (n) => Object.assign(n, { cornerRadius: [21, 16, 8, 8] }), (n) => n.cornerRadius[0]],
+    [
+      'FRAME Bar',
+      'cornerRadius',
+      'topRightRadius',
+      (n) => Object.assign(n.boundVariables, { topRightRadius: undefined }),
+      (n) => n.boundVariables.topRightRadius,
+    ],
+    [
+      'FRAME Bar',
+      'strokeTopWeight',
+      'strokeWeight',
+      (n) => Object.assign(n, { strokeSides: [3, 23, 23, 16] }),
+      (n) => n.strokeSides.slice(1, 3),
+    ],
+    ['FRAME Bar', 'strokeWeight', 'strokeTopWeight', (n) => Object.assign(n, { strokeSides: [24, 1, 1, 16] }), (n) => n.strokeSides[0]],
+    ['FRAME Bar', 'strokeTopWeight', 'strokeAlign', (n) => Object.assign(n, { strokeAlign: 'center' }), (n) => n.strokeAlign],
+    ['FRAME Box', 'width', 'layoutSizingHorizontal', (n) => Object.assign(n.sizing, { horizontal: 'fill' }), (n) => n.sizing.horizontal],
+    ['INSTANCE Tag component=Badge', 'set Kind', 'opacity', (n) => Object.assign(n, { opacity: 0.75 }), (n) => n.opacity],
+    [
+      'INSTANCE Tag component=Badge',
+      'set Kind',
+      'layoutSizingHorizontal',
+      (n) => Object.assign(n.sizing, { horizontal: 'fixed' }),
+      (n) => n.sizing.horizontal,
+    ],
+  ];
+  it('stays as it is in FigCraft on a corner and a side the file gives no value, when the file changes another', async () => {
+    const fake = await startFakeFigcraft();
+    const send = (value: number): Promise<string> =>
+      sendFiles(fake, {
+        'card.artboard.kdl': `artboard Card\nFRAME Card topLeftRadius=(literal)${value} strokeTopWeight=(literal)${value} {\n    strokes (literal)"#000000"\n}\n`,
+      });
+    try {
+      await send(2);
+      const node = fake.tabs[0].pages[0].children![0];
+      assert.deepEqual(
+        [node.cornerRadius, node.strokeSides],
+        [
+          [2, 0, 0, 0],
+          [2, 0, 0, 0],
+        ],
+      );
+      Object.assign(node, { cornerRadius: [2, 0, 5, 0], strokeSides: [2, 0, 5, 0] });
+      await send(3);
+      assert.deepEqual(
+        [node.cornerRadius, node.strokeSides],
+        [
+          [3, 0, 5, 0],
+          [3, 0, 5, 0],
+        ],
+      );
+    } finally {
+      await fake.close();
+    }
+  });
+
+  for (const target of ['set', 'artboard'])
+    it(`stays as it is in FigCraft, and is noted on that run and on the next: ${target}`, async () => {
+      for (const [what, file, hand, change, read] of IN_FIGCRAFT) {
+        const tell = `${hand} by hand, ${file} in the file`;
+        const fake = await startFakeFigcraft();
+        const collection = { id: 'VariableCollectionId:1', name: 'Demo', modes: [{ id: 'VariableCollectionId:1/mode1', name: 'light' }] };
+        const values = { [collection.modes[0].id]: { type: 'number', value: 16 } };
+        fake.tabs[0].collections.push(collection);
+        fake.tabs[0].variables.push({
+          id: 'VariableID:1',
+          name: 'space/md',
+          collection: collection.id,
+          resolvedType: 'number',
+          description: '',
+          values,
+        });
+        const send = (changed: string[]): Promise<string> =>
+          sendFiles(fake, { 'badge.component.kdl': BADGE('Badge', 10), [fileOf(target)]: card(target, what, changed) });
+        try {
+          await send([]);
+          const top = fake.tabs[0].pages[0].children!.find((layer) => layer.name === 'Card')!;
+          const node = (target === 'set' ? top.children![0] : top).children![0];
+          change(node);
+          const mine = structuredClone(read(node));
+          for (const time of ['that run', 'the next']) {
+            assert.match(await send([file]), new RegExp(`"${hand}" was changed in Figma`), `${tell}, ${time}`);
+            assert.deepEqual(read(node), mine, `${tell}, ${time}`);
+          }
+        } finally {
+          await fake.close();
+        }
+      }
+    });
+});
