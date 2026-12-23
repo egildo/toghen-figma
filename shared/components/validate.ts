@@ -205,6 +205,8 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
       );
     } else if (plain(layer, sizing) === 'HUG' && mode === 'NONE' && (layer.kind === 'FRAME' || layer.kind === 'SLOT')) {
       report.error(`${what} has ${sizing}=HUG, but no layoutMode: a frame hugs what its own layout places`, fieldAt(layer, sizing));
+    } else if (plain(layer, sizing) === 'HUG' && layer.kind === 'LINE') {
+      report.error(`${what} has ${sizing}=HUG, but a line holds nothing to hug`, fieldAt(layer, sizing));
     }
   }
   if ('layoutPositioning' in layer.fields && (parentMode === undefined || parentMode === 'NONE')) {

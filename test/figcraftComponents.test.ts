@@ -454,6 +454,30 @@ describe('component files into FigCraft, end to end', () => {
     }
   });
 
+  it('writes every alignment and case a text takes, a centred one too, which FigCraft calls middle, and reads it back', async () => {
+    const fake = await startFakeFigcraft();
+    const path = join(here, 'fixtures/figcraft/button.component.kdl');
+    const caption = 'TEXT Caption characters=(property)Label';
+    try {
+      for (const [vertical, textCase, held] of [
+        ['TOP', 'ORIGINAL', ['top', 'original']],
+        ['CENTER', 'SMALL_CAPS', ['middle', 'smallCaps']],
+        ['BOTTOM', 'TITLE', ['bottom', 'title']],
+      ]) {
+        const files = {
+          [path]: readFileSync(path, 'utf8').replace(caption, `${caption} textAlignVertical=${vertical} textCase=${textCase}`),
+        };
+        const run = await sync(fake, [], files);
+        assert.equal(run.code, 0, run.stderr);
+        const text = named(fake, 'TEXT', 'Caption');
+        assert.deepEqual([text.textAlignVertical, text.textCase], held);
+        assert.match((await sync(fake, [], files)).stdout, /Button: 0 steps/);
+      }
+    } finally {
+      await fake.close();
+    }
+  });
+
   it("sees a hand change to a layer's wiring, a pinned mode, an exposed instance, a cap and a text's lines and paragraphs", async () => {
     const fake = await startFakeFigcraft();
     const path = join(here, 'fixtures/figcraft/sheet.component.kdl');
@@ -1210,18 +1234,20 @@ FRAME Nest layoutMode=VERTICAL {
   it('refuses by name what is not built for FigCraft yet, before it writes anything, a dry run included', async () => {
     const fake = await startFakeFigcraft();
     const path = join(here, 'fixtures/figcraft/button.component.kdl');
-    const lined = readFileSync(path, 'utf8').replace(
-      'TEXT Caption characters=(property)Label',
-      'TEXT Caption characters=(property)Label textTruncation=ENDING',
-    );
+    const caption = 'TEXT Caption characters=(property)Label';
+    const file = readFileSync(path, 'utf8');
     try {
       assert.equal((await sync(fake)).code, 0);
       const labels = fake.labels.length;
-      for (const flags of [['--dry-run'], []]) {
-        const result = await sync(fake, flags, { [path]: lined });
-        assert.equal(result.code, 1);
-        assert.match(result.stderr, /"Button" Caption: textTruncation is not built in FigCraft/);
-      }
+      for (const [field, why] of [
+        ['textTruncation=ENDING', /"Button" Caption: textTruncation is not built in FigCraft/],
+        ['textCase=SMALL_CAPS_FORCED', /"Button" Caption: the text case SMALL_CAPS_FORCED has no match in FigCraft/],
+      ] as const)
+        for (const flags of [['--dry-run'], []]) {
+          const result = await sync(fake, flags, { [path]: file.replace(caption, `${caption} ${field}`) });
+          assert.equal(result.code, 1);
+          assert.match(result.stderr, why);
+        }
       assert.ok(!fake.labels.slice(labels).some((label) => label.includes('Caption')), 'nothing of Button was written');
     } finally {
       await fake.close();

@@ -43,6 +43,11 @@ export type Layer = Record<string, any> & {
 const UNREPORTED = ['cornerSmoothing'];
 /** What it lists only away from its default (measured 23 December 2026, 0.20.0 and 0.21.0): `none` for a cap, no limit and 0 for a text's. */
 const DEFAULTED = ['startCap', 'endCap', 'maxLines', 'paragraphSpacing', 'paragraphIndent'];
+/** The words these take; any other fails the run (measured 23 December 2026, 0.20.0 and 0.21.0). */
+const WORDS: Record<string, string[]> = {
+  textAlignVertical: ['top', 'middle', 'bottom'],
+  textCase: ['original', 'upper', 'lower', 'title', 'smallCaps'],
+};
 const LAYOUT_KEYS = ['contentAlign', 'gridColumns', 'gridRows'];
 const CELL_KEYS: Record<string, string> = {
   gridRow: 'row',
@@ -515,6 +520,7 @@ function setProps(node: Layer, props: Record<string, any>): void {
     (node.layout ??= { mode: undefined, gap: 0, crossGap: 0, padding: [0, 0, 0, 0], mainAlign: 'min', crossAlign: 'min', wrap: false });
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
   for (const [key, value] of Object.entries(props)) {
+    if (WORDS[key]?.includes(value) === false) throw new Error(`invalid parameters for \`node.set\`: ${key}: ${WORDS[key].join('|')}`);
     if (key === 'pluginData') node.pluginData = { ...node.pluginData, ...(value as object) };
     else if (key === 'layout') {
       if (value === null) delete node.layout;

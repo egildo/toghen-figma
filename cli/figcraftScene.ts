@@ -668,7 +668,7 @@ function viewerOf(
         lineHeight: lengthOf(node.lineHeight ?? 'auto'),
         letterSpacing: lengthOf(node.letterSpacing ?? 0),
         textAlignHorizontal: upper(node.textAlign ?? 'left'),
-        textAlignVertical: upper(node.textAlignVertical ?? 'top'),
+        textAlignVertical: node.textAlignVertical === 'middle' ? 'CENTER' : upper(node.textAlignVertical ?? 'top'),
         textAutoResize: RESIZE[node.textAutoResize ?? 'none'] ?? 'NONE',
         textCase: upper(node.textCase ?? 'original'),
         textDecoration: upper(node.textDecoration ?? 'none'),

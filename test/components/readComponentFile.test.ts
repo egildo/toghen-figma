@@ -397,6 +397,12 @@ const cases: Case[] = [
     at: 'layoutSizingHorizontal=HUG',
   },
   {
+    name: 'a line that hugs',
+    kdl: valid({ layers: '    LINE Rule layoutSizingHorizontal=HUG' }),
+    says: /LINE "Rule" has layoutSizingHorizontal=HUG, but a line holds nothing to hug/,
+    at: 'layoutSizingHorizontal=HUG',
+  },
+  {
     name: 'a negative width',
     kdl: valid({ layers: '    FRAME Inner width=(literal)-4' }),
     says: /"width" takes a token reference or a \(literal\) number of at least 0, not \(literal\)-4/,
