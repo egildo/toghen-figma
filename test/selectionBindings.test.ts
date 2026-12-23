@@ -96,6 +96,67 @@ describe('COUNT_BOUND_LAYERS and SELECT_NODES', () => {
     assert.deepEqual(answer.payload, { variableName: 'radius/md', ids: [card.id], pageName: 'Page 1' });
   });
 
+  it('finds a layer by any of its bindings: a second fill, a gradient stop, a second effect field, an instance property', async () => {
+    const mock = createFigmaMock()
+      .withCollection('Demo', ['light'])
+      .withVariable('Demo', 'color/ink', 'COLOR', { light: { r: 0, g: 0, b: 0, a: 1 } })
+      .withVariable('Demo', 'color/halo', 'COLOR', { light: { r: 1, g: 0, b: 0, a: 1 } })
+      .withVariable('Demo', 'space/blur', 'FLOAT', { light: 8 })
+      .withVariable('Demo', 'copy/label', 'STRING', { light: 'Save' })
+      .install();
+    const [ink, halo, blur, label] = await figma.variables.getLocalVariablesAsync();
+    const black = { r: 0, g: 0, b: 0 };
+    const solid = (variable: Variable): SolidPaint =>
+      figma.variables.setBoundVariableForPaint({ type: 'SOLID', color: black }, 'color', variable);
+
+    const filled = figma.createFrame();
+    filled.fills = [solid(ink), solid(halo)];
+    const graded = figma.createFrame();
+    const at = (position: number, variable?: Variable): ColorStop => ({
+      position,
+      color: { ...black, a: 1 },
+      ...(variable ? { boundVariables: { color: { type: 'VARIABLE_ALIAS', id: variable.id } } } : {}),
+    });
+    graded.fills = [
+      {
+        type: 'GRADIENT_LINEAR',
+        gradientTransform: [
+          [1, 0, 0],
+          [0, 1, 0],
+        ],
+        gradientStops: [at(0), at(1, halo)],
+      },
+    ];
+    const raised = figma.createFrame();
+    const shadow: Effect = {
+      type: 'DROP_SHADOW',
+      color: { ...black, a: 1 },
+      offset: { x: 0, y: 2 },
+      radius: 4,
+      spread: 0,
+      visible: true,
+      blendMode: 'NORMAL',
+    };
+    raised.effects = [
+      figma.variables.setBoundVariableForEffect(figma.variables.setBoundVariableForEffect(shadow, 'color', ink), 'radius', blur),
+    ];
+    const component = figma.createComponent();
+    const property = component.addComponentProperty('Label', 'TEXT', 'Go');
+    const instance = component.createInstance();
+    instance.setProperties({ [property]: figma.variables.createVariableAlias(label) });
+
+    const count = async (variableName: string) => {
+      await COUNT_BOUND_LAYERS({ variableName });
+      const answer = posted(mock).at(-1)!;
+      assert.ok(answer.type === 'BOUND_LAYERS');
+      return answer.payload.ids;
+    };
+    assert.deepEqual(await count('color/halo'), [filled.id, graded.id]);
+    assert.deepEqual(await count('space/blur'), [raised.id]);
+    assert.deepEqual(await count('copy/label'), [instance.id]);
+    assert.deepEqual(await count('color/ink'), [filled.id, raised.id]);
+  });
+
   it('finds none for a variable nothing uses', async () => {
     const { mock } = await scene();
     await COUNT_BOUND_LAYERS({ variableName: 'Card/paddingLeft' });

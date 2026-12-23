@@ -300,8 +300,9 @@ page, which `documentAccess: dynamic-page` makes slow on a large file.
 
 `COUNT_BOUND_LAYERS` scans the **current page only**: under `dynamic-page` a
 whole-file scan would load every page. A layer counts when any of its bound
-variables, a paint's included, is one of the variables of that name (a chain's
-links share none). The screen says "12 layers on this page", never a file-wide
+variables is one of the variables of that name (a chain's links share none):
+any paint's, a gradient stop's, an effect's, a layout grid's, a text range's
+and an instance property's included. The screen says "12 layers on this page", never a file-wide
 number it did not read.
 
 ### The window's two sizes
