@@ -229,6 +229,30 @@ FRAME ${name} width=(literal)60 height=(literal)20 {
     assert.deepEqual([main.parent.name, main.name], ['Chip', 'Kind=tag']);
   });
 
+  it('shows the default of the component the file changes to where no one chose a variant, in both targets', async () => {
+    const pill = (name: string, kinds: string): string =>
+      `component ${name}\nproperties {\n    VARIANT Kind ${kinds}\n}\nFRAME ${name} width=(literal)60 height=(literal)20\n`;
+    const [even, odd] = [pill('Even', 'plain tag'), pill('Odd', 'tag plain')];
+    const file = (component: string): string => `artboard Card\nFRAME Card {\n    INSTANCE One component=${component}\n}\n`;
+    const mock = createFigmaMock().install();
+    for (const text of [even, odd]) await runFile(mock, text);
+    await runFile(mock, file('Even'), {}, 'card.artboard.kdl');
+    const { setId } = await runFile(mock, file('Odd'), {}, 'card.artboard.kdl');
+    assert.equal((mock.node(setId!) as Node).children[0].componentProperties.Kind.value, 'tag');
+    const fake = await startFakeFigcraft();
+    try {
+      const send = (component: string): Promise<string> =>
+        sendFiles(fake, { 'even.component.kdl': even, 'odd.component.kdl': odd, 'card.artboard.kdl': file(component) });
+      await send('Even');
+      await send('Odd');
+      const card = fake.tabs[0].pages[0].children!.find(({ name }) => name === 'Card')!;
+      const shown = fake.tabs[0].pages[0].children!.flatMap(({ children }) => children ?? []);
+      assert.equal(shown.find(({ id }) => id === card.children![0].mainComponent)?.name, 'Kind=tag');
+    } finally {
+      await fake.close();
+    }
+  });
+
   // What a FigCraft command takes with it beyond the field it writes: the layer, what the file changes, what a person
   // changed, how, and where the file shows it.
   const IN_FIGCRAFT: Array<[what: string, file: string, hand: string, edit: (node: Held) => unknown, read: (node: Held) => unknown]> = [

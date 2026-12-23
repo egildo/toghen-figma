@@ -304,16 +304,25 @@ export const keepsChildren = (layer: Layer, old: BaseNode): boolean =>
   (layer.kind === 'FRAME' || layer.kind === 'SLOT') && 'children' in old && old.type !== 'INSTANCE';
 
 /**
- * The variant of its new component an instance is swapped to: the one that holds most of the variant values it shows,
- * with what the file `writes` next in place of its own, then most of the default's. FigCraft's `instance.swap` shows
+ * The variant of its new component an instance is swapped to: the one that holds most of the variant values chosen on it,
+ * those its old component does not show by default, with what the file `writes` next in place of its own, then most of
+ * the new default's. FigCraft's `instance.swap` shows
  * exactly the component it is given, and a variant set after it drops the instance's own fields where the two variants
  * differ (measured 23 December 2026, 0.20.0 and 0.21.0). Documented: Figma's `swapComponent` makes the component it is
  * given the instance's own. unmeasured: whether it keeps a variant all the same.
  */
-export function variantFor(main: ComponentNode, instance: InstanceNode, layer: Layer, writes: readonly string[]): ComponentNode {
+export async function variantFor(
+  main: ComponentNode,
+  instance: InstanceNode,
+  layer: Layer,
+  writes: readonly string[],
+): Promise<ComponentNode> {
   if (main.parent?.type !== 'COMPONENT_SET') return main;
   const valuesOf = (variant: BaseNode): Map<string, unknown> => new Map(parseCombination(variant.name) ?? []);
-  const wanted = new Map<string, unknown>(Object.entries(instance.componentProperties).map(([name, { value }]) => [name, value]));
+  const from = (await instance.getMainComponentAsync())?.parent;
+  const before = from?.type === 'COMPONENT_SET' ? valuesOf(from.defaultVariant) : new Map();
+  const shown = Object.entries(instance.componentProperties).map(([name, { value }]) => [name, value] as const);
+  const wanted = new Map<string, unknown>(shown.filter(([name, value]) => before.get(name) !== value));
   for (const [name, { value }] of Object.entries((layer.fields.set as SetField | undefined) ?? {}))
     if (writes.includes(`set ${name}`)) wanted.set(name, value);
   const agrees = (variant: BaseNode, values: Map<string, unknown>): number =>
@@ -332,7 +341,7 @@ async function swapComponent(build: Build, instance: InstanceNode, layer: Layer,
     value.kind === 'key'
       ? build.resolved.component({ key: value.key })
       : build.resolved.component({ name: String((value as { value: string }).value) });
-  const wanted = variantFor(main, instance, layer, writes);
+  const wanted = await variantFor(main, instance, layer, writes);
   const current = await instance.getMainComponentAsync();
   if (current?.id !== wanted.id) instance.swapComponent(wanted);
 }

@@ -1284,7 +1284,7 @@ export function figcraftWriter(to: Target) {
           const id = Number(step.nodeId);
           unwire(batch, id, layer, reportedBy(held), only);
           if (step.kind === 'SWAP_COMPONENT') {
-            const variant = variantFor(componentOf(build, layer), held as InstanceNode, layer, [...only]);
+            const variant = await variantFor(componentOf(build, layer), held as InstanceNode, layer, [...only]);
             batch.add('instance.swap', { ids: [id], component: Number(variant.id) });
           }
           // Its properties, then its fields: those a variant switch may undo are among them (`withResets`).
