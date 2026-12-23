@@ -71,15 +71,15 @@ Each child of `properties` is named for the Figma property type it declares. All
 |---|---|
 | `VARIANT <Axis> <value>…` | A variant axis and its values. The first value is the default. Values are strings: quote a value that is not a bare word, and quote one that reads as another KDL value (`"true"`, since `#true` is a boolean) |
 | `VARIANT <Axis> (modifier)"<name>"` | For a modifier of the design system, such as `theme`. The values are its contexts, the default first, and each member pins `modes <name>=<value>` on its root. A part axis never uses it. `(modifier)` is accepted only here, alone, in quotes: not beside a list of values, and not twice |
-| `BOOLEAN <Name> default=#true` | `default` is `#true` or `#false`, or a token reference to a `boolean` token, whose variable is bound to it; required |
-| `TEXT <Name> default="…"` | `default` is text, or a token reference to a `string` token, whose variable is bound to it; required |
+| `BOOLEAN <Name> default=#true` | `default` is `#true` or `#false`, or a token reference to a `boolean` token, whose variable is bound to it (in Figma only); required |
+| `TEXT <Name> default="…"` | `default` is text, or a token reference to a `string` token, whose variable is bound to it (in Figma only); required |
 | `INSTANCE_SWAP <Name> default=<Component>` | `default` is a component's name, or `(key)"<published key>"`; never a token reference. May have `preferred` children |
 | `SLOT <Name> …` | `description` (text), `minChildren` and `maxChildren` (whole numbers of at least 0, and the minimum not above the maximum), `allowPreferredValuesOnly`, `stretchChildOnInsert`, `displayEmptyByDefault` (`#true` or `#false`), all optional. May have `preferred` children |
 
 `preferred COMPONENT` and `preferred COMPONENT_SET` are the only children an `INSTANCE_SWAP` or a `SLOT` takes. Each names its component by exactly one of `key="<published key>"` or `name="<component name>"`; both, or neither, is refused with its line.
 
 - **A name** is found as an instance swap's default is: the overrides map, then a declared library, then the file. A `COMPONENT` named after a set offers the set's default variant; a `COMPONENT_SET` must name a set. A name found nowhere, or found twice, stops the run before any write, with its line.
-- **Where each is written.** FigCraft has no published keys, so it takes preferred values by name only, written as the components' ids; one by key is refused there. Figma takes them by key only: one by name is refused by name, before any write, until the desktop app shows that Figma takes a resolved component's key (decisions.md, *Measurements only the desktop app can give*). A file meant for both targets leaves preferred values out.
+- **Where each is written.** FigCraft has no published keys, so it takes preferred values by name only, written as the components' ids; one by key is refused there. Figma takes them by key only: one by name is refused by name, before any write, until the desktop app shows that Figma takes a resolved component's key ([what waits for that measurement](https://codeberg.org/Toghen/figma/src/branch/main/decisions.md#measurements-only-the-desktop-app-can-give)). A file meant for both targets leaves preferred values out.
 
 **The rules for an axis.** An axis name may not contain `,` or `=`, which the members' names use, nor `.`, which a guard cannot read: an axis is an input, and kdlet's reference `(input)<Axis>` names a field with no dot. An axis needs at least one value, may not repeat one, and a value may not be empty or contain `,` or `=`. An axis with a space in its name is written in quotes everywhere: `VARIANT "Header in" page content`, `(input)"Header in"`, `exclude "Header in"=content`.
 
@@ -140,7 +140,7 @@ The reader refuses a structured field written as a KDL property, and a scalar fi
 | Layers | Field | Value |
 |---|---|---|
 | all | `visible` | boolean, a token reference to a `boolean` token (bound), or `(property)` to a `BOOLEAN` property |
-| all | `opacity` | an opacity token, or `(literal)` from 0 to 1. The token must be an opacity (named `opacity`, declared `["OPACITY"]`, or referred to only by opacities); any other token is refused. Its variable holds a percentage, the literal does not: see the guide, *An opacity is a percentage in Figma* |
+| all | `opacity` | an opacity token, or `(literal)` from 0 to 1; the check does not refuse a literal outside that range. The token must be an opacity (named `opacity`, declared `["OPACITY"]`, or referred to only by opacities); any other token is refused. Its variable holds a percentage, the literal does not: see [the guide](./guide.md#an-opacity-is-a-percentage-in-figma) |
 | all | `rotation` | an angle: a number in degrees, counter-clockwise as Figma turns, bare or `(literal)`. No token holds an angle, so a bare number is accepted here |
 | all | `modes` | structured |
 | all | `grid` | structured |
@@ -183,7 +183,7 @@ The reader refuses a structured field written as a KDL property, and a scalar fi
 | `FRAME` `SLOT` | `layoutWrap` | `NO_WRAP` `WRAP`. Only on a `HORIZONTAL` or `VERTICAL` layer; a `VERTICAL` one wraps into columns |
 | `FRAME` `SLOT` | `counterAxisAlignContent` | `AUTO` `SPACE_BETWEEN`. Only on a `HORIZONTAL` or `VERTICAL` layer |
 | `FRAME` `SLOT` | `counterAxisSpacing` | dimension, bound: the gap between the rows (or columns) of a wrapping flow. Only on a `HORIZONTAL` or `VERTICAL` layer |
-| `FRAME` `SLOT` | `cornerSmoothing` | a number token or `(literal)` from 0 to 1, written as a value: Figma cannot bind it |
+| `FRAME` `SLOT` | `cornerSmoothing` | a number token or `(literal)` from 0 to 1 (not checked, as for `opacity`), written as a value: Figma cannot bind it |
 | all | `gridChildHorizontalAlign`, `gridChildVerticalAlign` | `MIN` `CENTER` `MAX` `AUTO`: how a child of a `GRID` layer sits in its cell. Only on a child of a `GRID` |
 | all | `layoutPositioning` | `AUTO` `ABSOLUTE`. Only on a child of a layer with a layout |
 | all | `x`, `y` | a dimension, written as a value: Figma cannot bind it. Not on the root, which Toghen places; on a child of a layer with a layout only with `layoutPositioning=ABSOLUTE` |
@@ -230,7 +230,7 @@ FRAME Card {
 }
 ```
 
-A bare number is refused, as on a dimension. `effects` and `effectStyle` on one layer are refused together, naming both: the style sets the effects the field sets. Figma draws a shadow's spread only on a frame with a visible fill that clips its content (measured §7). A background blur, noise, texture and glass are not written.
+A bare number is refused, as on a dimension. `effects` and `effectStyle` on one layer are refused together, naming both: the style sets the effects the field sets. Figma draws a shadow's spread only on a frame with a visible fill that clips its content ([measured](https://codeberg.org/Toghen/figma/src/branch/main/.reference/figma/measured_behaviour.md#7-component-sets-slots-and-layout)). A background blur, noise, texture and glass are not written.
 
 **Layout grids.** `layoutGrids` holds one child node per grid, named by its pattern, its fields as properties:
 
@@ -251,7 +251,7 @@ FRAME Page {
 | `COLUMNS`, `ROWS` | `MIN`, `MAX` | `count`, `gutterSize`, `offset`, `sectionSize` |
 | `GRID` | none | `sectionSize` |
 
-Each field it takes is required but `offset`, which is 0 when left out. `count` is a `number` token or a whole number of at least 1; `gutterSize`, `offset` and `sectionSize` are dimensions, a token or a `(literal)` number. A token is bound. A field the grid's alignment does not take is refused with its line, since Figma refuses to bind it there (`STRETCH` refuses `sectionSize`, `CENTER` `offset`, a square grid all but `sectionSize`; measured §14). `color` is a colour token, written as its value since Figma cannot bind it, or a `(literal)` colour; a grid that names none is red at 10%.
+Each field it takes is required but `offset`, which is 0 when left out. `count` is a `number` token or a whole number of at least 1; `gutterSize`, `offset` and `sectionSize` are dimensions, a token or a `(literal)` number. A token is bound. A field the grid's alignment does not take is refused with its line, since Figma refuses to bind it there (`STRETCH` refuses `sectionSize`, `CENTER` `offset`, a square grid all but `sectionSize`; [measured](https://codeberg.org/Toghen/figma/src/branch/main/.reference/figma/measured_behaviour.md#14-property-roster-probes)). `color` is a colour token, written as its value since Figma cannot bind it, or a `(literal)` colour; a grid that names none is red at 10%.
 
 ## Values
 
@@ -399,7 +399,7 @@ Axes fold in the vocabulary's order, so an earlier axis folds first. Put variant
 
 A part that a modifier varies keeps its own variable, and its name passes. The check reads every file's `layout=parts` before it checks any name, so a file with `layout=parts` keeps its parts whatever order the files come in.
 
-The command line checks the files before it plans the variables, so the sync learns the layout from the check. A sync that did not check the file folds the component, and a build of a `layout=parts` file then stops, as a reference to a missing variable does. The fold is tested against the Figma mock, and ran in a real file on 13 October 2026 (guide, *Run in a real file*).
+The command line checks the files before it plans the variables, so the sync learns the layout from the check. A sync that did not check the file folds the component, and a build of a `layout=parts` file then stops, as a reference to a missing variable does. The fold is tested against the Figma mock, and ran in a real file on 13 October 2026; the [guide](./guide.md#choose-how-parts-become-variables) says what the file held.
 
 ### Bindings from a group
 
@@ -459,10 +459,20 @@ The checks run in stages that share one report, and a stage that cannot run says
 1. **Reading.** kdlet reads the file, and Toghen reads its five words. A reserved word with the wrong shape, a guard out of scope, a property written twice on a node, a `when` outside a layer, a `define` that is not at the top: kdlet's. The rules under [Top-level nodes](#top-level-nodes), [Properties](#properties) and [Exclusions](#exclusions-and-inclusions): Toghen's.
 2. **Axes from the tokens**, when the file names a token group: its parts, laid out as the file asks, against the design system.
 3. **The document against the axes.** Every guard reads only variant axes and lists only values they have; every `exclude` and `include` names an axis with one of its values; the default member is built; the binding plan of each group the file names is worked out.
-4. **Each member**, after kdlet evaluates it. A problem kdlet finds (a missing value, an unknown tag, an unknown parameter) stops that member's checks. Then the tree: an unknown field for the layer's kind, a value of the wrong kind, an unknown enum value, a bare number or colour where a `(literal)` is wanted, a structured field written as a property; a duplicate address; `GRID` layout needs `gridRowSizes` and `gridColumnSizes`, forbids `primaryAxisAlignItems`, `counterAxisAlignItems` and `itemSpacing`, and every child has `grid`, whose cells are all among the tracks those list; a `FLEX` track on an axis the grid hugs; any other layout forbids the four grid fields and a child's `grid`; a `SLOT` is never `GRID`; `layoutWrap`, `counterAxisAlignContent` and `counterAxisSpacing` need a `HORIZONTAL` or `VERTICAL` layer, a cell alignment a `GRID` parent, `layoutPositioning` and a sizing of `FILL` a parent with a layout (what fills an instance's slot has the slot's), a sizing of `HUG` on a `FRAME` or a `SLOT` a `layoutMode` of its own (a `LINE` never hugs), and `x` or `y` a layer that is not the root and is not placed by its parent's layout; an `INSTANCE` names its `component`; the root is one `FRAME`, does not fill a parent it does not have and carries no `grid`; wiring, where `(property)` on `visible` names a `BOOLEAN`, on `characters` a `TEXT`, on `component` an `INSTANCE_SWAP`, never on the root; a `SLOT` layer and a `SLOT` property match one to one; no field a text style also sets stands beside `textStyle`, and a literal `maxLines` is a whole number of at least 1; `#null` or a number below 0 on a `width` or `height`; a `width` or `height` bound to a token, written or from `tokens=`, beside `HUG` or `FILL` on its axis, or beside a text's `textAutoResize` that sizes that axis (`HEIGHT` or `WIDTH_AND_HEIGHT` for a height, `WIDTH_AND_HEIGHT` for a width), since a bound size is a fixed size and the target would settle on one of the two: `FRAME "Chip": "height" is bound to {chip.height} while layoutSizingVertical=HUG: a bound height is a fixed size; write layoutSizingVertical=HUG and drop the height token, or keep the token and drop HUG`; and a `HORIZONTAL` or `VERTICAL` frame that hugs an axis every child in its flow fills, since nothing is left to size it and the target sets one of the two back: `FRAME "Face" fills the width of FRAME "Card", which hugs it: a frame cannot hug children that only fill it; give "Card" a fixed width, or a child a width of its own`.
+4. **Each member**, after kdlet evaluates it. A problem kdlet finds (a missing value, an unknown tag, an unknown parameter) stops that member's checks. Then the tree:
+   - **Fields and values.** Refused: a field the layer's kind does not have, a value of the wrong kind, an unknown enum value, a bare number or colour where a `(literal)` is wanted, a structured field written as a property, and `#null` or a number below 0 on a `width` or `height`. A literal `maxLines` is a whole number of at least 1. No field a text style also sets stands beside `textStyle`.
+   - **Addresses.** No two layers of a member have one.
+   - **The root** is one `FRAME`. It does not fill a parent it does not have, and carries no `grid`.
+   - **A grid.** A `GRID` layer needs `gridRowSizes` and `gridColumnSizes`, and takes no `primaryAxisAlignItems`, `counterAxisAlignItems` or `itemSpacing`. Every child has `grid`, whose cells are all among the tracks those list. There is no `FLEX` track on an axis the grid hugs. Any other layout takes none of the four grid fields, and its children no `grid`. A `SLOT` is never `GRID`.
+   - **What a layout must allow.** `layoutWrap`, `counterAxisAlignContent` and `counterAxisSpacing` need a `HORIZONTAL` or `VERTICAL` layer; a cell alignment a `GRID` parent; `layoutPositioning` and a sizing of `FILL` a parent with a layout (what fills an instance's slot has the slot's); a sizing of `HUG` on a `FRAME` or a `SLOT` a `layoutMode` of its own, and a `LINE` never hugs; `x` or `y` a layer that is not the root and is not placed by its parent's layout.
+   - **Wiring.** `(property)` on `visible` names a `BOOLEAN`, on `characters` a `TEXT`, on `component` an `INSTANCE_SWAP`, and never stands on the root. A `SLOT` layer and a `SLOT` property match one to one. An `INSTANCE` names its `component`.
+   - **A bound size is a fixed size**, and the target would settle on one of the two. So a `width` or `height` bound to a token, written or from `tokens=`, does not stand beside `HUG` or `FILL` on its axis, nor beside a text's `textAutoResize` that sizes that axis (`HEIGHT` or `WIDTH_AND_HEIGHT` for a height, `WIDTH_AND_HEIGHT` for a width): `FRAME "Chip": "height" is bound to {chip.height} while layoutSizingVertical=HUG: a bound height is a fixed size; write layoutSizingVertical=HUG and drop the height token, or keep the token and drop HUG`.
+   - **Something must size a frame that hugs.** A `HORIZONTAL` or `VERTICAL` frame does not hug an axis that every child in its flow fills, since the target sets one of the two back: `FRAME "Face" fills the width of FRAME "Card", which hugs it: a frame cannot hug children that only fill it; give "Card" a fixed width, or a child a width of its own`.
 5. **All members together.** Every `BOOLEAN`, `TEXT` and `INSTANCE_SWAP` property is wired by some layer of some member.
 6. **Names against the design system**, by `toghen-figma check` and by the plugin's check before a sync: every token and style a file names is in the design system, is not one the sync skips (the second of two tokens with one name in Figma, say), and is not a part the fold took into its rest's variable ([How parts become variables](#how-parts-become-variables)). What only Figma holds, such as a variable that is ambiguous between collections, is the dry run's.
-7. **What Figma does not hold**, by the run into Figma, dry or real, before it writes: two layers in one cell of a grid, a `width` or `height` below 0.01, and a preferred value by name. FigCraft holds all three, but for a size between 0 and 0.01, which it makes 0.01, so every run writes it again.
+7. **What the target does not hold**, by the run, dry or real, before it writes.
+   - Into Figma: two layers in one cell of a grid, a `width` or `height` below 0.01, and a preferred value by name. FigCraft holds all three, but for a size between 0 and 0.01, which it makes 0.01, so every run writes it again.
+   - Into FigCraft: `textTruncation`, `textCase=SMALL_CAPS_FORCED`, `strokeCap=TRIANGLE_FILLED`, a component or a preferred value by a Figma key, and a token as the default of a `TEXT` or `BOOLEAN` property. Figma holds them all. The lines are in the [reference](./reference.md#into-figcraft).
 
 A **warning**, found per member: a declared `BOOLEAN`, `TEXT` or `INSTANCE_SWAP` property wired to nothing in that member. It is sometimes what a `when` means, and it is also how a property goes dead by accident. A warning does not stop anything; an error builds nothing.
 
@@ -470,7 +480,7 @@ A problem with one paint in `fills` or `strokes` points at the node and not at t
 
 ## Worked examples
 
-**The running example's button, with axes from its parts.** Its subgroups use three axes of the vocabulary. `variant` and `state` fold, so each member pins them on its root. `selection` stays in the path, so its members bind the `selected` part group. The file is the running example's `button.component.kdl`, and the axes and members below are what the test mock gives for it.
+**The running example's button, with axes from its parts.** Its subgroups use three axes of the vocabulary. `variant` and `state` fold, so each member pins them on its root. `selection` stays in the path, so its members bind the `selected` part group. The file is the running example's `button.component.kdl`, and the axes and members below are those `toghen-figma members` gives for it, set out as text.
 
 ```kdl
 component Button tokens="{button}"
@@ -648,7 +658,7 @@ artboard "Button reference" {
 | `artboard <Name> { … }` | any number | An artboard file, the same way |
 | `guard`, `define` | any number | kdlet's, shared by every body, as its scope gives |
 
-**A body is read as its file would be.** The reader hands each body, with the shared `guard` and `define` nodes, to the reader of a component file or of an artboard file, at the lines and columns it has in the blueprint. Every check under [What is checked](#what-is-checked) and [Artboard files](#artboard-files) applies, and every problem points at the blueprint's own line. A shared `guard` or `define` is read with every body, so it is checked by each, and a problem with it is said once. On the plugin's screen nothing supplies an artboard's inputs, so a body that reads `(input)` is refused there, as a missing input.
+**A body is read as its file would be.** The reader hands each body, with the shared `guard` and `define` nodes, to the reader of a component file or of an artboard file, at the lines and columns it has in the blueprint. So a body starts on the line after its `{`: written on the header's own line, it is refused with `component needs its name as its only argument`. Every check under [What is checked](#what-is-checked) and [Artboard files](#artboard-files) applies, and every problem points at the blueprint's own line. A shared `guard` or `define` is read with every body, so it is checked by each, and a problem with it is said once. On the plugin's screen nothing supplies an artboard's inputs, so a body that reads `(input)` is refused there, as a missing input.
 
 **Refused**, each with its line:
 
@@ -657,7 +667,7 @@ artboard "Button reference" {
 - a word that is none of the blueprint's, nor `guard` or `define`;
 - a body with its own header line (a `component` or `artboard` node inside the braces);
 - two `component` bodies of one name, or two `artboard` bodies of one name;
-- inside a body, whatever its file refuses: `each` in a component body, as today.
+- inside a body, whatever its file refuses, such as `each` in a component body.
 
 **What a blueprint needs** is listed from what it reads: the `tokens` line, the `library` names, and every component its bodies name, once each, with where it is first named: `component=` on an `INSTANCE`, an `INSTANCE_SWAP` property's default, and a `(key)"…"` on either or in a `set`, listed as a key. A name a `component` body of the same blueprint defines is satisfied by it. A body that does not read names nothing. The shape is the [reference's](./reference.md#blueprintneedsblueprint-blueprintneeds).
 
