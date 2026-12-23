@@ -1431,6 +1431,32 @@ FRAME Page layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical=H
   });
 });
 
+describe('a token written as its value', () => {
+  for (const [kind, head] of [
+    ['component', 'component Tile\nproperties {\n    VARIANT Tone calm\n}\n'],
+    ['artboard', 'artboard Tile\n'],
+  ])
+    it(`is said by the run as its dry run said it: ${kind}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        const name = `tile.${kind}.kdl`;
+        const run = async (size: string, ...flags: string[]): Promise<string[]> => {
+          const text = `${head}FRAME Tile {\n    FRAME Dot x="{spacing.${size}}"\n}\n`;
+          const result = await sync(fake, flags, { [join(here, name)]: text }, [name]);
+          assert.equal(result.code, 0, result.stdout + result.stderr);
+          return (result.stdout + result.stderr).split('\n').filter((line) => /"x" of "Tile.*will not follow the token/.test(line));
+        };
+        assert.equal((await run('sm')).length, 1, 'the run that makes it');
+        const dry = await run('md', '--dry-run');
+        assert.equal(dry.length, 1);
+        assert.deepEqual(await run('md'), dry, 'the run that changes it');
+        assert.deepEqual(await run('md'), []);
+      } finally {
+        await fake.close();
+      }
+    });
+});
+
 describe("FigCraft's layers as Figma nodes", () => {
   const node = (fields: Partial<FcNode> & { id: number; type: string; name: string }): FcNode => fields as FcNode;
 

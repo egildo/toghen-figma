@@ -37,7 +37,7 @@ import {
   type Applied,
   type AppliedArtboard,
 } from '../main/components/apply.js';
-import { effectsOf, gradientPaint, layoutGridOf, literalBlur, withAlias } from '../main/components/fieldWriter.js';
+import { effectsOf, gradientPaint, layoutGridOf, literalBlur, plannedValueLines, withAlias } from '../main/components/fieldWriter.js';
 import { reportedOf, stampReceipts, type Written } from '../main/components/receipt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
@@ -948,7 +948,11 @@ export function figcraftWriter(to: Target) {
       made.map(({ ref, layer, is }) => ({ id: idOf(results, ref), layer, is: is ?? {} })),
       'Toghen stamps',
     );
-    return { setId: String(setId), created: step.members.map((member) => member.name), warnings: [] };
+    return {
+      setId: String(setId),
+      created: step.members.map((member) => member.name),
+      warnings: plannedValueLines(step.component.name, resolved, [step]),
+    };
   }
 
   /** An artboard that does not exist yet: its frame and its layers, in one batch. */
@@ -978,7 +982,11 @@ export function figcraftWriter(to: Target) {
       wrote.push(...filled.map(({ ref, layer }) => ({ id: idOf(placed, ref), layer, is: {} })));
     }
     await stampAll(target, await target.scene(), wrote, 'Toghen stamps');
-    return { frameId: String(idOf(results, frame)), created: [...made, ...filled].map(({ layer }) => layer.address), warnings: [] };
+    return {
+      frameId: String(idOf(results, frame)),
+      created: [...made, ...filled].map(({ layer }) => layer.address),
+      warnings: plannedValueLines(step.member.name, resolved, [step]),
+    };
   }
 
   /**
@@ -987,7 +995,8 @@ export function figcraftWriter(to: Target) {
    */
   async function updateSteps(rootId: string, steps: Step[], desired: Desired, resolved: Resolved, artboard: boolean): Promise<Updated> {
     const spec = desired.component;
-    const result: Updated = { created: [], updated: [], deleted: [], warnings: [] };
+    // Said as a dry run says it: the values written where a token does not bind.
+    const result: Updated = { created: [], updated: [], deleted: [], warnings: plannedValueLines(spec.name, resolved, steps) };
     const build = buildOf(resolved, spec);
     const wrote: Wrote[] = [];
     let scene = await target.scene();
