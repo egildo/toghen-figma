@@ -135,7 +135,7 @@ export function readComponentFile(text: string, source?: DesignSource, inputs?: 
   // design system. Until they are known the axes are not, so a file whose axes cannot be filled
   // is not checked against them: it would be told about guards and exclusions that are not wrong.
   const axes = resolveAxes(component, source, read.componentLoc);
-  // The same goes for the token groups: what `tokens=` infers from is stored on the component, for the script and the plugin, which have no design system.
+  // The same goes for the token groups: what `tokens=` infers from is stored on the component, and the engine lays it from there.
   const problems = [
     ...read.problems.map((problem) => withPartHint(problem, component)),
     ...axes,

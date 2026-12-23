@@ -4,10 +4,8 @@
  * A layer that names a group (`tokens="{button}"`) gets the fields the group's keys imply, written
  * as if the file had said them, so every existing check applies to them. What each key implies was
  * worked out where the design system is (`groups.ts`, which holds the table) and travels on the
- * component as a `GroupPlan`; this runs in both runtimes, since only an evaluated layer knows which
- * fields a `when` already wrote, and those win. It is kept small on purpose: it is in every printed
- * script, whether or not the component names a group. It holds no Figma API and nothing from
- * `@toghen/lib`.
+ * component as a `GroupPlan`; this lays it, since only an evaluated layer knows which fields a `when`
+ * already wrote, and those win. It holds no Figma API and nothing from `@toghen/lib`.
  */
 
 import { planKey } from './axes.js';

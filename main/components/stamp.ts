@@ -3,8 +3,8 @@
  *
  * The Figma file is a target of the token file, and Toghen keeps what it wrote there on each object it wrote: a
  * stamp, in shared plugin data in the `toghen` namespace, the one the plugin already uses on the document root.
- * Shared rather than private, because the script an agent runs and the plugin are different plugins and both must
- * read the stamps. A stamp says what the object is and, for each field Toghen owns, a hash of what Figma reported
+ * Shared rather than private: private data belongs to one plugin's id, and shared data is read by its namespace, by
+ * another plugin and over REST. A stamp says what the object is and, for each field Toghen owns, a hash of what Figma reported
  * right after the write: a receipt, never the value. Kept on the object, it cannot be carried onto another one.
  *
  * Deleting a set and building it again changes its key and breaks every instance of it, so the durable behaviour

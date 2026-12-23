@@ -221,7 +221,7 @@ export interface Component {
 
 /**
  * What a group binds, worked out from its keys by the reader (`groups.ts`) so that the engine only
- * has to lay it over the evaluated layers (`bindings.ts`). Plain JSON, and small: it travels in the script.
+ * has to lay it over the evaluated layers (`bindings.ts`). Plain JSON, kept on the component.
  */
 export interface GroupPlan {
   /** For a `TEXT`. */

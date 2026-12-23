@@ -442,7 +442,7 @@ async function summarize(templates: readonly KeptTemplate[]): Promise<TemplatesP
         .map((property) => ({ name: property.name, type: property.type })),
       tokenGroups: Object.keys(component?.groups ?? {}),
       builtInto: sets.get(template.name) ?? null,
-      // Nothing compares a set with its file yet: a dry run re-applies every declared field whether or not it changed.
+      // A dry run of the build would say it, planning only what differs; this lists the files and runs none.
       differs: null,
       problems: read.problems.filter((problem) => problem.severity === 'error').map((problem) => describe(template.fileName, problem)),
     };

@@ -55,7 +55,9 @@ function refuseUnbuilt(desired: Desired, steps: Step[], resolved: Resolved): voi
 /**
  * What Figma's own writer does not build. A preferred value by name: Figma takes preferred values by published key, and
  * whether it takes a resolved component's key, a local one's included, waits for a measurement in the desktop app. Two
- * layers in one cell of a grid, and a size below 0.01, which FigCraft holds and Figma throws at (typed).
+ * layers in one cell of a grid, which FigCraft holds and Figma throws at (typed). A size below 0.01, which Figma throws
+ * at too, and FigCraft takes and rounds to two decimals: 0.005 becomes 0.01, and 0.001 becomes 0 (measured 24 December
+ * 2026, 0.21.0).
  */
 function refusedInFigma(desired: Desired): string[] {
   const lines: string[] = [];

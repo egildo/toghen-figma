@@ -1,9 +1,10 @@
 /**
  * What the Figma-side engine is given, what it plans, and what it reports.
  *
- * These are the contract between the command that prints a script and the engine
- * the script runs, so they are plain JSON and free of any Figma type. The shapes
- * are owned by `reference.md`, *Component files*.
+ * These are the contract between what reads a component file, the engine that builds
+ * it, and what shows its report (the command line and the plugin's screen), so they
+ * are plain JSON and free of any Figma type. The shapes are owned by `reference.md`,
+ * *Component files*.
  */
 
 import type { Component, Layer, Member, Property } from './model.js';

@@ -2131,7 +2131,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **An instance inside a component gets its old size as an override when it is swapped**, and no command of FigCraft undoes it.
 - **A layer that is turned and fills grows with each write.**
 - **A field the file drops keeps its value**, so an old `layoutMode` goes on placing the children, and an old `ABSOLUTE` or `FILL` can make a patch repeat.
-- **A width or a height between 0 and 0.01** becomes 0.01 in FigCraft and is written on every run.
+- **A width or a height with more than two decimals** is rounded by FigCraft, 0.005 to 0.01, 0.001 to 0 and 10.125 to 10.13, and is written on every run.
 - **A text that hugs its width and is fixed in height**, in a file that says both, is a state FigCraft does not take, and is patched on every run.
 - **A plain width beside HUG or FILL on the same axis** says two things. It reads as drift, or is patched on every run.
 

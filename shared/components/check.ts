@@ -1,7 +1,7 @@
 /**
  * Toghen's own checks on the tree kdlet returns for one member.
  *
- * kdlet has checked what is its own: that every node is one of the four layer
+ * kdlet has checked what is its own: that every node is one of the five layer
  * kinds, that every reference and tag resolves, that every `when` names a guard.
  * What is left is Figma's: which fields a kind takes, and whether a field's value
  * has the form that field wants. A value arrives as kdlet keeps it: plain JSON, a

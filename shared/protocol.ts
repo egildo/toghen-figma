@@ -520,7 +520,7 @@ export type Command =
   | { type: 'GET_SELECTION'; payload: Record<string, never> }
   /**
    * Make Figma agree with one component file, given as its text and its name. The plugin reads,
-   * evaluates, validates, plans and applies; the Templates pane's build goes through the same entry.
+   * evaluates, validates, plans and applies; the Build pane goes through the same entry.
    * `inputs` is the data an artboard file reads with `(input)`: the tokens of the document the command line
    * resolved, nested by path, each leaf its resolved `$value`. A component file ignores it.
    */

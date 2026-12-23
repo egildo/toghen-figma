@@ -1,7 +1,7 @@
 /**
  * The one way a component file reaches Figma: its text and its file name.
  *
- * The command line sends them, and the Templates pane keeps them in the file and
+ * The command line sends them, and the Build pane keeps them in the file and
  * sends them again; both end here. The plugin reads the KDL, evaluates it with
  * kdlet once per member, validates, and then snapshots, diffs and applies
  * (`run.ts`). A problem with the file is a `ComponentRunError` whose reasons are

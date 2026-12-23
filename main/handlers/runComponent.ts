@@ -11,7 +11,7 @@ type CheckComponentsCommand = Extract<Command, { type: 'CHECK_COMPONENTS' }>;
 type FinishComponentsCommand = Extract<Command, { type: 'FINISH_COMPONENTS' }>;
 
 /**
- * Runs one component file, given as text and a name: the entry the Templates pane's build uses too (`components/file.ts`).
+ * Runs one component file, given as text and a name: the entry the Build pane uses too (`components/file.ts`).
  *
  * The engine stops with a `ComponentRunError` before its first write for everything it can foresee
  * (a file that does not read, a name that does not resolve, a set that is not ours, a step that breaks
