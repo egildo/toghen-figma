@@ -69,23 +69,22 @@ export function tokenModel(state) {
   const base = new Map();
   for (const token of byPath.values()) base.set(token.path, dotOfReport(token.report));
 
-  // Upstream: it agrees, and something it points to, at any distance, has drifted.
+  // Upstream: it agrees, and something it points to, at any distance, has drifted. Walked from the drifted tokens to
+  // those that refer to them, each met once, since contexts together may point both ways. Each keeps the token it was
+  // met from: the one it points to on the way to the drift.
   const upstream = new Map();
-  const driftsUpstream = (path, seen = new Set()) => {
-    if (upstream.has(path)) return upstream.get(path);
-    if (seen.has(path)) return false;
-    seen.add(path);
-    const refs = byPath.get(path)?.graph?.references ?? [];
-    const answer = refs.some((ref) => base.get(ref) === 'drifted' || driftsUpstream(ref, seen));
-    upstream.set(path, answer);
-    return answer;
-  };
+  const met = [...byPath.keys()].filter((path) => base.get(path) === 'drifted');
+  for (const path of met) {
+    for (const from of byPath.get(path)?.graph?.referencedBy ?? []) {
+      if (upstream.has(from)) continue;
+      upstream.set(from, path);
+      met.push(from);
+    }
+  }
   for (const token of byPath.values()) {
     const own = base.get(token.path);
-    token.dot = own === 'none' && driftsUpstream(token.path) ? 'upstream' : own;
-    if (token.dot === 'upstream') {
-      token.upstreamOf = (token.graph?.references ?? []).find((ref) => base.get(ref) === 'drifted' || upstream.get(ref));
-    }
+    token.dot = own === 'none' && upstream.has(token.path) ? 'upstream' : own;
+    if (token.dot === 'upstream') token.upstreamOf = upstream.get(token.path);
   }
 
   const counts = { total: byPath.size, drifted: 0, absent: 0, unread: 0 };

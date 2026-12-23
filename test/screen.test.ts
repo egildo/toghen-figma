@@ -170,6 +170,38 @@ describe("a collection's dot reads every state the Tokens pane reads, the same w
   });
 });
 
+describe('drift upstream is found whatever order the document lists its tokens in', () => {
+  // `a` points at `b` in one context and at `c` in another, and `b` at `a` in a third: no context holds a cycle, the graph does.
+  const references: Record<string, string[]> = { a: ['b', 'c'], b: ['a'], c: [] };
+  const upstreamIn = (order: string[]) => {
+    const graph = {
+      modes: ['light'],
+      tokens: order.map((name) => ({
+        path: `ds.${name}`,
+        type: 'color',
+        valueByMode: { light: '#111111' },
+        references: references[name].map((to) => `ds.${to}`),
+        referencedBy: order.filter((from) => references[from].includes(name)).map((from) => `ds.${from}`),
+      })),
+    };
+    const reports = order.map((name) => report(`ds.${name}`, name === 'c' ? 'drifted' : 'current'));
+    const { byPath } = tokens.tokenModel({ tokenGraph: graph, inspection: { tokens: reports } });
+    return ['a', 'b', 'c'].map((name) => [byPath.get(`ds.${name}`).dot, byPath.get(`ds.${name}`).upstreamOf]);
+  };
+
+  for (const order of [
+    ['a', 'b', 'c'],
+    ['b', 'a', 'c'],
+  ])
+    it(`${order.join(', ')}: each names the token on the way to the drift`, () => {
+      assert.deepEqual(upstreamIn(order), [
+        ['upstream', 'ds.c'],
+        ['upstream', 'ds.a'],
+        ['drifted', undefined],
+      ]);
+    });
+});
+
 describe('Cancel leaves the screen busy until the run says it is over', () => {
   it('stays running, with Execute off, until OPERATION_COMPLETE', () => {
     const surface = make('tg-results');
