@@ -258,6 +258,8 @@ function initResponses() {
           // The plan before a Plan that failed is still held, and it is not what was asked.
           ...(commandType.startsWith('PLAN_') ? { planAsked: null } : {}),
         });
+        // The Build pane shows an overrides map as it sends it, and this one was not saved.
+        if (commandType === 'SET_BUILD_OVERRIDES') send({ type: 'GET_LOCK', payload: {} });
         break;
       }
       default:

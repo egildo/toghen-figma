@@ -615,6 +615,55 @@ describe("a component run's rows and counts say all it did, once (R14)", () => {
   });
 });
 
+describe("Build's overrides map keeps every edit, however soon the next one comes", () => {
+  const lock = { libraries: {}, overrides: { a: '1', b: '2', c: '3' } };
+  const stage = (held: object | null) => {
+    state.setState({
+      ...loaded({}),
+      activePanel: 'build',
+      status: 'idle',
+      templates: { templates: [], lookedAt: at('10:00') },
+      lock: held,
+    });
+    sent.length = 0;
+  };
+  const maps = () => sent.filter((command) => command.type === 'SET_BUILD_OVERRIDES').map((command: any) => command.payload.overrides);
+  /** Presses Add with the two fields holding `from` and `to`. */
+  const add = (from: string, to: string) => {
+    const pane = mount('tg-pane-build');
+    pane.querySelector('#ov-from').value = from;
+    pane.querySelector('#ov-to').value = to;
+    fire(pane, 'click', '[data-action="override-add"]');
+  };
+
+  it('two removals with no answer between them, and an addition after', () => {
+    stage(lock);
+    const pane = mount('tg-pane-build');
+    fire(pane, 'click', '[data-action="override-remove"]', { dataset: { key: 'a' } });
+    fire(pane, 'click', '[data-action="override-remove"]', { dataset: { key: 'b' } });
+    add('d', '4');
+    assert.deepEqual(maps(), [{ b: '2', c: '3' }, { c: '3' }, { c: '3', d: '4' }]);
+  });
+
+  it('nothing is added before the lock is read, which would send a map without what it holds', () => {
+    stage(null);
+    add('d', '4');
+    assert.deepEqual(maps(), []);
+    assert.match(draw('tg-pane-build', state.getState()), /data-action="override-add" disabled/);
+    receive('LOCK', lock);
+    assert.doesNotMatch(draw('tg-pane-build', state.getState()), /data-action="override-add" disabled/);
+  });
+
+  it('a map that could not be saved is read again', () => {
+    stage(lock);
+    receive('ERROR', { message: 'The lock is too large to keep', commandType: 'SET_BUILD_OVERRIDES' });
+    assert.deepEqual(
+      sent.map((command) => command.type),
+      ['GET_LOCK'],
+    );
+  });
+});
+
 describe('the popover takes focus when it opens and gives it back when it closes', () => {
   it('to the dot that opened it', async () => {
     const { openPopover } = await screen('components/popover.js');
