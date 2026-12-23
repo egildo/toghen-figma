@@ -31,8 +31,8 @@ importers:
         specifier: 2.5.15
         version: 2.5.15
       '@figma/plugin-typings':
-        specifier: ^1.142.0
-        version: 1.142.0
+        specifier: ^1.143.0
+        version: 1.143.0
       '@toghen/ui':
         specifier: ^0.2.0
         version: 0.2.0
@@ -408,8 +408,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@figma/plugin-typings@1.142.0':
-    resolution: {integrity: sha512-Loa9P4bUZi/pQejic8OYQSU4Zz9izJdIiDUkkKddq5Bfc5JPRV6pCeg3C8owovbX9lKshaFym86PlMhKZgLeBw==}
+  '@figma/plugin-typings@1.143.0':
+    resolution: {integrity: sha512-7oP0XwTiuAuQPRNmuPX4PeRP5fjLMnRZ6Ed7Ybr61JoW9Os04Eml/XqYE3kyvohcFQfYXsRK5sqCLaKzc8qnZg==}
 
   '@toghen/lib@0.2.2':
     resolution: {integrity: sha512-yFnM44VjAcvrTdswphNxEf3J+uuqAzhzuZ6I5PX6XKqUQnMKWJmDHZLrSyJnMJlBEvJNvta81GdEBw8z5OgzWg==}
@@ -679,7 +679,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@figma/plugin-typings@1.142.0': {}
+  '@figma/plugin-typings@1.143.0': {}
 
   '@toghen/lib@0.2.2':
     dependencies:

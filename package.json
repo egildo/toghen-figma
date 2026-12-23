@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
-    "@figma/plugin-typings": "^1.142.0",
+    "@figma/plugin-typings": "^1.143.0",
     "@toghen/ui": "^0.2.0",
     "@types/node": "^24.1.0",
     "@types/ws": "^8.18.2",

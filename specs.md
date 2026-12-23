@@ -737,7 +737,7 @@ Figma gives `clientStorage` 5 MB per plugin, on the user's own machine, not sync
 
 > The format, its checks and the expansion into members are in `shared/components/`, and need no Figma. The engine in `main/components/` creates a set that does not exist and reconciles one that does; it is proved against the mock and in a real file. Reverts are not built. The command line sends each file to the plugin, which runs the engine (see *The command line*).
 >
-> The API calls the engine relies on were checked in `@figma/plugin-typings` 1.139.0, and the package typechecks against 1.142.0 since 23 October 2026. The operation order comes from scripts a consumer wrote by hand against the Plugin API, recorded in [measured behaviour](.reference/figma/measured_behaviour.md#7-component-sets-slots-and-layout).
+> The API calls the engine relies on were checked in `@figma/plugin-typings` 1.139.0, and the package typechecks against 1.143.0 since 23 December 2026. The operation order comes from scripts a consumer wrote by hand against the Plugin API, recorded in [measured behaviour](.reference/figma/measured_behaviour.md#7-component-sets-slots-and-layout).
 
 ### The problem it answers
 
