@@ -333,6 +333,77 @@ describe('component files into FigCraft, end to end', () => {
     }
   });
 
+  it('lets the variables of an effect or a layout grid go before it writes others there, which FigCraft would keep', async () => {
+    const fake = await startFakeFigcraft();
+    const resolver = JSON.parse(readFileSync(join(here, 'fixtures/sample.resolver.json'), 'utf8'));
+    const glow = (radius: string, offsetY: string) => ({
+      $type: 'shadow',
+      $value: {
+        color: { colorSpace: 'srgb', components: [0, 0, 0], alpha: 0.2 },
+        offsetX: { value: 0, unit: 'px' },
+        offsetY,
+        blur: radius,
+        spread: { value: 0, unit: 'px' },
+      },
+    });
+    resolver.sets.primitives.sources[0].glow = {
+      one: glow('{spacing.xs}', '{spacing.sm}'),
+      two: glow('{spacing.md}', '{spacing.lg}'),
+    };
+    const card = (effects: string, gutter: string) =>
+      `component Card\nFRAME Card width=(literal)200 height=(literal)120 {\n    effects ${effects}\n    layoutGrids {\n        COLUMNS alignment=STRETCH count=(literal)4 gutterSize=${gutter} offset=(literal)0\n    }\n}\n`;
+    const page = (effects: string) =>
+      `artboard Page\nFRAME Page layoutMode=VERTICAL {\n    INSTANCE One component=Card {\n        effects ${effects}\n    }\n}\n`;
+    const run = async (effects: string, gutter: string, shown = '(literal)3') => {
+      const ran = await sync(
+        fake,
+        [],
+        {
+          [join(here, 'fixtures/sample.resolver.json')]: JSON.stringify(resolver),
+          [join(here, 'fixtures/figcraft/card.component.kdl')]: card(effects, gutter),
+          [join(here, 'fixtures/figcraft/page.artboard.kdl')]: page(shown),
+        },
+        ['fixtures/figcraft/card.component.kdl', 'fixtures/figcraft/page.artboard.kdl'],
+      );
+      assert.equal(ran.code, 0, ran.stdout + ran.stderr);
+      return ran.stdout;
+    };
+    const variable = (name: string) => fake.tabs[0].variables.find((v) => v.name === name)!.id;
+    const bound = (node: Layer) =>
+      Object.fromEntries(Object.entries(node.boundVariables ?? {}).filter(([field]) => /^(effects|layoutGrids)\//.test(field)));
+    const main = () => named(fake, 'COMPONENT', 'Card');
+    try {
+      await run('"{glow.one}" "{glow.two}"', '"{spacing.sm}"');
+      const two = {
+        'effects/1/radius': variable('spacing/md'),
+        'effects/1/offsetY': variable('spacing/lg'),
+      };
+      const one = {
+        'effects/0/radius': variable('spacing/xs'),
+        'effects/0/offsetY': variable('spacing/sm'),
+      };
+      assert.deepEqual(bound(main()), { ...one, ...two, 'layoutGrids/0/gutter': variable('spacing/sm') });
+      // An instance starts with its main's variables; the file's own blur has none.
+      assert.deepEqual(bound(named(fake, 'INSTANCE', 'One')), { 'layoutGrids/0/gutter': variable('spacing/sm') });
+      const settled = async (effects: string, gutter: string, shown?: string) =>
+        assert.doesNotMatch(await run(effects, gutter, shown), /[1-9]\d* steps?|changed in Figma/);
+      await settled('"{glow.one}" "{glow.two}"', '"{spacing.sm}"');
+
+      // One effect fewer, and another variable: neither the second effect's variables nor the old gutter's stay.
+      await run('"{glow.one}"', '"{spacing.xs}"');
+      assert.deepEqual(bound(main()), { ...one, 'layoutGrids/0/gutter': variable('spacing/xs') });
+      await settled('"{glow.one}"', '"{spacing.xs}"');
+
+      // Values where tokens were: nothing is bound.
+      await run('(literal)4 (literal)5', '(literal)10');
+      assert.deepEqual(bound(main()), {});
+      assert.equal(main().effects[0].radius, 4);
+      await settled('(literal)4 (literal)5', '(literal)10');
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('builds grid layout, wrap, dashes, joins, constraints, blend, a line and text fields, and keeps what FigCraft does not report', async () => {
     const fake = await startFakeFigcraft();
     const run = (flags: string[] = []) => sync(fake, flags, {}, ['fixtures/figcraft/panel.component.kdl']);

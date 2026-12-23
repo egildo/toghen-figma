@@ -528,12 +528,22 @@ function withPins(error: unknown, commands: readonly Command[]): Error {
 }
 
 /**
- * Lets go what a layer holds and a write of these fields would leave: a mode pinned to one collection stays beside the
- * mode of another (measured 23 December 2026, 0.20.0 and 0.21.0).
+ * Lets go what a layer holds and a write of these fields would leave (measured 23 December 2026, 0.20.0 and 0.21.0): a
+ * variable bound under `effects` or `layoutGrids` stays bound when the list is written, over a value and for an effect
+ * the list no longer has, and a mode pinned to one collection stays beside the mode of another. `held` is the layer as
+ * FigCraft reports it, none for one made here. An instance shows its component's variables, and another variant's once
+ * it changes, so those are let go on it too.
  */
-function letGo(batch: Batch, id: number, layer: Layer, held: FcNode, only: ReadonlySet<string>): void {
-  if ('modes' in layer.fields && only.has('modes'))
-    for (const collection of Object.keys(held.variableModes ?? {})) batch.add('variable.setMode', { ids: [id], collection, mode: null });
+function letGo(batch: Batch, build: Build, ref: Ref, layer: Layer, held?: FcNode, only?: ReadonlySet<string>): void {
+  const has = (name: string): boolean => name in layer.fields && (!only || only.has(name));
+  if (has('modes'))
+    for (const collection of Object.keys(held?.variableModes ?? {})) batch.add('variable.setMode', { ids: [ref], collection, mode: null });
+  const lists = ['effects', 'layoutGrids'].filter(has);
+  if (lists.length === 0) return;
+  const main = layer.kind === 'INSTANCE' ? componentOf(build, layer) : undefined;
+  const variants = main?.parent?.type === 'COMPONENT_SET' ? [...main.parent.children] : main ? [main] : [];
+  const bound = new Set([...(held ? [held] : []), ...variants.map(reportedBy)].flatMap((node) => Object.keys(node.boundVariables ?? {})));
+  for (const field of bound) if (lists.includes(field.split('/')[0])) batch.add('variable.bind', { ids: [ref], field, variable: null });
 }
 
 /** What the file declares of the fields FigCraft does not report, as Figma would hold them: a bound one is read from its binding instead. */
@@ -587,14 +597,14 @@ function componentNamed(build: Build, name: string): string | undefined {
 }
 
 /** The component an instance layer shows: as the file names it, or a swap property's default. */
-function componentOf(build: Build, layer: Layer): string {
+function componentOf(build: Build, layer: Layer): ComponentNode {
   const value = layer.fields.component as Value | undefined;
-  if (value?.kind === 'plain' && typeof value.value === 'string') return build.resolved.component({ name: value.value }).id;
+  if (value?.kind === 'plain' && typeof value.value === 'string') return build.resolved.component({ name: value.value });
   if (value?.kind === 'property') {
     const declared = build.spec.properties.find((p) => p.type === 'INSTANCE_SWAP' && p.name === value.name) as
       | (Property & { default: ComponentRef })
       | undefined;
-    if (declared) return build.resolved.component(declared.default).id;
+    if (declared) return build.resolved.component(declared.default);
   }
   throw new Error(`INSTANCE "${layer.address}" names no component to make an instance of`);
 }
@@ -614,7 +624,7 @@ function createCommands(
     layer.kind === 'TEXT'
       ? batch.add('text.create', { text: '', x: 0, y: 0, ...at })
       : layer.kind === 'INSTANCE'
-        ? batch.add('instance.create', { component: Number(componentOf(build, layer)), ...at })
+        ? batch.add('instance.create', { component: Number(componentOf(build, layer).id), ...at })
         : layer.kind === 'LINE'
           ? batch.add('node.create', { type: 'line', ...at })
           : batch.add('frame.create', { ...at, ...(root ? {} : { name }) });
@@ -624,6 +634,7 @@ function createCommands(
   if (layer.kind === 'SLOT') build.slots.push({ ref, name: layer.address });
   // An instance's properties before its fields: a variant switch may resize it, and the size the file states comes after.
   instanceCommands(batch, build, ref, layer);
+  if (layer.kind === 'INSTANCE') letGo(batch, build, ref, layer);
   fieldCommands(batch, build, ref, layer, root);
   if (layer.kind === 'FRAME' || layer.kind === 'SLOT') for (const child of layer.children) createCommands(batch, build, child, ref, made);
   // What fills a new instance's slot goes in the instance's slot layer, which has an id only once the instance is made:
@@ -1033,10 +1044,10 @@ export function figcraftWriter(to: Target) {
           const isRoot = step.nodeId === step.memberId;
           const only = step.kind === 'PATCH_LAYER' ? figcraftResets(layer, withResets(layer, step.fields)) : new Set(['component']);
           const id = Number(step.nodeId);
-          if (step.kind === 'SWAP_COMPONENT') batch.add('instance.swap', { ids: [id], component: Number(componentOf(build, layer)) });
+          if (step.kind === 'SWAP_COMPONENT') batch.add('instance.swap', { ids: [id], component: Number(componentOf(build, layer).id) });
           // Its properties, then its fields: the sizing a variant switch may undo is among them (`withResets`).
           instanceCommands(batch, build, id, layer, only);
-          letGo(batch, id, layer, reportedBy(scene.byId(step.nodeId)!), only);
+          letGo(batch, build, id, layer, reportedBy(scene.byId(step.nodeId)!), only);
           fieldCommands(batch, build, id, layer, isRoot, only);
           // A layer a person renamed is found by its stamp, and gets the file's name back.
           batch.add('node.set', { ids: [id], props: { name: isRoot && !artboard ? step.member : (layer.name ?? layer.address) } });
