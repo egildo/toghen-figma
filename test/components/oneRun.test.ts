@@ -497,3 +497,34 @@ ${layers.join('\n')}
     assert.equal(inFigma(node), 'ABM');
   });
 });
+
+describe('a side’s weight given to a layer that had none', () => {
+  useFigmaMock();
+  const line = (weights = ''): string => `    FRAME Box${weights} {\n        strokes (literal)"#000000"\n    }`;
+  const SIDES = ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'];
+  for (const target of TARGETS) {
+    it(`leaves the other sides none, as on a layer made with it: ${target}`, async () => {
+      const mock = createFigmaMock().install();
+      const { setId } = await write(mock, target, line());
+      const node = byAddress(rootOf(mock, target, setId!)).get('Box');
+      await write(mock, target, line(' strokeBottomWeight=(literal)2'));
+      assert.deepEqual(
+        SIDES.map((side) => node[side]),
+        [0, 0, 2, 0],
+      );
+      assert.deepEqual(planned(await write(mock, target, line(' strokeBottomWeight=(literal)2'))), []);
+    });
+
+    it(`does so in FigCraft: ${target}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        await send(fake, target, line());
+        await send(fake, target, line(' strokeBottomWeight=(literal)2'));
+        assert.deepEqual(heldRoot(fake).children![0].strokeSides, [0, 0, 2, 0]);
+        assert.match(await send(fake, target, line(' strokeBottomWeight=(literal)2')), /Card: 0 steps/);
+      } finally {
+        await fake.close();
+      }
+    });
+  }
+});

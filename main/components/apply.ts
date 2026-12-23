@@ -39,6 +39,12 @@ const DIMENSIONS = Object.keys(FIELDS).filter(
     FIELDS[name].value === 'dimension' && name !== 'strokeWeight' && !BOUND_BY_PARTS.strokeWeight.includes(name) && !(name in TEXT_FIELDS),
 );
 
+/** Whether a layer has had no weight from Toghen, whole or a side's: a file that then gives only a side means the other sides are none. */
+export const sidesAreNew = (node: SceneNode): boolean => {
+  const receipt = stampOn(node)?.receipt ?? {};
+  return !('strokeWeight' in receipt) && !BOUND_BY_PARTS.strokeWeight.some((side) => side in receipt);
+};
+
 /** The font a new text node starts with, loaded before any text is written. // unmeasured: which font that is; Inter Regular is the usual answer */
 const DEFAULT_FONT: FontName = { family: 'Inter', style: 'Regular' };
 
@@ -506,8 +512,7 @@ export async function applyFields(
   const anySide = sides.some(has);
   if (anySide) target.strokeAlign = 'INSIDE';
   if (has('strokeWeight')) await writeField(build, node, layer, 'strokeWeight');
-  // A file that gives only a side means the other sides are none.
-  else if (!only && anySide) target.strokeWeight = 0;
+  else if (anySide && sidesAreNew(node)) target.strokeWeight = 0;
   for (const side of sides) if (has(side)) await writeField(build, node, layer, side);
   // A declared strokeAlign wins over the INSIDE above: written after the sides, and again whenever a side is, so a side
   // patched alone does not leave it INSIDE. // unmeasured: whether Figma keeps per-side weights at OUTSIDE or CENTER

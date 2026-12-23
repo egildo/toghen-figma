@@ -30,6 +30,7 @@ import { boundIdOf } from '../main/utils/boundVariables.js';
 import {
   foreignIn,
   placeMembers,
+  sidesAreNew,
   slotNodesOf,
   stampSet,
   withResets,
@@ -326,12 +327,13 @@ function fieldCommands(
 
   /**
    * The four corners, or the four sides, as they are to be: a value each, and the variable each follows. One the file
-   * gives neither a value of its own nor `whole`'s, and one a person changed, keep on a layer that exists what they have.
+   * gives neither a value of its own nor `whole`'s, and one a person changed, keep on a layer that exists what they have,
+   * but for the sides of a layer that is given its first.
    */
   const partsOf = (whole: string, parts: readonly string[]): Array<{ part: string; value: unknown; variable?: string | null }> =>
     parts.map((part) => {
       const from = part in f ? part : whole;
-      if (held && (kept.includes(from) || !(from in f))) {
+      if (held && (kept.includes(from) || (!(from in f) && !(whole === 'strokeWeight' && sidesAreNew(held))))) {
         const read = held as unknown as Record<string, unknown>;
         return { part, value: read[part], variable: boundIdOf(read.boundVariables as Record<string, unknown>, part) };
       }

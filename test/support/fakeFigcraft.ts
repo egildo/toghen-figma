@@ -511,6 +511,8 @@ function setProps(node: Layer, props: Record<string, any>): void {
       )
         throw new Error(`invalid parameters for \`node.set\`: \`${key}\` must be paints or colours`);
       node[key] = (value as unknown[]).map((paint) => (typeof paint === 'string' ? { type: 'solid', color: paint } : paint));
+      // Measured 23 December 2026, 0.20.0 and 0.21.0: a frame reads its weight, 1 until one is written, once it has a stroke.
+      if (key === 'strokes' && value.length > 0) node.strokeWeight ??= 1;
       for (const field of Object.keys(node.boundVariables ?? {}))
         if (field.startsWith(`${key}/`) || field === key.slice(0, -1)) unbind(field);
     } else if (key === 'strokeSides' && value === null) {
