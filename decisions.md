@@ -2069,6 +2069,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A headless FigCraft ended by a signal says which**, `mcp ended (SIGKILL)`, where it said `exit null`.
 - **A reader that closes early, `… | head`, stops nothing.** The command ended with a stack trace, `write EPIPE`, and a real run stopped where it was. It now goes on to its end, and its exit code is the run's.
 - **A component file refused for a breaking step names the flag that takes it**, `--allow-breaking`, where it named the option of the code.
+- **A file's warning says the word once**, `warning: <file>:<line>:<column> …`. `check` prints it after the place, as before.
 - **A command named `toString`** is an unknown command, not a stack trace.
 - **`ws` is 8.23.0 or later**, for an advisory on pings, and Figma's typings are 1.143.0.
 - **The build ships its notices.** `dist/THIRD-PARTY-LICENSES.txt` holds the licence of every package esbuild lists in the bundles, and the build stops on one with none. The build keeps the `/*! … */` comments of the design system's stylesheet, where its fonts will carry theirs. The leak check fails when either is missing.

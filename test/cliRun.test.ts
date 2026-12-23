@@ -523,6 +523,30 @@ describe('toghen-figma sync', () => {
     assert.match(taken.stdout, /breaking: .*Tone=quiet/);
   });
 
+  it("prints a file's warning with the word once, before its place", async () => {
+    const mock = fileMock();
+    const tag = `component Tag
+properties {
+    VARIANT Size small large
+    TEXT Label default="x"
+}
+guard small { is (input)Size small }
+FRAME Tag layoutMode=VERTICAL {
+    when small {
+        TEXT Text characters=(property)Label
+    }
+}
+`;
+    const run = start(['components', 'tag.component.kdl', '--dry-run'], files({ 'tag.component.kdl': tag }, false));
+    await pair(run, mock);
+    const result = await run.done;
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /^ {2}warning: tag\.component\.kdl:4:5 \[Size=large\] TEXT property "Label" is wired to nothing in this member$/m,
+    );
+  });
+
   it('lists a member outside any set in a dry run, stops a real run on it, and removes it with --allow-breaking', async () => {
     const mock = fileMock();
     const figmaOf = (

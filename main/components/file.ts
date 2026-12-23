@@ -40,10 +40,10 @@ if (!sandbox.hasOwn) {
   });
 }
 
-/** `<file>:<line>:<column> <message>`, the shape editors and terminals make a link of. */
-export function describe(fileName: string, problem: Problem): string {
+/** `<file>:<line>:<column> <message>`, the shape editors and terminals make a link of; `kind` comes before the message. */
+export function describe(fileName: string, problem: Problem, kind = ''): string {
   const place = problem.line !== undefined ? `${fileName}:${problem.line}:${problem.column ?? 1}` : fileName;
-  return `${place} ${problem.severity === 'warning' ? 'warning: ' : ''}${problem.member !== undefined ? `[${problem.member}] ` : ''}${problem.message}`;
+  return `${place} ${kind}${problem.member !== undefined ? `[${problem.member}] ` : ''}${problem.message}`;
 }
 
 /**
@@ -219,7 +219,10 @@ export function checkComponents(
     const read = readComponentText(text, options.inputs, resolver);
     const errors = readErrors(read, fileName);
     problems.push(...errors);
-    warnings.push(...read.problems.filter((problem) => problem.severity === 'warning').map((problem) => describe(fileName, problem)));
+    // Printed among the errors, so each says what it is; a run's report lists its warnings apart.
+    warnings.push(
+      ...read.problems.filter((problem) => problem.severity === 'warning').map((problem) => describe(fileName, problem, 'warning: ')),
+    );
     if (read.component?.layout === 'parts' && read.component.tokens !== undefined) unfold.push(read.component.tokens);
     if (errors.length === 0 && read.component && !read.artboard) components.push(read.component.name);
     // An artboard is stamped with its frame's name, as `builtNode` finds it.
