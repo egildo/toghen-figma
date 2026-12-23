@@ -143,7 +143,7 @@ export const UNREPORTED_KEY = 'toghen.unreported';
 export interface Unreported {
   /** Fields FigCraft takes and does not report, as Figma would hold them (`UNREPORTED_FIELDS` in `figcraftApply.ts`). */
   fields?: Record<string, unknown>;
-  /** On a set or a component: each slot property's description and settings, which FigCraft's slots do not hold. */
+  /** On a set or a component: each slot property's description and settings, which Toghen does not write into FigCraft's slots (`slotRecord`). */
   slots?: Record<string, { description?: string; slotSettings?: SlotSettings }>;
 }
 
@@ -356,8 +356,8 @@ const combinationOf = (name: string): Array<[string, string]> | undefined => {
 
 /**
  * A property's definition, as Figma's, from the way FigCraft lists it on a member. A slot's description and settings are
- * what Toghen wrote of them (`recorded`), which FigCraft does not hold. Preferred values are FigCraft's component and set
- * ids, each read as Figma reports one (`offered`): by the key the view gives that component or set.
+ * what Toghen keeps of them beside the stamp (`recorded`), never what FigCraft lists. Preferred values are FigCraft's
+ * component and set ids, each read as Figma reports one (`offered`): by the key the view gives that component or set.
  */
 function definitionOf(
   definition: { type: string; default?: unknown; preferred?: unknown[] },

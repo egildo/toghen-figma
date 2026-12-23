@@ -280,7 +280,7 @@ describe('component files into FigCraft, end to end', () => {
       assert.deepEqual(node.cornerRadius.slice(2), [0, 0]);
       assert.equal(node.boundVariables.topLeftRadius, radius);
       assert.equal(node.boundVariables.topRightRadius, radius);
-      assert.equal(node.boundVariables.cornerRadius, undefined, 'a corner bound beside a bound cornerRadius would do nothing');
+      assert.equal(node.boundVariables.cornerRadius, undefined, 'with a corner of its own, each corner is bound and cornerRadius never is');
       assert.equal(
         node.boundVariables.strokeBottomWeight,
         fake.tabs[0].variables.find((v) => v.name === 'spacing/sm')!.id,

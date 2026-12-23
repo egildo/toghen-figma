@@ -449,9 +449,9 @@ function fieldCommands(
   ])
     if (has(name)) writeDimension(name);
   // A corner the file names beside `cornerRadius` overrides its corner. FigCraft keeps the four as one field: a value
-  // written to it lets every corner's variable go, and a corner bound beside a bound `cornerRadius` does nothing
-  // (measured 23 October 2026). So with any corner of its own, the four are written as one list, then each corner that
-  // follows a token is bound on its own, and `cornerRadius` never is.
+  // written to it lets every corner's variable go, and in 0.10.0 a corner bound beside a bound `cornerRadius` did
+  // nothing (since 0.20.0 it shows; measured 23 December 2026, and on 0.21.0). So with any corner of its own, the four
+  // are written as one list, then each corner that follows a token is bound on its own, and `cornerRadius` never is.
   if (CORNERS.some((name) => name in f)) {
     if (has('cornerRadius') || CORNERS.some(has)) {
       const corners = partsOf('cornerRadius', CORNERS);
@@ -782,7 +782,10 @@ const wireCommands = (batch: Batch, build: Build): void => {
   for (const { ref, exposed } of build.exposes.splice(0)) batch.add('component.exposeInstance', { id: ref, exposed });
 };
 
-/** A slot property's description and settings, which FigCraft's slots do not hold, kept on the set beside its stamp. */
+/**
+ * A slot property's description and settings, kept on the set beside its stamp. FigCraft's slots hold no description;
+ * from 0.21.0 they hold the settings, which Toghen does not write there.
+ */
 function slotRecord(batch: Batch, set: Ref, spec: SetSpec): void {
   const slots: Unreported['slots'] = {};
   for (const property of spec.properties) {
