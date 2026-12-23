@@ -59,6 +59,8 @@ export interface FakeFigcraft {
   labels: string[];
   /** The ids each `node.get` asked for, in order: what the run read. */
   gets: number[];
+  /** How often the whole list of variables was asked for. */
+  lists: number;
   /** A command the fake refuses, for a test of a run that fails partway. */
   refuse?: string;
   /** Called after every request, for a test that moves tabs between them. */
@@ -495,6 +497,7 @@ export async function startFakeFigcraft(
     active: 0,
     labels: [],
     gets: [],
+    lists: 0,
     disk: new Map(),
     close: async () => {},
   };
@@ -598,6 +601,7 @@ export async function startFakeFigcraft(
       case 'text.fonts':
         return params.family ? (fonts[params.family] ?? []) : Object.keys(fonts);
       case 'variable.list':
+        fake.lists += 1;
         return { collections: f.collections.map(unhidden), variables: f.variables.map(unhidden) };
       case 'style.list': {
         const valueOf = (id: string): unknown => {
@@ -661,6 +665,11 @@ export async function startFakeFigcraft(
       }
       case 'variable.update': {
         const v = variable(params.variable);
+        // Measured on 0.20.0 and 0.21.0: a rename to a name another variable of the collection holds is refused.
+        if (f.variables.some((other) => other !== v && other.collection === v.collection && other.name === params.name))
+          throw new Error(
+            `invalid parameters for \`variable.update\`: a variable named \`${params.name}\` already exists in this collection`,
+          );
         if (params.name !== undefined) v.name = params.name;
         if (params.scopes !== undefined) v.scopes = params.scopes;
         if (params.codeSyntax !== undefined) v.codeSyntax = { ...v.codeSyntax, ...params.codeSyntax };
@@ -675,7 +684,9 @@ export async function startFakeFigcraft(
         return { id };
       }
       case 'style.update':
-        style(params.style).value = params.value;
+        // Measured on 0.20.0 and 0.21.0: a name alone leaves the value. Two styles may share a name.
+        if (params.name !== undefined) style(params.style).name = params.name;
+        if (params.value !== undefined) style(params.style).value = params.value;
         return { ok: true };
       case 'style.bind': {
         const s = style(params.style);

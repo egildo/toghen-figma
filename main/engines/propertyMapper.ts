@@ -42,10 +42,12 @@ function variantFromNode(node: SceneNode): string {
 }
 
 async function resolvePattern(pattern: string, node: SceneNode): Promise<string> {
+  const component = await slugFromNode(node);
   return (
     pattern
-      .replace(/\{component\}/g, await slugFromNode(node))
-      .replace(/\{variant\}/g, variantFromNode(node))
+      // Functions, since a `$` in a replacement string is not taken as it is written.
+      .replace(/\{component\}/g, () => component)
+      .replace(/\{variant\}/g, () => variantFromNode(node))
       // A node with no variants substitutes an empty string, so
       // `{component}/{variant}/bg` became `Card//bg`. Figma reads `/` as a group
       // separator, so that named a real variable inside an empty-named group.
@@ -121,6 +123,9 @@ export class PropertyMapper {
    */
   private variablesByName: Map<string, Variable[]> | null = null;
 
+  /** The names this mapper's scaffold already creates: layers of one name, and conventions of one pattern, share a variable. */
+  private readonly planned = new Set<string>();
+
   private async findVariableByName(variableName: string, variableType?: VariableResolvedDataType): Promise<Variable | null> {
     if (!this.variablesByName) {
       this.variablesByName = new Map();
@@ -185,7 +190,8 @@ export class PropertyMapper {
     for (const binding of bindings) {
       const variableId = binding.variableId ?? `$var:${binding.variableName}`;
 
-      if (!binding.exists) {
+      if (!binding.exists && !this.planned.has(binding.variableName)) {
+        this.planned.add(binding.variableName);
         operations.push({
           kind: 'CREATE_VARIABLE',
           symbolicId: variableId,

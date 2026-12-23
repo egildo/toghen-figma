@@ -36,7 +36,7 @@
 
 import type { CorrespondenceState } from '../../shared/protocol.js';
 import { hashOf } from '../components/stamp.js';
-import { getIndexedVariableByCollectionAndName, type FigmaCollectionIndex } from './figmaCollectionIndex.js';
+import { getIndexedVariableByCollectionAndName, type FigmaCollectionIndex, type IndexedVariable } from './figmaCollectionIndex.js';
 import { figmaValuesEqual, isAlias, toFigmaValue, type FigmaUnit } from './figmaTokenAdapter.js';
 import { sameScopes } from './purpose.js';
 import { flatMap } from './lists.js';
@@ -63,7 +63,8 @@ export type { TokenRouting };
 export type VariableLink =
   | { action: 'create'; symbolicId: string }
   | { action: 'use'; variableId: string; rename?: string; adopted: boolean }
-  | { action: 'refuse'; reason: string };
+  /** `held`: refused because the variable of another token, which the plan skips, holds the name. */
+  | { action: 'refuse'; reason: string; held?: true };
 
 export interface ModeCorrespondence {
   mode: string;
@@ -202,7 +203,7 @@ function compareVariable(
   const unit: FigmaUnit | undefined = token.purpose?.opacity ? 'percent' : undefined;
   const planned = token.purpose?.scopes ?? ['ALL_SCOPES'];
 
-  const link = linkVariable({ variable, variableType, figmaIndex, standing });
+  const link = linkVariable(variable, variableType, args);
   if (link.action === 'refuse') {
     return {
       ...base,
@@ -359,13 +360,16 @@ function aliasTarget(
     target = targetToken.variables[0];
   }
 
-  const link = linkVariable({
-    variable: target,
-    variableType,
-    figmaIndex: args.figmaIndex,
-    standing: args.standing.get(target.collection) as CollectionStanding,
-  });
+  const link = linkVariable(target, variableType, args);
   if (link.action === 'refuse') return refused('which cannot be synced');
+  // The plan makes no variable for a token it skips whole. One an earlier sync made is still there to alias.
+  if (link.action === 'create' && cell.kind === 'reference' && skippedTokens(args).has(cell.to)) {
+    return {
+      warning:
+        `"${owner}" refers to "${cell.to}", which is skipped and has no variable, so the value is written instead of an alias: ` +
+        `the one of the mode's own context, which does not follow "${cell.to}" when it changes.`,
+    };
+  }
 
   return { id: link.action === 'create' ? link.symbolicId : link.variableId, target };
 }
@@ -403,12 +407,7 @@ function leadsBack(
             : undefined;
       if (next && walk(next)) return true;
     }
-    const link = linkVariable({
-      variable,
-      variableType,
-      figmaIndex: args.figmaIndex,
-      standing: args.standing.get(variable.collection) as CollectionStanding,
-    });
+    const link = linkVariable(variable, variableType, args);
     return link.action === 'use' && held(link.variableId);
   };
   return walk(from);
@@ -459,6 +458,30 @@ export function unwritableCells(correspondence: TokenCorrespondence): Array<{ co
       .filter((mode) => mode.unwritable !== undefined)
       .map((mode) => ({ context: `${variable.collection} / ${mode.mode}`, reason: mode.unwritable as string })),
   );
+}
+
+/** The tokens the plan skips whole, by the standing the plan is built on. */
+const skippedOn = new WeakMap<CompareTokenArgs['standing'], Set<string>>();
+
+/**
+ * The paths of the tokens the plan skips whole: one of its variables is refused, or a value Figma cannot hold. Nothing is
+ * created, renamed or written for one, so another token's row must not count on it. One may be skipped because another
+ * is, so the tokens are compared until a pass adds none; a comparison made meanwhile reads the set as far as it got.
+ */
+export function skippedTokens(args: Omit<CompareTokenArgs, 'token'>): ReadonlySet<string> {
+  const known = skippedOn.get(args.standing);
+  if (known) return known;
+  const skipped = new Set<string>();
+  skippedOn.set(args.standing, skipped);
+  for (let before = -1; before < skipped.size; ) {
+    before = skipped.size;
+    for (const token of args.sum.tokens) {
+      if (skipped.has(token.path)) continue;
+      const compared = compareToken({ ...args, token });
+      if (compared.variables.some(({ link }) => link.action === 'refuse') || unwritableCells(compared).length > 0) skipped.add(token.path);
+    }
+  }
+  return skipped;
 }
 
 /* ─── The Inspector's view: what is ─── */
@@ -598,16 +621,13 @@ function listModes(modes: readonly string[]): string {
  * A variable is found by its stamp, and only inside the collection the variable
  * belongs to: the sum never reaches into a collection an earlier sync built, and
  * the variable a token had before it moved collection is `moves.ts`'s. A name
- * finds one only to adopt it.
+ * finds one only to adopt it, and never the variable of another token (`ownerOf`):
+ * that one is renamed back, and this one is created.
  */
-function linkVariable(args: {
-  variable: SumVariable;
-  variableType: VariableResolvedDataType;
-  figmaIndex: FigmaCollectionIndex;
-  standing: CollectionStanding;
-}): VariableLink {
-  const { variable, variableType, figmaIndex, standing } = args;
+function linkVariable(variable: SumVariable, variableType: VariableResolvedDataType, args: CompareTokenArgs): VariableLink {
+  const { figmaIndex, sum } = args;
   const { key: path, name: variableName } = variable;
+  const standing = args.standing.get(variable.collection) as CollectionStanding;
 
   const closed = closedBecause(standing);
   if (closed) return { action: 'refuse', reason: closed.message };
@@ -636,7 +656,19 @@ function linkVariable(args: {
 
   if (standing.existing) {
     const byName = getIndexedVariableByCollectionAndName(figmaIndex, standing.existing.id, variableName);
-    if (byName) {
+    const owner = byName && ownerOf(byName, path, sum, figmaIndex);
+    if (owner !== undefined) {
+      const token = sum.tokens.find((candidate) => candidate.variables.some(({ key }) => key === owner)) as SumToken;
+      if (skippedTokens(args).has(token.path)) {
+        return {
+          action: 'refuse',
+          reason:
+            `"${path}" would be named "${variableName}", the name the variable of "${owner}" was given in Figma. ` +
+            `"${token.path}" is skipped, so its variable is not renamed back: rename it in Figma, or correct "${token.path}".`,
+          held: true,
+        };
+      }
+    } else if (byName) {
       if (byName.resolvedType !== variableType) {
         return {
           action: 'refuse',
@@ -655,4 +687,18 @@ function linkVariable(args: {
   }
 
   return { action: 'create', symbolicId: symbolicVariableId(variable.collection, variableName) };
+}
+
+/**
+ * The key of the token `held` belongs to, where that is not `key`: `held` is the very variable that token is linked to,
+ * by its stamp and in its own collection. Renamed in Figma to a name another token takes, it is still its own token's.
+ * One stamped for a token that is gone, that moved collection or that has no variable belongs to none, and neither does
+ * a person's copy: a name may adopt those.
+ */
+export function ownerOf(held: IndexedVariable, key: string, sum: Sum, figmaIndex: FigmaCollectionIndex): string | undefined {
+  const owner = held.stamp?.is.token;
+  if (owner === undefined || owner === key) return undefined;
+  const linked = figmaIndex.variablesByToken[owner]?.find((stamped) => stamped.variableCollectionId === held.variableCollectionId);
+  const home = sum.variableByKey.get(owner)?.collection;
+  return linked === held && figmaIndex.byId[held.variableCollectionId]?.name === home ? owner : undefined;
 }

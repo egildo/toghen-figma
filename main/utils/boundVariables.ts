@@ -72,8 +72,19 @@ export function boundVariablesOf(node: SceneNode): Map<string, string> {
   return found;
 }
 
+/**
+ * Every variable the layer is bound to, wherever it is: Figma lists what is bound inside a paint, a gradient stop or an
+ * effect in the node's own `boundVariables` as a list, and an instance's properties there as an object.
+ */
 export function boundVariableIds(node: SceneNode): string[] {
-  return [...boundVariablesOf(node).values()];
+  const ids = new Set(boundVariablesOf(node).values());
+  const visit = (value: unknown): void => {
+    const id = idOf(value);
+    if (id !== undefined) ids.add(id);
+    else if (typeof value === 'object' && value !== null) Object.values(value).forEach(visit);
+  };
+  visit((node as { boundVariables?: unknown }).boundVariables);
+  return [...ids];
 }
 
 function idOf(alias: unknown): string | undefined {

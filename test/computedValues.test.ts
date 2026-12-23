@@ -16,6 +16,8 @@ import { resetState, setState } from '../main/runtimeState.js';
 import { toPaintStyleProps } from '../main/utils/figmaStyleAdapter.js';
 import { defaultTokenTypeMap } from '../shared/tokenTypeMap.js';
 import type { Operation } from '../shared/operations.js';
+import { danglingSymbolWarnings } from '../main/utils/planSymbols.js';
+import { runOperations } from '../main/engines/batchRunner.js';
 import { createFigmaMock, useFigmaMock } from './support/figmaMock.js';
 import { byAddress } from './components/support.js';
 
@@ -160,6 +162,103 @@ describe('values the core computes, in Figma', () => {
     assert.ok(rows[0].reason.startsWith('"Demo.shadow.lit" cannot be built in '), rows[0].reason);
     assert.match(rows[0].reason, /Token "Demo\.shadow\.lit" \(mode "[^"]+"\): color: .*currentColor has no value until an element uses it/);
     assert.ok(styleOf(operations, 'Demo.shadow.raised'), 'the plan went on');
+  });
+});
+
+describe('a reference to a token the plan skips', () => {
+  useFigmaMock();
+
+  const color = (value: unknown) => ({ $type: 'color', $value: value });
+  const srgb = (...components: number[]) => color({ colorSpace: 'srgb', components });
+  // Computed for the element that uses it, so the core refuses it and the plan skips the token whole.
+  const REFUSED = color('color-mix(in srgb, currentColor 40%, {ink})');
+  const themed = (light: Record<string, unknown>, dark: Record<string, unknown>, base: Record<string, unknown> = {}) =>
+    new Resolver({
+      version: '2025-11-01',
+      name: 'Demo',
+      sets: { base: { sources: [{ ink: srgb(0, 0, 0), ...base }] } },
+      modifiers: { theme: { default: 'light', contexts: { light: [light], dark: [dark] } } },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
+    } as unknown as ResolverDocument);
+  const plan = async (resolver: Resolver) => (await new VariableSyncEngine().buildPlan(resolver, 'Demo', defaultTokenTypeMap)).operations;
+  /** Plans and runs with nothing dangling and nothing failed, and answers the plan. */
+  const sync = async (resolver: Resolver) => {
+    const operations = await plan(resolver);
+    assert.deepEqual(danglingSymbolWarnings(operations), []);
+    const summary = await runOperations(operations, { onProgress: () => {} });
+    assert.deepEqual([summary.failed, summary.skipped - operations.filter((op) => op.kind === 'SKIP').length], [0, 0]);
+    return operations;
+  };
+  const valuesOf = (operations: Operation[], path: string) =>
+    operations.flatMap((op) => (op.kind === 'SET_VARIABLE_VALUE' && op.tokenPath === path ? [[op.modeName, op.value]] : []));
+  const warningsOf = (operations: Operation[], path: string) =>
+    operations.flatMap((op) => (op.kind === 'WARNING' && op.path === path ? [op.message] : []));
+  const writes = (operations: Operation[]) => operations.filter((op) => 'variableId' in op);
+  const said = (path: string, to: string) =>
+    `"${path}" refers to "${to}", which is skipped and has no variable, so the value is written instead of an alias: ` +
+    `the one of the mode's own context, which does not follow "${to}" when it changes.`;
+  const RED = { r: 1, g: 0, b: 0, a: 1 };
+  const GREEN = { r: 0, g: 1, b: 0, a: 1 };
+
+  it('writes the value in its own context, through a chain of references, and says that it does not follow', async () => {
+    createFigmaMock().install();
+    // `glow` can be written in light alone; `ring` is one value in the base collection, and `halo` refers to `ring`.
+    const resolver = themed({ glow: srgb(1, 0, 0) }, { glow: REFUSED }, { halo: color('{ring}'), ring: color('{glow}') });
+
+    const operations = await sync(resolver);
+
+    assert.deepEqual(valuesOf(operations, 'Demo.glow'), []);
+    assert.deepEqual(valuesOf(operations, 'Demo.ring'), [['default', RED]]);
+    assert.deepEqual(warningsOf(operations, 'Demo.ring'), [said('Demo.ring', 'Demo.glow')]);
+    assert.deepEqual(valuesOf(operations, 'Demo.halo'), [['default', { type: 'VARIABLE_ALIAS', id: '$var:Demo/ring' }]]);
+    assert.deepEqual(writes(await plan(resolver)), [], 'and the next plan has nothing to write');
+  });
+
+  it('skips a token whose own value goes with it, and what refers to that one takes the value too', async () => {
+    createFigmaMock().install();
+    // In dark, `ring` could only be the value `glow` is refused: it is skipped as well, and `halo` cannot alias it.
+    const resolver = themed(
+      { glow: srgb(1, 0, 0), ring: color('{glow}'), halo: color('{ring}') },
+      { glow: REFUSED, ring: color('{glow}'), halo: srgb(0, 1, 0) },
+    );
+
+    const operations = await sync(resolver);
+
+    assert.deepEqual(
+      operations.flatMap((op) => (op.kind === 'SKIP' ? [[op.path, op.cause]] : [])),
+      [
+        ['Demo.glow', 'cannot-write'],
+        ['Demo.ring', 'cannot-write'],
+      ],
+    );
+    assert.deepEqual(valuesOf(operations, 'Demo.halo'), [
+      ['light', RED],
+      ['dark', GREEN],
+    ]);
+    assert.deepEqual(warningsOf(operations, 'Demo.halo'), [said('Demo.halo', 'Demo.ring')]);
+    assert.deepEqual(writes(await plan(resolver)), []);
+  });
+
+  it('keeps the alias to a variable an earlier sync made', async () => {
+    createFigmaMock().install();
+    const ring = { ring: color('{glow}') };
+    await sync(themed({ glow: srgb(1, 0, 0) }, { glow: srgb(0, 1, 0) }, ring));
+
+    const operations = await sync(themed({ glow: srgb(1, 0, 0) }, { glow: REFUSED }, ring));
+
+    assert.deepEqual(writes(operations), []);
+    assert.deepEqual(warningsOf(operations, 'Demo.ring'), []);
+  });
+
+  it('keeps the aliases of two tokens that refer to each other in different contexts', async () => {
+    createFigmaMock().install();
+    const operations = await sync(themed({ a: color('{b}'), b: srgb(1, 0, 0) }, { a: srgb(0, 1, 0), b: color('{a}') }));
+    assert.deepEqual(
+      warningsOf(operations, 'Demo.a')
+        .concat(warningsOf(operations, 'Demo.b'))
+        .filter((message) => /skipped/.test(message)),
+      [],
+    );
   });
 });
 

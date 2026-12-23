@@ -194,6 +194,7 @@ function describePlan(label: string, plan: PlanPayload, io: Io, verbose: boolean
   const byCause = causes.length > 0 ? ` (${causes.map(([cause, n]) => `${n} ${CAUSE_WORDS[cause]}`).join(' · ')})` : '';
   const parts = [`${s.creates ?? 0} creates`, `${s.updates ?? 0} updates`, `${s.skips ?? 0} skips${byCause}`];
   if (s.modes) parts.push(`${s.modes} modes`);
+  if (s.renames) parts.push(`${s.renames} renames`);
   if (s.scopes) parts.push(`${s.scopes} scopes`);
   if (s.drifted && s.skipsByCause === undefined) parts.push(`${s.drifted} drifted`);
   if (s.warnings) parts.push(`${s.warnings} warnings`);

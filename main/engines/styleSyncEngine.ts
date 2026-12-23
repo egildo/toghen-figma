@@ -9,6 +9,7 @@ import { flatMap } from '../utils/lists.js';
 import { isPlainObject } from '../utils/shardedData.js';
 import { editedFields, localStyles, reportOf, type StyleKind } from '../utils/tokenStamps.js';
 import { toEffectStyleProps, toPaintStyleProps, toTextStyleProps } from '../utils/figmaStyleAdapter.js';
+import { ownerOf, skippedTokens } from '../utils/correspondence.js';
 import { figmaCollectionNameFor, resolveSumModes, snapshotModes, type SnapshotToken } from '../utils/resolverModes.js';
 import { closedBecause, standingOf } from '../utils/standing.js';
 import { buildSum } from '../utils/sum.js';
@@ -208,7 +209,8 @@ function meansTheSame(member: string, _value: unknown, props: Record<string, unk
  * the field's type. The style phase runs after the variable phase and cannot
  * create variables, so a missing one is a warning, not a plan step. A variable a
  * dry run's variable plan would create (`pendingType`) is not missing: the real
- * run binds it, and the dry run, with no id to bind, says nothing.
+ * run binds it, and the dry run, with no id to bind, says nothing. One that no
+ * sync will make (`neverMade`) is said to be so.
  */
 function planBindings(
   path: string,
@@ -217,6 +219,7 @@ function planBindings(
   props: Record<string, unknown>,
   variableFor: (to: string) => IndexedVariable | undefined,
   pendingType: (to: string) => VariableResolvedDataType | undefined,
+  neverMade: (to: string) => string | undefined,
 ): { bindings: StyleBinding[]; warnings: string[] } {
   const bindings: StyleBinding[] = [];
   const warnings: string[] = [];
@@ -241,7 +244,13 @@ function planBindings(
     const variable = variableFor(to);
     const type = variable?.resolvedType ?? pendingType(to);
     if (!type) {
-      warnings.push(`"${path}.${at}" refers to "${to}", which has no variable yet; sync variables first, then styles, to bind it.`);
+      const why = neverMade(to);
+      warnings.push(
+        `"${path}.${at}" refers to "${to}", ` +
+          (why
+            ? `${why}, so the value is written instead of a binding.`
+            : 'which has no variable yet; sync variables first, then styles, to bind it.'),
+      );
       continue;
     }
     if (type !== spec.type) {
@@ -273,9 +282,9 @@ export class StyleSyncEngine {
    * member's variable is looked for in the collection its token lives in
    * (`utils/sum.ts`), by its stamp, else by name.
    *
-   * A style is found by its stamp, and by name only to adopt one: an adopted
-   * style is written whole, whatever its stamp says, since that receipt is not
-   * this token's. A stamped style whose fields Figma reports otherwise than the
+   * A style is found by its stamp, and by name only to adopt one, never one that
+   * is another token's: an adopted style is written whole, whatever its stamp
+   * says, since that receipt is not this token's. A stamped style whose fields Figma reports otherwise than the
    * receipt was changed in Figma: drift, kept and said unless `overwriteDrift`.
    */
   async buildPlan(
@@ -311,16 +320,17 @@ export class StyleSyncEngine {
     const sum = buildSum(resolver, collectionName, conversionMap);
     const standing = standingOf(sum, figmaIndex);
     // The head of the target's variables, as the variable plan links a token:
-    // its stamp first, then the name in the collection the variable lives in.
+    // its stamp first, then the name in the collection the variable lives in, unless that is another token's variable.
     const variableFor = (to: string): IndexedVariable | undefined => {
       const head = sum.tokenByPath.get(to)?.variables[0];
       if (!head) return undefined;
       const home = standing.get(head.collection);
       // A collection nothing may be written to (see `closedBecause`) is not bound to either.
       if (!home || closedBecause(home)) return undefined;
+      const named = home.existing && getIndexedVariableByCollectionAndName(figmaIndex, home.existing.id, head.name);
       return (
         figmaIndex.variablesByToken[head.key]?.find((stamped) => stamped.variableCollectionId === home.existing?.id) ??
-        (home.existing ? getIndexedVariableByCollectionAndName(figmaIndex, home.existing.id, head.name) : undefined)
+        (named && ownerOf(named, head.key, sum, figmaIndex) === undefined ? named : undefined)
       );
     };
 
@@ -330,8 +340,23 @@ export class StyleSyncEngine {
       return head && options.pending?.variables.find((v) => v.collection === head.collection && v.name === head.name)?.type;
     };
 
+    // Why no variable sync would make one for the target, where that is so: to sync first would be no help.
+    const neverMade = (to: string): string | undefined => {
+      if (sum.tokenByPath.get(to)?.routing.kind !== 'variable') return 'which does not become a variable';
+      return skippedTokens({ sum, standing, figmaIndex }).has(to) ? 'which the variable sync skips' : undefined;
+    };
+
     // Read at the first text style, once: a plan without one never asks.
     let listed: Awaited<ReturnType<typeof listFonts>> | undefined;
+
+    // The token each style name is built from, by kind: the first in the document.
+    const pathOfName = new Map<string, string>();
+    for (const [path, token] of snapshot.pathToToken) {
+      const route = conversionMap[token.type];
+      if (route?.target !== 'style' || !route.styleType) continue;
+      const name = keyOf(route.styleType, tokenPathToStyleName(path));
+      if (!pathOfName.has(name)) pathOfName.set(name, path);
+    }
 
     for (const [path, token] of snapshot.pathToToken) {
       const route = conversionMap[token.type];
@@ -358,6 +383,20 @@ export class StyleSyncEngine {
       }
 
       const styleName = tokenPathToStyleName(path);
+      // As two variables of one name in a collection are (`sum.ts`): a component file could not tell the styles apart.
+      const first = pathOfName.get(keyOf(route.styleType, styleName));
+      if (first !== path) {
+        operations.push({
+          kind: 'SKIP',
+          reason:
+            `"${path}" and "${first}" are both the ${route.styleType.toLowerCase()} style "${styleName}"; ` +
+            `"${path}" is skipped. Rename one of them.`,
+          path,
+          cause: 'refused-routing',
+          reported: true,
+        });
+        continue;
+      }
 
       // References nested inside a composite value — a typography token's
       // fontFamily, a shadow's colour — are already expanded: @toghen/lib owns
@@ -416,7 +455,7 @@ export class StyleSyncEngine {
           });
       }
 
-      const { bindings, warnings } = planBindings(path, token, route.styleType, props, variableFor, pendingType);
+      const { bindings, warnings } = planBindings(path, token, route.styleType, props, variableFor, pendingType, neverMade);
       for (const message of warnings) {
         operations.push({ kind: 'WARNING', message, path });
       }
@@ -425,7 +464,14 @@ export class StyleSyncEngine {
       );
 
       const stamped = styleIndex.byToken[keyOf(route.styleType, path)];
-      const found = stamped ?? styleIndex.byNameAndType[keyOf(route.styleType, styleName)];
+      const named = styleIndex.byNameAndType[keyOf(route.styleType, styleName)];
+      // The style of another token of the document, renamed in Figma to this one's name, is still that token's: this one gets its own.
+      const owner = named?.stamp?.is.token;
+      const owned =
+        owner !== undefined &&
+        styleIndex.byToken[keyOf(route.styleType, owner)] === named &&
+        pathOfName.get(keyOf(route.styleType, tokenPathToStyleName(owner))) === owner;
+      const found = stamped ?? (owned ? undefined : named);
       const styleId = found?.id;
       if (stamped) {
         const reported = reportOf(stamped.style);
@@ -465,10 +511,19 @@ export class StyleSyncEngine {
           changes: changedFields(reportOf(found.style), wantedOf(route.styleType, props, written)),
         });
       } else {
+        // Two styles of one name are ambiguous to a component file, so the other one takes its own name back first.
+        const frees = owned ? { styleId: named.id, name: tokenPathToStyleName(owner) } : undefined;
+        if (frees)
+          operations.push({
+            kind: 'WARNING',
+            message: `The style of "${owner}" was renamed "${styleName}" in Figma, the name of the style of "${path}", so it is named "${frees.name}" again.`,
+            path: owner,
+          });
         operations.push({
           kind: 'CREATE_STYLE',
           styleType: route.styleType,
           name: styleName,
+          ...(frees ? { frees } : {}),
           props,
           tokenPath: path,
           ...(written.length > 0 ? { bindings: written } : {}),

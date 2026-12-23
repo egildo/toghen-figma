@@ -1,4 +1,4 @@
-import type { Operation, StyleBinding } from '../../shared/operations.js';
+import type { Operation, OperationResult, StyleBinding } from '../../shared/operations.js';
 import { FIELDS } from '../../shared/components/fields.js';
 import { resolvedFor, writeToken } from '../components/fieldWriter.js';
 import { getStamp, setStamp, strip } from '../components/stamp.js';
@@ -219,14 +219,31 @@ export function writeOperationsWith(next: OperationWriter | undefined): void {
   writer = next;
 }
 
-/**
- * Writes one operation, to Figma or through the writer, then stamps what it wrote. The stamping reads the object back
- * through `figma`, Figma's own or the one the writer's target answers with, so both targets stamp the same fields.
- */
+/** Writes one operation, to Figma or through the writer, and stamps what Figma was given: see `stampWrites` for the writer's. */
 export async function executeOperation(op: Operation): Promise<string | undefined> {
-  const id = writer ? await writer(op) : await writeToFigma(op);
+  if (writer) return writer(op);
+  const id = await writeToFigma(op);
   await stampAfter(op, id);
   return id;
+}
+
+/**
+ * Stamps what the writer wrote, once a run's last operation is in, and does nothing when Figma was written to. The
+ * writer's target is read back whole, so reading it after each write took time that grew with the square of the tokens.
+ * The stamping reads the object back through `figma`, Figma's own or the one the writer's target answers with, so both
+ * targets stamp the same fields. A write that cannot be stamped is a failed operation, and the others are stamped.
+ */
+export async function stampWrites(results: OperationResult[]): Promise<void> {
+  if (!writer) return;
+  for (const result of results) {
+    if (result.status !== 'applied') continue;
+    try {
+      await stampAfter(result.operation, result.figmaId);
+    } catch (error) {
+      result.status = 'failed';
+      result.reason = error instanceof Error ? error.message : String(error);
+    }
+  }
 }
 
 async function writeToFigma(op: Operation): Promise<string | undefined> {
@@ -374,6 +391,11 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
 
     case 'CREATE_STYLE': {
       const bound = await variablesFor(op.bindings);
+      if (op.frees) {
+        const holder = await figma.getStyleByIdAsync(op.frees.styleId);
+        if (!holder) throw new Error(`Style not found: ${op.frees.styleId}`);
+        holder.name = op.frees.name;
+      }
       const style = (() => {
         switch (op.styleType) {
           case 'TEXT':
@@ -398,7 +420,14 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
         throw new Error(`Style not found: ${op.styleId}`);
       }
 
-      writeStyle(style, op.props, await variablesFor(op.bindings), true);
+      const bound = await variablesFor(op.bindings);
+      try {
+        writeStyle(style, op.props, bound, true);
+      } catch (error) {
+        // Stamped as far as it was written, or the next plan reads what this left as an edit made in Figma, and keeps it.
+        setStamp(style, { is: { token: op.tokenPath }, receipt: styleReceipt(style) });
+        throw error;
+      }
       return style.id;
     }
 

@@ -347,8 +347,22 @@ describe('the stamps in FigCraft, kept on a page', () => {
       const spacing = variableNamed(fake, 'spacing/md');
       spacing.name = 'gaps/medium';
       const second = await sync(fake.port);
-      assert.match(second.stdout, /Variable plan: 0 creates/);
+      assert.match(second.stdout, /^Variable plan: 0 creates · 0 updates · \d+ skips \(.+\) · 1 renames/m);
       assert.deepEqual([fake.tabs[0].variables.length, spacing.name], [count, 'spacing/md']);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('gives back the names two variables exchanged in FigCraft, which refuses a rename to a taken one', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      await sync(fake.port);
+      const [one, other] = [variableNamed(fake, 'spacing/md'), variableNamed(fake, 'spacing/lg')];
+      [one.name, other.name] = [other.name, one.name];
+      const second = await sync(fake.port);
+      assert.equal(second.code, 0, second.stdout);
+      assert.deepEqual([one.name, other.name], ['spacing/md', 'spacing/lg']);
     } finally {
       await fake.close();
     }
@@ -391,6 +405,37 @@ describe('the stamps in FigCraft, kept on a page', () => {
       fake.refuse = refuse;
       await fake.close();
     }
+  });
+
+  it('reads the file as often for many tokens as for few, and stamps them all', async () => {
+    const listsFor = async (count: number) => {
+      const size = Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`s${i}`, { $type: 'dimension', $value: { value: i, unit: 'px' } }]),
+      );
+      const file = JSON.stringify({
+        version: '2025-11-01',
+        name: 'Demo',
+        sets: { base: { sources: [{ size }] } },
+        resolutionOrder: [{ $ref: '#/sets/base' }],
+      });
+      const fake = await startFakeFigcraft();
+      let said = '';
+      const io: Io = {
+        cwd: here,
+        readFile: () => file,
+        stdout: (text) => (said += text),
+        stderr: (text) => (said += text),
+        pairingFile: join(here, 'never-written'),
+      };
+      try {
+        assert.equal(await main(['variables', 'sizes.resolver.json', '--figcraft', String(fake.port)], io), 0, said);
+        assert.deepEqual([fake.tabs[0].variables.length, record(fake).size], [count, count]);
+        return fake.lists;
+      } finally {
+        await fake.close();
+      }
+    };
+    assert.equal(await listsFor(40), await listsFor(4));
   });
 
   it('drops an entry whose id FigCraft gave to another kind of object, or to nothing', () => {
@@ -658,6 +703,24 @@ describe("Figma's operations as FigCraft commands", () => {
       { command: 'style.bind', params: { style: { $step: 0 }, field: 'fontSize', variable: 'V:2' } },
       { command: 'style.bind', params: { style: { $step: 0 }, field: 'fontWeight', variable: 'V:3' } },
     ]);
+  });
+
+  it('gives the style of another token its own name back before it makes the one that takes the name', () => {
+    const translation = translate({
+      kind: 'CREATE_STYLE',
+      styleType: 'EFFECT',
+      name: 'fx/high',
+      frees: { styleId: 'S:1', name: 'fx/low' },
+      tokenPath: 'fx.high',
+      props: { effects: [] },
+      bindings: [{ field: 'radius', variableId: 'V:2', index: 0 }],
+    });
+    assert.deepEqual(translation.steps, [
+      { command: 'style.update', params: { style: 'S:1', name: 'fx/low' } },
+      { command: 'style.create', params: { type: 'effect', name: 'fx/high', value: [] } },
+      { command: 'style.bind', params: { style: { $step: 1 }, field: 'effects/0/radius', variable: 'V:2' } },
+    ]);
+    assert.equal(translation.idOf([{ ok: true }, { id: 'S:2' }, { ok: true }]), 'S:2');
   });
 
   it("lets go of a style's bound fields before writing it again", () => {

@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { installFigma } from './support/partialApi.js';
 import { LOAD_CONVENTIONS } from '../main/handlers/loadConventions.js';
 import { PLAN_SCAFFOLD } from '../main/handlers/planScaffold.js';
-import { resetState } from '../main/runtimeState.js';
+import { EXECUTE_SCAFFOLD } from '../main/handlers/executeScaffold.js';
+import { getState, resetState } from '../main/runtimeState.js';
+import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from './support/figmaMock.js';
+import type { OperationSummary } from '../shared/operations.js';
+import type { Response } from '../shared/protocol.js';
 
 function frame(name: string): SceneNode {
   return {
@@ -77,5 +81,64 @@ describe('PLAN_SCAFFOLD', () => {
     assert.ok(last?.payload.operations.some((op: any) => op.kind === 'CREATE_COLLECTION'));
     assert.ok(last?.payload.operations.some((op: any) => op.kind === 'CREATE_VARIABLE'));
     assert.ok(last?.payload.operations.some((op: any) => op.kind === 'BIND_VARIABLE'));
+  });
+});
+
+describe('EXECUTE_SCAFFOLD', () => {
+  useFigmaMock();
+  beforeEach(() => resetState());
+
+  const padding = (id: string, property: string) => ({
+    id,
+    pattern: '{component}/padding',
+    property,
+    nodeTypes: ['FRAME'],
+    variableType: 'FLOAT',
+  });
+
+  /** Selects a frame of each name, then plans and executes: what was planned, and what came of it. */
+  async function scaffold(mock: FigmaMockHandle, names: string[], conventions: object[]) {
+    const frames = names.map((name) => {
+      const card = figma.createFrame();
+      card.name = name;
+      card.layoutMode = 'VERTICAL';
+      return card;
+    });
+    figma.currentPage.selection = frames;
+    await LOAD_CONVENTIONS({ json: JSON.stringify(conventions) });
+    const run = async () => {
+      await PLAN_SCAFFOLD({ query: '**', scope: 'selection' });
+      const planned = (getState().lastPlan ?? []).map((op) => op.kind);
+      await EXECUTE_SCAFFOLD();
+      const done = mock
+        .calls('ui.postMessage')
+        .map((call) => call.args[0] as Response)
+        .filter((message) => message.type === 'OPERATION_COMPLETE')
+        .at(-1)!;
+      return { planned, summary: done.payload as OperationSummary };
+    };
+    return { frames, run };
+  }
+
+  it('makes a variable two layers of one name share once, and binds both in the same run', async () => {
+    const mock = createFigmaMock().withCollection('Demo', ['default']).install();
+    const { frames, run } = await scaffold(mock, ['Card', 'Card'], [padding('left', 'paddingLeft')]);
+
+    const { planned, summary } = await run();
+    assert.deepEqual(planned, ['CREATE_VARIABLE', 'BIND_VARIABLE', 'BIND_VARIABLE']);
+    assert.deepEqual([summary.applied, summary.skipped, summary.failed], [3, 0, 0]);
+    const [variable] = await figma.variables.getLocalVariablesAsync();
+    for (const card of frames) assert.equal(card.boundVariables?.paddingLeft?.id, variable.id);
+
+    assert.deepEqual((await run()).planned, []);
+  });
+
+  it('makes a variable two conventions of one layer share once', async () => {
+    const mock = createFigmaMock().withCollection('Demo', ['default']).install();
+    const { run } = await scaffold(mock, ['Card'], [padding('left', 'paddingLeft'), padding('right', 'paddingRight')]);
+
+    const { planned, summary } = await run();
+    assert.deepEqual(planned, ['CREATE_VARIABLE', 'BIND_VARIABLE', 'BIND_VARIABLE']);
+    assert.equal(summary.failed, 0);
   });
 });

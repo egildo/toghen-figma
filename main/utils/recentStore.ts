@@ -31,7 +31,8 @@
  * `setAsync` "will reject with an error message if storage failed" — so there
  * is no number here to enforce, and inventing one would be a guess dressed as a
  * constraint. Instead the write is attempted and, if it is refused, the oldest
- * entry is dropped and it is attempted again, down to a single entry. A recents
+ * entry is dropped and it is attempted again, down to the one just loaded. When
+ * that one does not fit even alone, the others are kept without it. A recents
  * list is a convenience; it must never be the reason a load fails.
  */
 
@@ -88,9 +89,11 @@ export async function loadRecents(): Promise<RecentDocument[]> {
  */
 export async function rememberRecent(entry: RecentDocument): Promise<RecentDocument[]> {
   const existing = await loadRecents();
-  const next = [entry, ...existing.filter((item) => item.key !== entry.key)].slice(0, MAX_RECENTS);
+  const rest = existing.filter((item) => item.key !== entry.key);
+  const kept = await writeAsFarAsItFits([entry, ...rest].slice(0, MAX_RECENTS));
 
-  return writeAsFarAsItFits(next);
+  // An entry too large on its own costs its own row, an older version's included, and not the others.
+  return kept.length > 0 ? kept : writeAsFarAsItFits(rest);
 }
 
 /** Drops one entry, by key. */

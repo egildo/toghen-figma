@@ -14,7 +14,8 @@
  * written to (`closedBecause`). Only a collection that is still one of the document's counts:
  * a collection the document no longer names (a modifier that is gone, a base collection under another `--collection`
  * name, a collection of a person's own) is left alone, as `variableSyncEngine` already says of it. The step is listed
- * until it is taken: the old variable keeps its stamp until it is removed.
+ * until it is taken: the old variable keeps its stamp until it is removed. It is no step where another token takes the
+ * old variable, by the name a person gave it: the variable is that token's from there on, and the engine leaves it.
  */
 
 import type { FigmaCollectionIndex } from './figmaCollectionIndex.js';

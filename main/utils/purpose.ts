@@ -25,6 +25,8 @@ const SUITING: Partial<Record<VariableResolvedDataType, readonly VariableScope[]
   COLOR: ['ALL_SCOPES', 'ALL_FILLS', 'FRAME_FILL', 'SHAPE_FILL', 'TEXT_FILL', 'STROKE_COLOR', 'EFFECT_COLOR'],
   FLOAT: [
     'ALL_SCOPES',
+    // Documented for a FLOAT (`VariableScope`), not measured. A number takes it only when it declares it.
+    'TEXT_CONTENT',
     'CORNER_RADIUS',
     'WIDTH_HEIGHT',
     'GAP',

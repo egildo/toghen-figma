@@ -1011,7 +1011,18 @@ class Impl {
   // -- variables -----------------------------------------------------------
 
   get boundVariables(): Record<string, VariableAlias> {
-    return this.bound;
+    // Measured (§14): what is bound inside a paint (a gradient stop) or an effect is listed here too, each variable once.
+    // unmeasured: that `strokes` and `layoutGrids` are listed as `fills` and `effects` are; the typings give all four.
+    const inside: Record<string, VariableAlias[]> = {};
+    for (const list of ['fills', 'strokes', 'effects', 'layoutGrids'] as const) {
+      const ids = new Set<string>();
+      JSON.stringify(this[list], (_key, value) => {
+        if (value?.type === 'VARIABLE_ALIAS') ids.add(value.id);
+        return value;
+      });
+      if (ids.size > 0) inside[list] = [...ids].map((id) => ({ type: 'VARIABLE_ALIAS', id }));
+    }
+    return { ...this.bound, ...inside } as Record<string, VariableAlias>;
   }
 
   setBoundVariable(field: VariableBindableNodeField, variable: Variable | null): void {

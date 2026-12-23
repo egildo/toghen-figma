@@ -324,12 +324,20 @@ first and by name second, exactly as for the target itself.
 - **Type agreement.** Figma aliases only between variables of one type. A target
   of another type, or one that is not a variable at all, keeps the resolved
   value and adds one `WARNING` naming both paths.
+- **A target the plan skips.** A token with a value Figma cannot hold is skipped
+  whole, so it gets no variable. A reference to it keeps the resolved value, the
+  one of the mode's own context, and the `WARNING` says that it no longer follows
+  the target. Skipping can spread, since that value may be the very one that
+  cannot be written, so the tokens are compared until no more are skipped
+  (`skippedTokens()`). A variable an earlier sync made for the target is still
+  there, and the alias to it stays.
 - **Per mode.** A token that is a reference in `light` and a literal in `dark`
   is an alias in one mode and a value in the other.
 - **Ordering.** Paths are planned in document order, so a referrer can be
   planned before its target. `buildPlan()` ends with a stable partition that
-  moves every `SET_VARIABLE_VALUE` after every `CREATE_VARIABLE`, leaving all
-  else in place. The runner resolves an alias's symbolic id like any other, and
+  moves every `SET_VARIABLE_VALUE` after every `CREATE_VARIABLE`, and every
+  `RENAME_VARIABLE` before the first (a new variable may take a name a rename
+  frees), leaving all else in place. The runner resolves an alias's symbolic id like any other, and
   `dependenciesOf()` counts it, so a failed create blocks the alias as a
   prerequisite rather than failing it.
 - **Agreement.** `figmaValuesEqual()` already compared alias to alias by id, so a variable a designer aliased by hand to the right target now agrees. Before this, it could never equal a baked value and read as drift (a value edited in Figma since the last sync wrote it) on every sync (smell #35).
@@ -364,13 +372,15 @@ The second reader of `referencesOf()`. `snapshotModes()` records, per path and m
   real Figma id and never a symbolic one, so `resolveOperationIds()` and
   `dependenciesOf()` need nothing new. The variable is found as the variable
   plan links a token: by the variable stamped for the target,
-  else by name in the collection the variable plan uses. Both plans take the
+  else by name in the collection the variable plan uses, unless that one is
+  another token's. Both plans take the
   same optional `collectionName` and pass it through `figmaCollectionNameFor()`,
   so the two phases look in one place. A run whose `--collection` is not the document's name tests this.
 - **Fallback that warns.** A target with no variable yet, or a variable whose
   type is not the field's, keeps the value and adds one `WARNING` per member,
   naming the member's path and the target. The first says to sync variables,
-  then styles.
+  then styles; a target the variable sync skips, or that never becomes a
+  variable, is said to be so instead.
 - **Clearing on update.** A bound field ignores a written value, so a text
   style's six bindable fields are unbound before its props are written, and only
   then are the new bindings made. Without it, a member that stopped being a
@@ -591,7 +601,7 @@ Naming a component's tokens by CSS property is Toghen's own component model, not
 | `number` | `CORNER_RADIUS`, `WIDTH_HEIGHT`, `GAP`, `STROKE_FLOAT`, `EFFECT_FLOAT`, `FONT_WEIGHT`, `FONT_SIZE`, `LINE_HEIGHT`, `LETTER_SPACING`, `PARAGRAPH_SPACING`, `PARAGRAPH_INDENT` |
 | any other | `ALL_SCOPES` |
 
-The type never makes a token an opacity. A bare `number` is written as it is, so it is never offered to `OPACITY` or `COLOR_OPACITY`, where Figma would read `1` as 1%; Figma has no "all but" scope, so the list names the rest. The `letterSpacing` rule above (*Values Figma cannot hold as written*) is this row.
+The type never makes a token an opacity. A bare `number` is written as it is, so it is never offered to `OPACITY` or `COLOR_OPACITY`, where Figma would read `1` as 1%; Figma has no "all but" scope, so the list names the rest, but for `TEXT_CONTENT`: Figma's documentation gives it to a `FLOAT` too (not measured), and a number a text shows says so with a declaration. The `letterSpacing` rule above (*Values Figma cannot hold as written*) is this row.
 
 **What stays at `ALL_SCOPES` is said.** The plan carries one `NOTE` (a new operation kind: shown by the dry run and in the run report beside the warnings, not counted as one) listing those variables: `12 variables are offered to every field: ds.z.raised, …; declare figma.scopes to narrow them.` Nothing else about scopes is reported for a variable that got them by 1 to 4.
 
@@ -655,8 +665,8 @@ For local plugin testing, import `toghen-figma/dist/manifest.json` into Figma vi
 What a sync wrote is kept on each object it wrote: a **stamp** on every variable and style, in shared plugin data under `toghen/stamp` ([the ruling](decisions.md#ruled-the-stamp-one-receipt-per-object-for-every-target-20-october-2026)). [reference.md](reference.md#the-stamp) owns the shape. `main/components/stamp.ts` reads and writes one; `main/utils/tokenStamps.ts` holds what the variable and style syncs add to it.
 
 - **What a stamp holds.** The token the object holds (`is.token`: the lookup path the sync keys it by, or a chain link's own key), and a receipt: for each field Toghen owns, a hash of what Figma reported right after the write. A variable's fields are its value in each mode, keyed by the mode's id, and `scopes`, sorted, since Figma keeps them in an order of its own. A style's are the properties a style plan writes (`reportOf`): a text style's font (its family and style: Figma reads it back with variation settings nobody set), size, line height, letter spacing, case, decoration and bound variables; an effect style's effects; a paint style's paints. And the Figma id of the object it was written on (below). No value, no time.
-- **Written as each write lands.** The executor (`main/engines/operationExecutor.ts`) reads each write back and stamps it in the same step: `CREATE_VARIABLE` stamps the new variable with its scopes, `SET_VARIABLE_VALUE` adds its mode, `SET_VARIABLE_SCOPES` its scopes, `CREATE_STYLE` and `UPDATE_STYLE` replace the whole stamp. So a run that stops halfway resumes: the next plan holds exactly what did not land. Nothing travels from the plan to the execute handler, and a dry run, which executes nothing, writes nothing.
-- **Found by its stamp.** `indexFigmaCollections()` reads every variable's stamp, and the style plan every style's. A variable is the one stamped for its key in the collection the token lives in; a style, the one of its kind stamped for its path. A variable or style renamed in Figma keeps its stamp, so it is found, and a variable is renamed back. A name finds one only to adopt it: an adopted object's receipt is never read, whatever token it names, and the first write stamps it for this token, starting again.
+- **Written as each write lands.** The executor (`main/engines/operationExecutor.ts`) reads each write back and stamps it in the same step: `CREATE_VARIABLE` stamps the new variable with its scopes, `SET_VARIABLE_VALUE` adds its mode, `SET_VARIABLE_SCOPES` its scopes, `CREATE_STYLE` and `UPDATE_STYLE` replace the whole stamp. An `UPDATE_STYLE` Figma refuses halfway is stamped with what it had written, and still counted as failed, so the next plan finishes it instead of keeping it as an edit made in Figma. So a run that stops halfway resumes: the next plan holds exactly what did not land. Through a writer (FigCraft) the same stamps are written after the run's last write: see *What changes against Figma* under the FigCraft target. Nothing travels from the plan to the execute handler, and a dry run, which executes nothing, writes nothing.
+- **Found by its stamp.** `indexFigmaCollections()` reads every variable's stamp, and the style plan every style's. A variable is the one stamped for its key in the collection the token lives in; a style, the one of its kind stamped for its path. A variable or style renamed in Figma keeps its stamp, so it is found, and a variable is renamed back. Where a person exchanged the names of two, one name is still taken when the first is renamed, which FigCraft refuses, so a variable in the way of another's name is renamed twice: aside first, to `<name> (being renamed)` (`stepAside`). A name finds one only to adopt it: an adopted object's receipt is never read, whatever token it names, and the first write stamps it for this token, starting again. A name never takes the object another token of the document is linked to by its stamp, in that token's own collection (`ownerOf`): a person renamed `gap` to `pad`, and the document gained a `pad`. Taken, the one object would go from token to token on every run. The variable is renamed back first and the new token gets one of its own; while the owner is skipped, nothing renames its variable, so the new token is skipped too and says why. A style renamed in Figma keeps its name, except here: two styles of one name are ambiguous to a component file, so the `CREATE_STYLE` that takes the name gives the other style its own back first (`frees`), with a `WARNING`. What belongs to no token is adopted as before: an object stamped for a token that is gone, that moved collection or that has no variable, and a person's copy. Two tokens of one kind of style and one name (`a/b` and `a.b`) are refused as two variables of one name are: the first in the document has the style, and the other is skipped.
 - **Two comparisons.** *Figma against the receipt*: a field that hashes otherwise was changed in Figma since Toghen wrote it. That is drift, whether or not the document moved too; it is kept and reported, and written only with `--overwrite-drift` (`PLAN_VARIABLE_SYNC` and `PLAN_STYLE_SYNC` both take `overwriteDrift`). A style's field still bound to the variable Toghen gave it is the exception: it moved because the variable did, and nobody edited it (`editedFields`). A text style tells by its bound variables, which have not moved; an effect style reports one field, so its receipt keeps the effects once more without what their variables give. *The document against the stamp*: where Figma has not moved it holds exactly what was written, so the document against what Figma holds says whether the document moved. A variable's mode is compared by `figmaValuesEqual`, within float32's tolerance; a style by `holds`, every field the plan writes within the same tolerance. It is written where they disagree and skipped as unchanged where they agree. A mode the stamp has no receipt for, or one Figma holds no value in, is written. A mode Figma moved to the document's own value is written once more, which changes nothing visible and stamps it.
 - **A copy carries the stamp** ([ruled](decisions.md#ruled-a-copy-carries-the-stamp-20-october-2026)). A person's copy of a variable or a style holds the original's stamp, id and all, and `sortOut` (*The stamp module*, below) tells them apart in `indexFigmaCollections()` and `localStyles()`, the two places the stamps are read: a copy is in neither `variablesByToken` nor a style's index, so nothing writes it, removes it as a move, counts it as covered or exports its stamp. Each copy of this document's tokens is one reported `SKIP` in its plan, `"color/label copy" (VariableID:1:9) is a copy of Toghen's "color/label", left alone`. The one left whose stamp names another id is the original moved: found by its stamp as any other, and where its plan writes nothing to it that stamps it, a `STAMP` step writes its stamp again with its own id, counted as an update.
 - **A copy whose original Toghen removes** ([ruled](decisions.md#a-copy-whose-original-toghen-removes-ruled-20-october-2026)) loses its stamp in the same run, so on the next it is not the only object left whose stamp names another id, and is never adopted as the original moved and then removed. The `DELETE_VARIABLE` of a variable a token left behind carries the ids of its copies (`strip`), and the executor removes `toghen/stamp` from each once the variable is gone, and nothing else of them; a removal that is not taken strips nothing. The `BREAKING` row says so: `"color/label" moves from "Demo" to "theme"; the old variable is removed; its copy "color/label copy" (VariableID:1:9) keeps no stamp.` No step removes a style.
@@ -729,7 +739,7 @@ Entries are keyed by the document's `name`, so loading an edited document
 replaces its row rather than growing a second one that differs only by
 timestamp. Editing and re-loading is a normal working loop, not a new system.
 
-Figma gives `clientStorage` 5 MB per plugin, on the user's own machine, not synced, and lost when the plugin's id changes or the cache is cleared ([figma.clientStorage](https://developers.figma.com/docs/plugins/api/figma-clientStorage/), read 23 October 2026); five bundles of a large document can come near it. The plugin enforces no budget of its own: it attempts the write, and on refusal (`setAsync` rejects) sheds the oldest entry and attempts again, down to none. A recents list must never be the reason a load fails.
+Figma gives `clientStorage` 5 MB per plugin, on the user's own machine, not synced, and lost when the plugin's id changes or the cache is cleared ([figma.clientStorage](https://developers.figma.com/docs/plugins/api/figma-clientStorage/), read 23 October 2026); five bundles of a large document can come near it. The plugin enforces no budget of its own: it attempts the write, and on refusal (`setAsync` rejects) sheds the oldest entry and attempts again, down to the one just loaded. A document too large to be kept even alone is left out, with any older version of it, and the others stay. A recents list must never be the reason a load fails.
 
 ---
 
@@ -1376,7 +1386,10 @@ command line. It lives where the stored engine does, in shared plugin data in
 the `toghen` namespace, under `templates`: the file's text, its name and when
 it was kept, keyed by the component's name. One file of a few dozen members
 can pass Figma's 100 kB per entry, so it is sharded, through
-`main/utils/shardedData.ts`, as the sync record of older builds was.
+`main/utils/shardedData.ts`, as the sync record of older builds was. A file that
+would take the record past its eight entries is refused, and the files already
+kept stay as they were. They stay too when Figma refuses one of the writes: the
+older record is written back.
 
 A kept file is read again each time it is listed or built, with the same pure
 reader the command line uses, against the loaded design system
@@ -1437,7 +1450,8 @@ the needs in Figma, by the locator's dry pass (`LOOK_UP_NEEDS`, `reference.md`, 
 A file that uses a published library has none of the library's variables, styles or components locally, so a
 name a file writes finds nothing in it. **The lock** records, on the file's root, what each such name resolved to:
 a key. Shared plugin data `toghen/lock`, sharded through `shardedData.ts` as kept templates are, since a library
-of a few hundred components passes Figma's 100 kB per entry. The shape is `reference.md`'s, *The lock*: per
+of a few hundred components passes Figma's 100 kB per entry; a lock past eight entries is refused, and the one the
+file has stays. The shape is `reference.md`'s, *The lock*: per
 library (keyed by its name, as Figma names it) the components by name, the styles by token path, the variables by
 `<collection>/<variable name>`, who wrote the entry last, and the library file's key where a run could read it.
 Beside the libraries, Build's overrides map.
@@ -1464,7 +1478,9 @@ written only where a run could read it, never guessed. The manifest also asks fo
    `tokenPathToVariableName()`, one function, `variableSlots()` in `resolve.ts`), matched by both names against the
    enabled libraries' variables. A match in one library is written under its name (`by: 'discovery'`). **A match in
    two is a choice: listed as a row, never picked** (R10); nothing is written for it, a key written earlier is
-   dropped, and the person names the one to use in the overrides map. The rows go to the result surface
+   dropped, and the person names the one to use in the overrides map. **No match** drops a key written earlier from an
+   enabled library, which no longer has the variable, and keeps one from a library that is not enabled: enabling is
+   needed for the listing only, and the key still imports (measured, §15). The rows go to the result surface
    (`planType: 'discovery'`), one per token (R14). It needs the design system loaded, which gives the collections.
 2. **Components and styles, by the run that built the library, or the command line opening both files**
    (`LIBRARY_KEYS` and `LOCK_WRITE`, built 22 October 2026). The library file knows its own keys and publish status.
@@ -1776,7 +1792,7 @@ Rejected for the live app on 19 October (decisions, *Ruled: a FigCraft target*),
 
 **What changes against Figma.**
 
-- **The stamps live on a page.** FigCraft's variables and styles hold no data, so the stamps Figma keeps on each of them are kept together in one record, in the data of a page, keyed by object id (decisions, *Ruled: the stamp*, *FigCraft*). FigCraft 0.8.0 reads a page's data back. The page is a divider, `-toghen`: FigCraft shows it as a line in the pages list and never opens it, so it holds no layers and asks for no attention. It is found by its data, never its name, so a page renamed or moved by hand still holds the record. The first run that writes makes it; a dry run makes nothing. The record is read once when the run begins and answered through each variable and style as Figma's shared plugin data, so the plans read stamps exactly as they do in Figma, and the executor stamps each write the same way, reading the object back through what FigCraft lists. It is written back once, when the run ends or fails partway: one undo step, *Toghen stamps*, and none when the run stamped nothing. With the stamps, a value or a style changed by hand in FigCraft is drift, kept and reported, and `--overwrite-drift` writes over it; an unchanged one is not written again; a variable renamed by hand is found by its stamp and named back. The record also keeps what FigCraft's document root cannot (*built 23 October 2026*): the root's shared plugin data, so the lock lasts from run to run, and what each library copy was imported from (*Libraries*, below).
+- **The stamps live on a page.** FigCraft's variables and styles hold no data, so the stamps Figma keeps on each of them are kept together in one record, in the data of a page, keyed by object id (decisions, *Ruled: the stamp*, *FigCraft*). FigCraft 0.8.0 reads a page's data back. The page is a divider, `-toghen`: FigCraft shows it as a line in the pages list and never opens it, so it holds no layers and asks for no attention. It is found by its data, never its name, so a page renamed or moved by hand still holds the record. The first run that writes makes it; a dry run makes nothing. The record is read once when the run begins and answered through each variable and style as Figma's shared plugin data, so the plans read stamps exactly as they do in Figma, and the executor stamps the same fields, reading each object back through what FigCraft lists. It does so after the run's last write, not after each (`stampWrites`): FigCraft lists every variable and style at once, so reading back after each write took time that grew with the square of the tokens. What was written is stamped also when another write failed or the run was cancelled, and a write that cannot be stamped is a failed one. A value changed by hand while the run writes is therefore stamped as Toghen's, and the next run does not report it as drift. The record is written back once, when the run ends or fails partway: one undo step, *Toghen stamps*, and none when the run stamped nothing. With the stamps, a value or a style changed by hand in FigCraft is drift, kept and reported, and `--overwrite-drift` writes over it; an unchanged one is not written again; a variable renamed by hand is found by its stamp and named back. The record also keeps what FigCraft's document root cannot (*built 23 October 2026*): the root's shared plugin data, so the lock lasts from run to run, and what each library copy was imported from (*Libraries*, below).
 - **An id can be given again.** FigCraft gives a new object the highest id in use plus one, so deleting the newest variable and making another hands the old id over. Each entry therefore notes what it was written on, a variable's type and collection or a style's type, and an entry whose object is gone or no longer matches is dropped at the run's first read; Toghen's own deletes drop theirs at once. A person's variable that took the id of one of the same type and collection is still taken for Toghen's, and reads as drift.
 - **A record lost is a first run.** A deleted page, an undone *Toghen stamps* step or a run killed before it ends leaves objects with no stamp: the next run adopts them by name and stamps them, as a first run does.
 - **A bound weight names the face by itself.** From 0.19.0 FigCraft binds a text style's weight, and the style then takes FigCraft's own name for it, `Semi Bold` where the family lists `SemiBold` (the same pixels, measured 20 December 2026). So a style whose weight is bound is compared by its family, not its face. FigCraft takes the nearest face where the family has none of that weight, and lets a bound `fontStyle` go for a bound weight: neither is Toghen's rule, so the weight is bound only where the family lists its face and the token names no `fontStyle`.
