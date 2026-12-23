@@ -163,7 +163,7 @@ would build beside what the file holds. `loaded: false` says "there is no docume
 
 ### The load
 
-`LOAD_DOCUMENT` calls `load(entry, { read, name, overrides })` from `@toghen/lib` ([its reference](https://codeberg.org/Toghen/lib/src/branch/main/reference.md)), with `read` a lookup among `files` by `path`. The plugin reads no file itself: a file that is not among them is the core's error, naming the reference and the document that holds it. The document `load` returns is built into a `Resolver` as before. Every failure, the core's or the resolver's, is an `ERROR` with `INVALID_DOCUMENT` and the message as thrown: a file that is neither a resolver document nor a token file is named in the core's words (`… points to no group of tokens in "list.json"`, `… is not JSON`).
+`LOAD_DOCUMENT` calls `load(entry, { read, name, overrides })` from `@toghen/lib` ([its reference](https://codeberg.org/Toghen/lib/src/branch/main/reference.md)), with `read` a lookup among `files` by `path`. The plugin reads no file itself: a file that is not among them is the core's error, naming the reference and the document that holds it. So is a file that is there more than once, under one `path` with different texts; copies with one text are one file. The document `load` returns is built into a `Resolver` as before. Every failure, the core's or the resolver's, is an `ERROR` with `INVALID_DOCUMENT` and the message as thrown: a file that is neither a resolver document nor a token file is named in the core's words (`… points to no group of tokens in "list.json"`, `… is not JSON`).
 
 ```typescript
 interface Composition {

@@ -130,6 +130,9 @@ because the command line is how a document may also arrive.
   files are there for its references. With none, every picked file is a token
   file, and the list in pick order is the entry: one collection, a later file
   winning. The card says which, and numbers the token files.
+- **Two files of one name**, dropped or chosen from different folders, keep no
+  path to tell them apart. When their texts differ and the load reads that name,
+  it is refused, naming it, and says to choose the folder that holds them.
 - **The collection's name**, for token files only: an editable field, starting
   at the folder's name for a folder pick, or the first file's name without its
   extensions for a flat one (`brand.tokens.json` gives `brand`). The plugin
