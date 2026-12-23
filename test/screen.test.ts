@@ -714,6 +714,17 @@ describe("Build's overrides map keeps every edit, however soon the next one come
     assert.doesNotMatch(draw('tg-pane-build', state.getState()), /data-action="override-add" disabled/);
   });
 
+  it('says how many it holds once the lock is read, and not before (R11)', () => {
+    const note = () =>
+      draw('tg-pane-build', state.getState()).match(/<span>Overrides map<\/span>(?:<span data-part="note">(.*?)<\/span>)?/)?.[1];
+    stage(null);
+    assert.equal(note(), undefined);
+    receive('LOCK', { libraries: {} });
+    assert.equal(note(), 'empty');
+    receive('LOCK', lock);
+    assert.equal(note(), '3 entries');
+  });
+
   it('a map that could not be saved is read again', () => {
     stage(lock);
     add('d', '4');

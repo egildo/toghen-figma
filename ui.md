@@ -376,11 +376,11 @@ is published and its update accepted here, which the plugin cannot see. Headed
 **The overrides map** for Build, drawn with the table Load's map uses, *name as
 written* beside *used instead*, and held in the lock's record. Its editing is
 deliberately small: **Remove** at the end of each row, and one row of two fields
-and **Add** below, off until the lock has been read. To change an entry, remove
-it and add it again; the map is sent whole on each change
-(`SET_BUILD_OVERRIDES`), and drawn as it is sent, so the next change starts from
-it, and the answer to an earlier one does not undo it. If it cannot be saved, the
-lock is read again.
+and **Add** below, off until the lock has been read; until then the card does not
+say how many entries it holds either (R11). To change an entry, remove it and add
+it again; the map is sent whole on each change (`SET_BUILD_OVERRIDES`), and drawn
+as it is sent, so the next change starts from it, and the answer to an earlier
+one does not undo it. If it cannot be saved, the lock is read again.
 
 **Add a .kdl file** takes a picked or dropped component file or blueprint; one
 that does not read is refused, with every problem in the result surface (R13).

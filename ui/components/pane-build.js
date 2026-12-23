@@ -284,7 +284,9 @@ function overridesCard(state) {
     `<label class="tg-field" data-variant="code"><input id="ov-from" type="text" aria-label="Name as written" placeholder="Name as written" autocomplete="off" spellcheck="false"></label>` +
     `<label class="tg-field" data-variant="code"><input id="ov-to" type="text" aria-label="Used instead" placeholder='Name, or (key)"…"' autocomplete="off" spellcheck="false"></label></span>` +
     `<span data-part="trailing"><button type="button" class="tg-button" data-size="sm" data-action="override-add"${state.lock ? '' : ' disabled'}>Add</button></span></tg-row>`;
-  return card('Overrides map', table + add, entries.length ? countOf(entries.length, 'entry', 'entries') : 'empty');
+  // Before the lock is read nothing is known of the map, so nothing is said of it (R11).
+  const held = entries.length ? countOf(entries.length, 'entry', 'entries') : 'empty';
+  return card('Overrides map', table + add, state.lock ? held : '');
 }
 
 /* ── The pane ─────────────────────────────────────────────────────────── */
