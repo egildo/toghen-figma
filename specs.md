@@ -379,7 +379,8 @@ The second reader of `referencesOf()`. `snapshotModes()` records, per path and m
 - **Fallback that warns.** A target with no variable yet, or a variable whose
   type is not the field's, keeps the value and adds one `WARNING` per member,
   naming the member's path and the target. The first says to sync variables,
-  then styles.
+  then styles; a target the variable sync skips, or that never becomes a
+  variable, is said to be so instead.
 - **Clearing on update.** A bound field ignores a written value, so a text
   style's six bindable fields are unbound before its props are written, and only
   then are the new bindings made. Without it, a member that stopped being a

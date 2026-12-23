@@ -9,7 +9,7 @@ import { flatMap } from '../utils/lists.js';
 import { isPlainObject } from '../utils/shardedData.js';
 import { editedFields, localStyles, reportOf, type StyleKind } from '../utils/tokenStamps.js';
 import { toEffectStyleProps, toPaintStyleProps, toTextStyleProps } from '../utils/figmaStyleAdapter.js';
-import { ownerOf } from '../utils/correspondence.js';
+import { ownerOf, skippedTokens } from '../utils/correspondence.js';
 import { figmaCollectionNameFor, resolveSumModes, snapshotModes, type SnapshotToken } from '../utils/resolverModes.js';
 import { closedBecause, standingOf } from '../utils/standing.js';
 import { buildSum } from '../utils/sum.js';
@@ -209,7 +209,8 @@ function meansTheSame(member: string, _value: unknown, props: Record<string, unk
  * the field's type. The style phase runs after the variable phase and cannot
  * create variables, so a missing one is a warning, not a plan step. A variable a
  * dry run's variable plan would create (`pendingType`) is not missing: the real
- * run binds it, and the dry run, with no id to bind, says nothing.
+ * run binds it, and the dry run, with no id to bind, says nothing. One that no
+ * sync will make (`neverMade`) is said to be so.
  */
 function planBindings(
   path: string,
@@ -218,6 +219,7 @@ function planBindings(
   props: Record<string, unknown>,
   variableFor: (to: string) => IndexedVariable | undefined,
   pendingType: (to: string) => VariableResolvedDataType | undefined,
+  neverMade: (to: string) => string | undefined,
 ): { bindings: StyleBinding[]; warnings: string[] } {
   const bindings: StyleBinding[] = [];
   const warnings: string[] = [];
@@ -242,7 +244,13 @@ function planBindings(
     const variable = variableFor(to);
     const type = variable?.resolvedType ?? pendingType(to);
     if (!type) {
-      warnings.push(`"${path}.${at}" refers to "${to}", which has no variable yet; sync variables first, then styles, to bind it.`);
+      const why = neverMade(to);
+      warnings.push(
+        `"${path}.${at}" refers to "${to}", ` +
+          (why
+            ? `${why}, so the value is written instead of a binding.`
+            : 'which has no variable yet; sync variables first, then styles, to bind it.'),
+      );
       continue;
     }
     if (type !== spec.type) {
@@ -330,6 +338,12 @@ export class StyleSyncEngine {
     const pendingType = (to: string): VariableResolvedDataType | undefined => {
       const head = sum.tokenByPath.get(to)?.variables[0];
       return head && options.pending?.variables.find((v) => v.collection === head.collection && v.name === head.name)?.type;
+    };
+
+    // Why no variable sync would make one for the target, where that is so: to sync first would be no help.
+    const neverMade = (to: string): string | undefined => {
+      if (sum.tokenByPath.get(to)?.routing.kind !== 'variable') return 'which does not become a variable';
+      return skippedTokens({ sum, standing, figmaIndex }).has(to) ? 'which the variable sync skips' : undefined;
     };
 
     // Read at the first text style, once: a plan without one never asks.
@@ -441,7 +455,7 @@ export class StyleSyncEngine {
           });
       }
 
-      const { bindings, warnings } = planBindings(path, token, route.styleType, props, variableFor, pendingType);
+      const { bindings, warnings } = planBindings(path, token, route.styleType, props, variableFor, pendingType, neverMade);
       for (const message of warnings) {
         operations.push({ kind: 'WARNING', message, path });
       }

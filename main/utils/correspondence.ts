@@ -468,7 +468,7 @@ const skippedOn = new WeakMap<CompareTokenArgs['standing'], Set<string>>();
  * created, renamed or written for one, so another token's row must not count on it. One may be skipped because another
  * is, so the tokens are compared until a pass adds none; a comparison made meanwhile reads the set as far as it got.
  */
-function skippedTokens(args: CompareTokenArgs): ReadonlySet<string> {
+export function skippedTokens(args: Omit<CompareTokenArgs, 'token'>): ReadonlySet<string> {
   const known = skippedOn.get(args.standing);
   if (known) return known;
   const skipped = new Set<string>();

@@ -688,6 +688,52 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
     }
   });
 
+  it('says of a target no sync makes a variable of that it is skipped, or never one', async () => {
+    createFigmaMock().install();
+    const px = (value: number) => ({ value, unit: 'px' });
+    const color = (value: unknown) => ({ $type: 'color', $value: value });
+    const shadow = (of: string) => ({
+      $type: 'shadow',
+      $value: { color: of, offsetX: px(0), offsetY: px(1), blur: px(4), spread: px(0) },
+    });
+    const black = { colorSpace: 'srgb', components: [0, 0, 0] };
+    const resolver = new Resolver({
+      version: '2025-11-01',
+      name: 'Demo',
+      sets: {
+        base: {
+          sources: [
+            {
+              ink: color(black),
+              s: { a: { b: color(black) }, 'a/b': color(black) },
+              fx: { one: shadow('{glow}'), two: shadow('{s.a/b}') },
+            },
+          ],
+        },
+      },
+      modifiers: {
+        theme: {
+          default: 'light',
+          contexts: {
+            light: [{ glow: color(black) }],
+            // A colour no variable can hold, in one mode: the variable plan skips the token whole.
+            dark: [{ glow: color('color-mix(in srgb, currentColor 40%, {ink})') }],
+          },
+        },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
+    } as unknown as ResolverDocument);
+
+    const { operations } = await new StyleSyncEngine().buildPlan(resolver, defaultTokenTypeMap);
+
+    assert.deepEqual(warningsFor(operations, 'Demo.fx.one'), [
+      '"Demo.fx.one.color" refers to "Demo.glow", which the variable sync skips, so the value is written instead of a binding.',
+    ]);
+    assert.deepEqual(warningsFor(operations, 'Demo.fx.two'), [
+      '"Demo.fx.two.color" refers to "Demo.s.a/b", which does not become a variable, so the value is written instead of a binding.',
+    ]);
+  });
+
   it('says nothing of a variable the same dry run would create, and binds it when the real run gets there', async () => {
     createFigmaMock().install();
     const pending = {
