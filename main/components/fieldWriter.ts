@@ -26,8 +26,15 @@ export type FieldWrite =
 /** A number as Figma keeps it: float32. */
 export const f32 = (value: unknown): unknown => (typeof value === 'number' ? Math.fround(value) : (value ?? null));
 
+/** Whether a paint bound to a colour takes the colour's alpha too, so none is written: FigCraft's does; Figma binds the colour alone. */
+let alphaBinds = false;
+export function bindAlpha(on: boolean): void {
+  alphaBinds = on;
+}
+export const bindsAlpha = (): boolean => alphaBinds;
+
 /** A colour token's alpha at the declared defaults, from the core; 1 when the core gives none. */
-export function alphaOf(resolved: Resolved, path: string): number {
+function alphaOf(resolved: Resolved, path: string): number {
   return (resolved.valueOf(path)?.value as RGBA | undefined)?.a ?? 1;
 }
 
@@ -65,7 +72,9 @@ export function valueLine(component: string, resolved: Resolved, layer: Layer, f
       return `"${field}" of "${where}": {${path}} is a font stack, and its variable holds the first family, "${stack[0]}"; ${rest} ${stack.length === 2 ? 'is' : 'are'} not used`;
     }
   } else if (spec.token.bind?.call === 'paint') {
-    const translucent = (value as Value[]).find((paint) => paint.kind === 'token' && alphaOf(resolved, paint.path) < 1);
+    const translucent = alphaBinds
+      ? undefined
+      : (value as Value[]).find((paint) => paint.kind === 'token' && alphaOf(resolved, paint.path) < 1);
     if (translucent?.kind === 'token') [what, path] = ["the colour's alpha", translucent.path];
   } else if (spec.value === 'dashes') {
     // A dash pattern is a list, which holds a token only alone.

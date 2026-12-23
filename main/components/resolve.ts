@@ -36,6 +36,7 @@ import type { Lock, LockedLibrary, Overrides } from '../../shared/protocol.js';
 import { styleTargetOf } from '../utils/styleTarget.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import { ComponentRunError } from './errors.js';
+import { bindsAlpha } from './fieldWriter.js';
 import { getStamp, isOwn } from './stamp.js';
 
 export interface Resolved {
@@ -754,7 +755,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   }
 
   // What Figma cannot bind is written as the token's value at the declared defaults, which only the core answers. A
-  // colour's alpha is such a part: a paint's opacity does not bind. Without the core it cannot be known, so a colour
+  // colour's alpha is such a part: a paint's opacity does not bind (FigCraft's bound colour brings its own, `bindAlpha`). Without the core it cannot be known, so a colour
   // whose variable holds an alpha below 1 stops the run, as does any token on a field with no binding.
   const values = new Map<string, { value: VariableValue | number[]; context: string }>();
   const valueAt = (path: string, where: Wanted, what: string): void => {
@@ -778,7 +779,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       !!variable && Object.values(variable.valuesByMode).some((value) => typeof value === 'object' && 'a' in value && value.a < 1);
     const value = core?.valueOf(path)?.value;
     if (value !== undefined) values.set(path, { value, context: core!.context });
-    else if (translucent) valueAt(path, where, "has an alpha, written as the paint's opacity, which Figma cannot bind");
+    else if (translucent && !bindsAlpha()) valueAt(path, where, "has an alpha, written as the paint's opacity, which Figma cannot bind");
   }
 
   // A style is named as a variable is, and no collection comes into it. A name the sync would create is found by the same rule.

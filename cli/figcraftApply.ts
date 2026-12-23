@@ -27,7 +27,7 @@ import type {
 } from '../shared/components/model.js';
 import type { Desired, SetSpec, Step } from '../shared/components/steps.js';
 import { placeMembers, slotNodesOf, stampSet, withResets, type Applied, type AppliedArtboard } from '../main/components/apply.js';
-import { alphaOf, effectsOf, gradientPaint, layoutGridOf, literalBlur, withAlias } from '../main/components/fieldWriter.js';
+import { effectsOf, gradientPaint, layoutGridOf, literalBlur, withAlias } from '../main/components/fieldWriter.js';
 import { stampReceipts, type Written } from '../main/components/receipt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
@@ -264,9 +264,9 @@ function paintFor(build: Build, paint: Value): { paint: unknown; binds: Array<[s
     return { paint: paintsValue({ paints: [gradient] })[0], binds };
   }
   const variable = build.resolved.color(paint.path);
-  const alpha = alphaOf(build.resolved, paint.path);
-  // The colour is the variable's once it is bound, which FigCraft paints at once (measured); black stands in until then.
-  return { paint: { type: 'solid', color: '#000000', ...(alpha < 1 ? { opacity: alpha } : {}) }, binds: [['color', variable.id]] };
+  // The colour is the variable's once it is bound, its alpha included, which FigCraft paints at once and in the layer's
+  // mode (measured); black stands in until then. An opacity written beside it would multiply that alpha.
+  return { paint: { type: 'solid', color: '#000000' }, binds: [['color', variable.id]] };
 }
 
 /** A grid track as FigCraft takes one: Figma's `FIXED`, `FLEX` and `HUG` are FigCraft's `fixed`, `fill` and `hug`. */
@@ -1095,6 +1095,7 @@ export function figcraftWriter(to: Target) {
   }
 
   return {
+    bindsAlpha: true,
     createSet,
     createArtboard,
     update: (setId: string, steps: Step[], desired: Desired, resolved: Resolved) => updateSteps(setId, steps, desired, resolved, false),

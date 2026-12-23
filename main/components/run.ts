@@ -16,7 +16,7 @@ import { applyCreateArtboard, applyCreateSet, shownDefault, type Applied, type A
 import { noteTouched, pageOf } from './endOfRun.js';
 import { ComponentRunError } from './errors.js';
 import { expectedOf, type Wiring } from './receipt.js';
-import { plannedValueLines } from './fieldWriter.js';
+import { bindAlpha, plannedValueLines } from './fieldWriter.js';
 import { preferredOf, resolve, type Resolved } from './resolve.js';
 import { copiesFinder, keepsNoStamp, outermost, stampOn, updateStamp } from './stamp.js';
 import { applyArtboardUpdate, applyUpdate, keepsChildren, type Updated, type UpdatedArtboard } from './update.js';
@@ -33,6 +33,8 @@ export interface ComponentWriter {
   updateArtboard(frameId: string, steps: Step[], desired: Desired, resolved: Resolved): Promise<UpdatedArtboard>;
   /** What the plan needs that this writer does not build, one line each: a run, a dry run included, stops on any. */
   refuses(desired: Desired, steps: Step[], resolved: Resolved): string[];
+  /** Whether a paint bound to a colour takes the colour's alpha too (`bindAlpha`). */
+  bindsAlpha?: boolean;
 }
 
 let writer: ComponentWriter | undefined;
@@ -40,6 +42,7 @@ let writer: ComponentWriter | undefined;
 /** Sends every run's steps to `next` instead of Figma's API; `undefined` puts Figma's back. */
 export function writeComponentsWith(next: ComponentWriter | undefined): void {
   writer = next;
+  bindAlpha(next?.bindsAlpha ?? false);
 }
 
 /** Stops the run, before it writes or reports a plan, when the writer cannot build what the plan needs. */

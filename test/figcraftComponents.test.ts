@@ -628,6 +628,29 @@ FRAME Picker layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical
     }
   });
 
+  it('leaves a bound paint the opacity FigCraft gives it, since the colour holds the alpha, and says nothing of it', async () => {
+    const fake = await startFakeFigcraft();
+    const files = { [SAMPLE]: sample(), [VEIL]: veil };
+    const run = (flags: string[] = []) => sync(fake, flags, files, ['fixtures/figcraft/veil.component.kdl']);
+    try {
+      const dry = await run(['--dry-run']);
+      assert.equal(dry.code, 0, dry.stderr);
+      assert.doesNotMatch(dry.stdout, /the colour's alpha is written as its value/);
+      assert.equal((await run()).code, 0);
+      const veils = ['Theme=light', 'Theme=dark'].flatMap((name) => [
+        named(fake, 'COMPONENT', name),
+        named(fake, 'COMPONENT', name).children![0],
+      ]);
+      // An opacity of 0 beside the colour, the light theme's alpha, would hide the dark theme's paint too.
+      assert.deepEqual(
+        veils.map((node) => node.fills),
+        veils.map(() => [{ type: 'solid', color: '#000000' }]),
+      );
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('restamps, and does not write, a bound paint whose receipt holds the opacity the code before 8a compared', async () => {
     const fake = await startFakeFigcraft();
     const files = { [SAMPLE]: sample(), [VEIL]: veil };

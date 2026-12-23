@@ -375,7 +375,8 @@ const hexOf = ({ r, g, b, a = 1 }: { r: number; g: number; b: number; a?: number
  * What FigCraft does not report is left out. `above` is the layer's ancestors, nearest first.
  *
  * What a binding settles, measured against FigCraft 0.10.0 headless (24 October 2026): a solid paint bound to a colour
- * variable shows the variable's value in the layer's mode, its alpha in the colour, at paint opacity 1; a bound
+ * variable shows the variable's value in the layer's mode, its alpha in the colour, beside an opacity of the paint's own,
+ * which multiplies it and is listed only when one was written (0.20.0 and 0.21.0, 23 December 2026); a bound
  * `height` makes the layer's vertical sizing fixed, and a text's resizing `none`; a bound `width` makes the horizontal
  * sizing fixed, and a text that resized both ways resize its height only. Whatever was written before or after.
  */
@@ -392,7 +393,6 @@ function shown(f: File, node: Layer, above: Layer[]): Record<string, unknown> {
       const colour = variable === undefined || paint.type !== 'solid' ? undefined : colourAt(f, variable, [node, ...above]);
       if (!colour) return;
       paint.color = hexOf(colour);
-      delete paint.opacity;
     });
   }
   const text = node.type === 'TEXT';
