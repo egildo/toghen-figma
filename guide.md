@@ -21,7 +21,17 @@ The plugin is a *consumer* of resolver documents. It never reconstructs a token 
 
 The drill, from a fresh checkout to a synced file. The rest of this guide explains each step; this is the order.
 
-### 1. Build the plugin
+### 1. Get the plugin
+
+In the design system's own repository:
+
+```sh
+pnpm add -D @toghen/figma
+```
+
+The package holds the plugin already built, in `node_modules/@toghen/figma/dist/`.
+
+To work on the plugin itself, build it from a clone of this repository:
 
 ```sh
 pnpm install
@@ -32,11 +42,11 @@ Put a current Node first on `PATH` before this (the repository is developed on 2
 
 ### 2. Import it into Figma
 
-In the Figma desktop app: **Plugins → Development → Import plugin from manifest…**, and pick `dist/manifest.json`. The plugin appears under Development as **Toghen**. The command line was measured in the desktop app only; whether the browser app allows the socket is not known.
+In the Figma desktop app: **Plugins → Development → Import plugin from manifest…**, and pick the `manifest.json` in that `dist/` folder. The plugin appears under Development as **Toghen**. The command line was measured in the desktop app only; whether the browser app allows the socket is not known.
 
 ### 3. Put the runs in the repository's scripts
 
-In the design system's own repository, which depends on `@toghen/figma` (`pnpm add -D @toghen/figma`):
+In the design system's `package.json`:
 
 ```json
 "scripts": {
@@ -45,7 +55,7 @@ In the design system's own repository, which depends on `@toghen/figma` (`pnpm a
 }
 ```
 
-The plugin and the command line must come from the same version of the package, the plugin imported from its `manifest.json`: the component header, the group plans and the packed document they exchange have no version check between them.
+The plugin and the command line must come from the same version of the package: nothing checks that the two agree. After an update, close the plugin and run it again, and import the manifest again if Figma no longer finds it.
 
 ### 4. Open the target file and run the plugin
 
@@ -57,15 +67,15 @@ Open the file in the desktop app and run **Toghen**. With nothing loaded, the Lo
 pnpm figma:check
 ```
 
-The command reads the resolver document, the token files it names and every component file, and checks them before anything is sent: a token or text style a component file names that the design system does not define is reported with its file, line and column, and nothing is sent. Then it prints a pairing code and waits.
+The command reads the resolver document, the token files it names and every component file. Then it prints a pairing code and waits.
 
-In the plugin, type the code into the Source card at the foot of the Load pane and press **Connect**; the status bar then shows a green dot and the time. The command then plans the variables, plans the styles, and dry-runs each component, printing each plan; the plugin's result surface shows the same, headed *from the command line*. Read the plan: what is created, what is skipped, what is drifted, and above all what is **breaking** (a member removed, a property removed or retyped, a removed context's mode). Then:
+In the plugin, type the code into the Source card at the foot of the Load pane and press **Connect**; the status bar then shows a green dot and the time. The plugin loads the document and checks every component file before anything is written: a token or text style a file names that the design system does not define is reported with its file, line and column, and the run stops. The command then plans the variables, plans the styles, and dry-runs each component, printing each plan; the plugin's result surface shows the same, headed *from the command line*. Read the plan: what is created, what is skipped, what is drifted, and above all what is **breaking** (a member removed, a property removed or retyped, a removed context's mode). Then:
 
 ```sh
 pnpm figma:sync
 ```
 
-The pairing lasts until the plugin is closed, so the real run finds the plugin by itself. A run that would take a breaking step stops before its first write and lists them; pass `--allow-breaking` to take them. Exit code 0 when every step succeeded, 1 when a check failed, Figma refused a step, or the plugin went away.
+The pairing lasts until the plugin is closed, so the real run finds the plugin by itself. A breaking step is listed and not taken unless you pass `--allow-breaking`; what else the run then writes is under [Syncing from a repository](#syncing-from-a-repository), with every option and the exit codes.
 
 ---
 
@@ -81,7 +91,7 @@ The plugin runs in a resizable window with five panes on a tab strip, one shared
 | **Apply** | What the layers you select are bound to, field by field, and putting a token or a group on them (see [Apply a token or a group](#apply-a-token-or-a-group)). **Selection**, **Page** and **File** change what it reads and writes. A field the conventions would bind shows **Bind**, which binds it in one step. The conventions file and its commands are in the card at the foot |
 | **Build** | Blueprints and component files kept in this Figma file, what they need, the lock, and building from them (see [Keeping a component file in the Figma file](#keeping-a-component-file-in-the-figma-file) and [Build from a library](#build-from-a-library)) |
 
-**A drifted dot** (amber) anywhere opens a small card saying in which modes Figma differs and why, with **Open in Tokens** and **Select the layers**. An amber ring means the token agrees but something it points to does not.
+**A drifted dot** (amber) anywhere opens a small card saying in which modes Figma differs and why, with **Open in Tokens** and **Select the N layers**. An amber ring means the token agrees but something it points to does not.
 
 **Results** at the bottom shows what the last command produced, from any pane. Its counts are filters: click `2 drifted` to see only those rows, click again for all. Drag its top edge to make it taller, click its bar to fold it.
 
@@ -98,7 +108,7 @@ The plugin runs in a resizable window with five panes on a tab strip, one shared
 
 The plugin loads what you pick with the core's `load`, as the command line does. **Which file is the entry:** the first picked file named `.resolver.json`, or whose top level has `resolutionOrder`, is a resolver document, and the other files are there for its `$ref`s. With none, every picked file is a **token file**, and together, in the order picked (a folder's in the order of their paths), they make one collection, a later file winning where two give a token a value. The collection's name is in a field before Load runs: a folder's name, or the first file's name without its extensions (`brand.tokens.json` gives `brand`); change it there. A file that is neither, a JSON list say, is refused in the core's words, naming the file and what it is not.
 
-**A folder keeps its paths.** Picked as a folder, each file is known by its path inside the folder (`tokens/primitives.tokens.json`), so a resolver document whose sources point to sibling folders (`{ "$ref": "./tokens/primitives.tokens.json" }`) loads as it does from the command line. Picked one by one, files are known by their names alone, so only references to files beside the entry resolve. Only `.json` files are taken from a folder.
+**A folder keeps its paths.** Picked as a folder, each file is known by its path inside the folder (`tokens/primitives.tokens.json`), so a resolver document whose sources point to sibling folders (`{ "$ref": "./tokens/primitives.tokens.json" }`) loads as it does from the command line. Picked one by one, files are known by their names alone, so only references to files beside the entry resolve. Two different files of one name then cannot be told apart, and a load that reads that name is refused: choose the folder that holds them instead. Only `.json` files are taken from a folder.
 
 **An overrides map** is a JSON file you pick beside the others: one object, each key a `$ref` as written, each value the file to read instead. Once loaded, the Load pane draws it as a table, *ref as written* beside *file read*, with every key that matched no reference as a row of its own, marked in amber.
 
@@ -134,9 +144,10 @@ Sync variables maps your design tokens to Figma Variable Collections the way a F
 - **A token two modifiers change is a chain of aliases.** It lives in the later modifier's collection; where that modifier says nothing, it aliases a link variable in the earlier modifier's collection, named `<path>--<modifier>` (`tone/alert--scheme`).
 - **Refused, never guessed:** a combination where a token has no value, a token whose type changes between contexts, and a token whose context changes only part of a composite are reported, and not written.
 - **Names have no collection prefix.** A variable is named by its token path, `/` between groups (`button/backgroundColor`), in the collection that is its home. Text and effect styles are named the same way.
+- **One name, one token.** A dot between groups and a slash inside a name both become `/`, so `space.1.2` and a key `"1/2"` in `space` are both `space/1/2`. Two such tokens in one collection, or two styles of one kind, are refused at the second: the plan names both, and a component file that uses the second is refused too. Rename one of them.
 - **Code syntax is written.** Each variable carries its CSS name as its web code syntax, the string Figma's Dev Mode shows a developer beside the variable: `var(--button-background-color)`, the name `@toghen/postcss` writes. Only the web platform is written.
 - Tokens are mapped to variables by type (colours to COLOR, dimensions and numbers to FLOAT, strings to STRING, booleans to BOOLEAN).
-- Each variable and style the sync writes carries a **stamp**: the token it holds, and a hash of what Figma reported right after each write. That makes **dirty-checking** per mode: editing only your dark value re-syncs only the dark value. A variable renamed in Figma is still found by its stamp, and renamed back.
+- Each variable and style the sync writes carries a **stamp**: the token it holds, and a hash of what Figma reported right after each write. That makes **dirty-checking** per mode: editing only your dark value re-syncs only the dark value. A variable renamed in Figma is still found by its stamp, and renamed back; the plan counts it under `renames`.
 - The stamps live on the objects in the Figma file, so they survive closing the plugin. Export writes them to `$extensions['com.toghen.figma']` for reading; loading a document never reads them back, since a Figma file's ids mean nothing in another file.
 - A file synced by an older version holds its record on the document root instead. The first load of a document turns it into stamps and deletes it. Where Figma holds the document's value, that is taken as written. Where it does not, the first plan reports drift and keeps Figma's value, whether a designer edited it before the upgrade or the document moved since the last sync; pass `--overwrite-drift` to write the document's value.
 
@@ -146,8 +157,8 @@ A token whose whole value is a reference, `"$value": "{color.brand}"`, becomes a
 
 - The plan writes the alias after the variable it points at is created, and the Tokens pane shows it as `→ <variable name>`.
 - A variable you aliased by hand to the same target agrees with the document instead of reading as drifted.
-- Where Figma cannot alias, because the two tokens become different variable types, the plan writes the value and says why in a warning.
-- A reference inside a composite, such as a typography token's `fontSize`, becomes a binding on the style instead; see *Members become bindings* under Style sync.
+- Where Figma cannot alias, the plan writes the value and says why in a warning: the two tokens become different variable types, or the token named is skipped or never becomes a variable. A value written this way does not follow the token.
+- A reference inside a composite, such as a typography token's `fontSize`, becomes a binding on the style instead; see [Members become bindings](#members-become-bindings).
 
 ### A value only CSS can hold
 
@@ -196,7 +207,7 @@ Scopes you change by hand in Figma are kept, as drifted values are: see [Drift](
 
 ### Drift
 
-The plugin reads Figma's current values and compares them with the stamp of what it wrote. If someone has changed a variable or a style by hand since the last sync, the plan says so and **leaves it alone** rather than quietly restoring the token value, even where the document changed too: the row reads `SKIP — drifted` with a message naming the modes, or the style's fields, that moved.
+The plugin reads Figma's current values and compares them with the stamp of what it wrote. If someone has changed a variable or a style by hand since the last sync, the plan says so and **leaves it alone** rather than quietly restoring the token value, even where the document changed too: the row reads `SKIP`, the token's path and `drifted`, with a message naming the modes, or the style's fields, that moved.
 
 To take the design system's side, run the command line with `--overwrite-drift`: every drifted value and style is written with the document's, and stamped. Run it with `--dry-run` first to see which. It is all or nothing, and the plugin's screen does not offer it.
 
@@ -246,6 +257,18 @@ Remove a context, say `dark` from `theme`, and its mode in Figma has nothing lef
 
 A modifier's **default** context is never deleted this way: Figma fixes a collection's default mode when it is created, so a removed default is reported and that collection is left alone. Removing a whole modifier leaves its collection in place, reported.
 
+### A token that moves or goes
+
+**A token can change collection.** `radius.md` lives in the base collection until a density gives it a value of its own; from then on it lives in `density`. Figma cannot move a variable, so the sync creates a new one there and removes the old one. That is a breaking step, taken as a removed context is:
+
+```
+breaking: "radius/md" moves from "ds" to "density"; the old variable is removed.
+```
+
+The component files of the same run are bound to the new variable. A layer someone bound by hand is not. **Execute** from the plugin's screen creates the new variable and leaves the old one.
+
+**A token taken out of the document** leaves its variable or style in the file, and no plan lists it. Delete it in Figma by hand.
+
 ### Cancelling
 
 During execution, press **Cancel** to abort the active operation. Already-completed operations are preserved, and so is the plan: press **Plan** again and it will contain exactly what did not land.
@@ -271,6 +294,8 @@ Sync styles creates Figma Styles from composite token types.
 Figma styles have no modes. A style is therefore built from your document's **default** mode, and the plan warns which modes are not represented; use variables for anything that has to change per mode.
 
 A text style takes its weight from its font style. A token that names one in a `fontStyle` member gets that. Any other gets its family's face at its `fontWeight`, a number, a W3C name such as `semi-bold`, or a reference to either, spelled as the family spells it: `SemiBold` in one, `Semi Bold` in another. A family that lists no face of that weight gives `Regular`, and the plan says so: `"ds.txt.heading.fontWeight" is 500, and "Inter" has no face of that weight listed, so the style is "Regular".` Give the token a weight the family has, or install the face.
+
+A style renamed in Figma keeps the name it was given there, and a component file that uses it stops, since it looks for the token's name. Rename it back. The sync does so itself in one case: where another token needs that name.
 
 ### Members become bindings
 
@@ -304,10 +329,10 @@ The pane is a browser of columns, one per open group: click a group to open the 
 | `outdated` | They differ, and Figma still holds what the sync wrote: the *document* has moved |
 | `absent` | No Figma variable holds this token |
 | `adopted` | A variable of this name and type exists that Toghen did not write |
-| `blocked` | A type that varies by mode, a type no variable can hold, or a name taken by a variable of the wrong type |
+| `blocked` | The sync cannot write it: a type that varies by mode, a type or a value no variable can hold, or a name that a variable of another type, or of another token, has |
 | `not_inspected` | Backed by a Figma style, which is not compared yet; shown rather than omitted, so the counts reconcile |
 
-**Differences** hides the `current` rows. The pane describes and navigates; the one thing it changes is the selection, through **Select the layers** in a drifted token's card. Reverting a drifted token is not built, since it needs the pin model's recorded values, and its button shows disabled until then. The sync line on the Sync pane takes the more recent of the last plan and the last look for its drift count, and names which.
+**Differences** hides the `current` and the `not_inspected` rows. The pane describes and navigates; the one thing it changes is the selection, through **Select bound layers** in a token's detail and **Select the N layers** in a drifted token's card. Reverting a drifted token is not built, since it needs the pin model's recorded values, and its button shows disabled until then. The sync line on the Sync pane counts the drifted variables from the last variable plan or the last look here, whichever is newer, and the drifted styles from a style plan, and names which.
 
 ---
 
@@ -318,7 +343,7 @@ The pane is a browser of columns, one per open group: click a group to open the 
 3. Leave **$extensions** ticked to keep `$extensions` metadata, each token's stamp included, for reading.
 4. Press **Export**. The plugin writes the file for download.
 
-Export writes the design system you loaded, not what the Figma file holds: no value is read back from Figma, and the file adds only its stamps, under `$extensions`. A DTCG token file holds **one mode**, so the export covers the combination you picked, and only that one is resolved, however many modifiers the document has. It names the file `<document>.<contexts>.json` and the contexts left out in a toast. The file is a DTCG token document, with the system's name and declared version in its root `$extensions` when those are included. Loaded back, it is a token file like any other: one collection, named after the file, holding that one combination's values, and not the document it came from. Export against a file with part collections is not checked.
+Export writes the design system you loaded, not what the Figma file holds: no value is read back from Figma, and the file adds only its stamps, under `$extensions`. A DTCG token file holds **one mode**, so the export covers the combination you picked, and only that one is resolved, however many modifiers the document has. It names the file `<document>.<contexts>.json`, or `<document>.json` where no context is left out, and lists the contexts left out in a toast. The file is a DTCG token document, with the system's name and declared version in its root `$extensions` when those are included. Loaded back, it is a token file like any other: one collection, named after the file, holding that one combination's values, and not the document it came from. Export against a file with part collections is not checked.
 
 ---
 
@@ -334,7 +359,7 @@ Apply puts a token, or a group of tokens, on the layers of a scope. It needs a l
 - **The layers.** The scope (**Selection**, **Page**, **File**) and the kinds pick them: *frames* (frames and slots), *instances* and *component definitions* (set members included). Inside the scope, every layer of those kinds is written, at any depth.
 - **The fields.** A group's tokens reach fields by their last keys, as `tokens=` does in a component file ([Bindings from the tokens](#bindings-from-the-tokens)): `backgroundColor` goes on `fills`, `borderRadius` on `cornerRadius`, `paddingInline` on `paddingLeft` and `paddingRight`. One token reaches a field by its last key the same way, or takes the field you name, which must be one its type can reach (a dimension cannot go on `fills`).
 
-On the **Apply** pane: choose the scope at the top, type the path in **Tokens** (it suggests every token and group), pick a **Field** if you named one token (the list holds only the fields its type reaches; *by its last key* is the default), tick the kinds, and press **Plan**. The plan opens in the result surface, headed `apply plan`; press **Execute** to write it.
+On the **Apply** pane: choose the scope at the top, type the path in **Tokens** (it suggests every token and group), pick a **Field** if you named one token (the list holds only the fields its type reaches; *by its last key* is the default), tick the kinds, and press **Plan**. The plan opens in the result surface, headed `apply plan`; press **Execute** to write it. Change the tokens, the field, the kinds or the scope, and **Execute** goes off until you plan again.
 
 The plan has one row per layer and field. A key with no field on a layer is a skip row on that layer. A token the file has no variable for, or one whose type the field does not take, is one problem row naming it, and its fields are left out; the rest of the plan stands.
 
@@ -387,7 +412,7 @@ Each command runs over the scope the pane shows.
 
 | Command | What it does |
 |---|---|
-| **Audit** (in the Conventions card) | For each node and convention in scope, reports `ok` (the variable exists and is bound), `unbound` (it exists and is not bound) or `missing_variable` (no variable of that name and type exists) |
+| **Audit** (in the Conventions card) | For each node and convention in scope, a row: `BOUND` (the variable exists and is bound), `UNBOUND` (it exists and is not bound) or `MISSING` (no variable of that name and type exists) |
 | *Scaffold missing variables, then bind* (Plan, Execute) | Creates the missing variables and applies every unbound binding, in one plan |
 | *Bind what the patterns match* (Plan, Execute) | Applies the unbound bindings to variables that already exist, creating none; for a file whose variables came from variable sync |
 
@@ -443,15 +468,19 @@ FRAME Badge layoutMode=HORIZONTAL layoutSizingHorizontal=HUG layoutSizingVertica
 }
 ```
 
-Every child of the `surface` group is a value of `Tone`, the first child the default. A new child in the tokens becomes a new variant on the next run, with no edit to the file. In each member, `(input)Tone` in the reference is replaced by that member's value. Use `exclude` for a child of the group that is not a value.
+Every child of the `surface` group is a value of `Tone`, the first child the default. A new child in the tokens becomes a new variant on the next run, with no edit to the file. In each member, `(input)Tone` in the reference is replaced by that member's value. To leave out a child of the group that is not a value, write a line at the top of the file: `exclude Tone=selected`.
 
 ### A different case or weight is a different text style
 
-A text layer with a `textStyle` takes no `textCase` or weight of its own. Measured in a test file: setting either on a text bound to a text style detaches it from the style, so the style's later edits no longer reach it; the reader refuses a field a text style also sets beside `textStyle`, naming both. A variant that is in capitals, or in a heavier weight, uses **another text style**: make it a typography token (`textTransform: uppercase` becomes the style's case, a heavier weight its `fontStyle`, such as `Bold`) and switch the layer's style in a `when`:
+A text layer with a `textStyle` takes no `textCase` or weight of its own. Measured in a test file: setting either on a text bound to a text style detaches it from the style, so the style's later edits no longer reach it; the reader refuses a field a text style also sets beside `textStyle`, naming both. A variant that is in capitals, or in a heavier weight, uses **another text style**: make it a typography token (`textTransform: uppercase` becomes the style's case, a heavier weight its `fontStyle`, such as `Bold`) and switch the layer's style in a `when`. A `when` names a **guard**, a condition on an axis declared at the top of the file:
+
+```kdl
+guard loud { is (input)Tone loud }
+```
 
 ```kdl
 TEXT Label characters=(property)Label textStyle="{type.label}" {
-    when loud { textStyle "{type.label-caps}" }
+    when loud textStyle="{type.label-caps}"
 }
 ```
 
@@ -459,10 +488,10 @@ A text with no style takes the fields themselves, each token bound on the whole 
 
 ### Checking a file
 
-`readComponentFile(text)` returns the component, its members and a list of problems. Every problem carries a line and a column, and it names the thing in the file's words:
+`readComponentFile(text)` returns the component, its members and a list of problems. Every problem carries a line and a column, and it names the thing in the file's words. The command line prints it after the file's name:
 
 ```
-line 8, column 168: "cornerRadius" takes a token reference or a (literal) number: a bare 40 would be a number nobody chose, write (literal)40 or a token reference
+button.component.kdl:8:168 "cornerRadius" takes a token reference or a (literal) number: a bare 40 would be a number nobody chose, write (literal)40 or a token reference
 ```
 
 Errors stop the file from building anything. Warnings do not. The one you will meet is a property that ends up wired to nothing in a member: if a `when` replaces `visible=(property)…` with `visible=#false`, the property exists in that member and does nothing. That is sometimes what you mean, and it is also how a property goes dead by accident, so it is said every time.
@@ -501,7 +530,7 @@ Name the rest, and let the member pin the mode. A file that says two things abou
 - **A region that sits in a different parent for each variant.** Write the region once as a `define`, and call it with `+name` under opposite guards in both places: `when header-in-page { +header-region }` in one parent and `when header-in-content { +header-region }` in the other. The layer has one name in both, so Figma moves the same layer. A `define` is closed: it sees its parameters and the guards written inside it, so it carries no guard from outside.
 - **A grid.** `layoutMode=GRID` with `gridRowSizes { FLEX; }` and `gridColumnSizes { FLEX 1; FLEX 1.618; }`; every child of a grid says which cell it is in with `grid row=0 column=1`. A slot may sit in a grid but may not be one.
 - **A slot.** `SLOT Content description="What the screen is for."` in `properties`, and one `SLOT Content` layer in the tree. A slot's name is its property's name, and Figma clips a slot's contents unless the layer says `clipsContent=#false`.
-- **A mode pin.** `when small { modes Scale=small }` pins a layer to the `small` mode of the local `Scale` collection, or, when the file has none of that name, of the `Scale` collection a library declared with `--use` holds. A library's collection is pinned in FigCraft only for now; Figma refuses it with a sentence until it is measured there. With variable sync's collection per modifier, a pin names a modifier and a context, `modes density=compact`, and fixes only that one: the frame an instance sits in still decides the rest.
+- **A mode pin.** `when small { modes Scale=small }` pins a layer to the `small` mode of the local `Scale` collection, or, when the file has none of that name, of the `Scale` collection a library declared with `--use` holds. A library's collection is pinned in FigCraft only for now; Figma refuses it with a sentence until it is measured there. With variable sync's collection per modifier, a pin names a modifier and a context, `modes density=compact`, and fixes only that one: the frame an instance sits in still decides the rest. When a run writes a layer's pins, a pin the file does not name goes, one set by hand included.
 - **Only some combinations.** `include State=rest Size=medium` lines turn the set around: when any is present, only the combinations they match are built, and `exclude` then removes from those. The default member must be included.
 - **What is not there.** `each` is part of kdlet but not built for component files, since nothing gives them a list. A `BOOLEAN`, `TEXT`, `INSTANCE_SWAP` or `SLOT` property is wired with `(property)` and is not an input, so no guard reads it.
 
@@ -677,10 +706,10 @@ After, the `VARIANT State (modifier)"state"` line goes. The axes come from the p
   `The part axis "state" folds into a collection of that name, and the base collection or a modifier already has it. Rename the axis in the parts vocabulary, or lay its component out as one variable per part (layout=parts).`
 - **A file that still names it is refused** once the modifier is gone:
   `VARIANT "State" takes its values from the modifier "state", which the design system does not have`
-- **The `state` collection is reconciled, not left alone.** The folded axis makes a collection named `state`, so the plan matches the collection in the file by that name and updates it. Its modes are `rest` and the part keys the file uses. A mode the new layout no longer has is a breaking step, deleted only with `--allow-breaking`. Variables are matched by name within the collection. Variable sync never deletes a variable or a collection. This is read from the code: no test covers it, and it has not been run in a real file.
+- **The `state` collection is reconciled, not left alone.** The folded axis makes a collection named `state`, so the plan matches the collection in the file by that name and updates it. Its modes are `rest` and the part keys the file uses. A mode the new layout no longer has is a breaking step, deleted only with `--allow-breaking`. Variables are matched by name within the collection. No collection is deleted, and no variable but one whose token now lives in another collection (see [A token that moves or goes](#a-token-that-moves-or-goes)). This is read from the code: no test covers it, and it has not been run in a real file.
 - **Without a collection of that name, the old one stays.** If the file lays the component out with `layout=parts`, no collection named `state` is made. A collection that the earlier sync wrote, and that no collection of the document is named for, is left alone, and the plan says so:
   `Collection "state" holds variables this document wrote, but nothing in the document is named "state" any more (a modifier of that name is gone). It is left alone.`
-- **The component changes too.** The `State` property is removed, and the members named by it go with it. Both are breaking: a real run stops before its first write and lists them, unless you pass `--allow-breaking`. Figma keeps an instance pointing at a removed member, so someone must swap it.
+- **The component changes too.** The `State` property is removed, and the members named by it go with it. Both are breaking: a real run lists them and does not build the set, unless you pass `--allow-breaking`. Figma keeps an instance pointing at a removed member, so someone must swap it.
 
 ---
 
@@ -706,7 +735,7 @@ If any of them is missing, or one name matches in two collections, the run stops
 
 Nothing of that component exists yet, so the run creates it: one component per member, named for its combination, combined into a set with the default member top-left, then named, described and stamped. Slots do not clip. Every layer carries a stamp saying which layer of the file it is, and the set carries the component's name.
 
-If building a member fails halfway, the run removes everything that step made before it reports the error, so a failed run leaves no blank components on the page.
+If building a member or a layer fails halfway, the run removes what that step made before it reports the error, so a failed run leaves no blank components on the page.
 
 ### How the members are laid out
 
@@ -732,6 +761,7 @@ A dry run resolves the same names and reports what would happen, and writes noth
 
 - **A set of that name that Toghen did not make.** A set is never adopted by its name. The run says which set it found, and stops. Rename or delete it, or build on a page where it is not.
 - **Two sets stamped as one component.** Toghen will not pick between them.
+- **A property of a declared name and another type that someone added to the set.** The file's layers cannot be wired to it. Rename one of the two.
 
 A run that stops has written nothing. A run is not rolled back, though: one that Figma refuses in the middle leaves what it wrote, and the next run completes it. Run one component at a time against a file; the command line already does.
 
@@ -742,7 +772,7 @@ Edit the file and run it again. The set is never rebuilt: rebuilding would chang
 - **What is found by stamp, not by name.** A designer may rename a layer or a member. Toghen still finds it, patches it, and gives it the file's name back.
 - **What a run writes.** Only what moved in the file: a field nobody changed is not written, so a run on an unchanged file patches nothing. An edit a designer made to a declared field is drift, as for a variable: kept, and noted on every run until you settle it, by changing the file to match or with `--overwrite-drift`, which writes the file's value over it. A field the file does not declare is theirs to change.
 - **What a run leaves alone.** A node Toghen did not make, a property a designer added, a member with no stamp, a copy someone made of something Toghen made, and the value of a field the file stopped declaring. Each is left as it is and named in the report's notes, so it is never a surprise; a field the file stopped declaring is reported once.
-- **What breaks instances.** These are named in the report's `breaking`, and a dry run shows them before anything is written. A real run that would take any of them stops before its first write and lists them, unless it was given `allowBreaking` (`--allow-breaking` on the command line):
+- **What breaks instances.** These are named in the report's `breaking`, and a dry run shows them before anything is written. A real run of the file that would take any of them writes nothing and lists them, unless it was given `allowBreaking` (`--allow-breaking` on the command line). A `sync` or `components` run then goes on to the other files, and exits 1:
   - a member removed, which happens when a variant value is removed or renamed (a renamed value reads as one member removed and another added, since the file does not say it was a rename);
   - a layer whose kind changed, which is replaced, so overrides on it are lost;
   - a property removed, or changed to another type;
@@ -752,7 +782,7 @@ Edit the file and run it again. The set is never rebuilt: rebuilding would chang
 - **A renamed axis is renamed.** When the only change to the axes is one name, in the same place and with the same values, the run renames the axis in Figma: every member keeps its node and every instance keeps its value. The dry run says `axis "state" is renamed "interaction"`. Rename two axes at once, or rename one and change its values, and it reads as members removed and added, which breaks instances; rename in two runs to keep them.
 - **A set Figma reports as broken stops the run, named.** Figma calls a set broken when two members share a combination or its members do not have the same axes, often after a member was renamed by hand. The run, and the check before a sync writes anything, list the members at fault with their ids and whether Toghen made them. Delete or rename them, then run again. Toghen does not rebuild the set, since that would break its instances.
 - **What is added.** A new variant value adds the members it needs, built whole and appended; a new layer is created in its place on every member; a new property is added to the set and wired.
-- **A property with the same name that a designer added** is not adopted. The run leaves it and says so; layers the file wires to that name are wired to it.
+- **A property with the same name that a designer added** is not adopted. The run leaves it as it is, its default included, and says so; layers the file wires to that name are wired to it, where its type is the file's.
 
 ### Keeping a component file in the Figma file
 
@@ -763,23 +793,21 @@ The Build pane keeps component files inside the Figma file, so a set can be plan
 3. Click its row, then **Plan build**. Results shows what the build would do; a step that breaks instances holds **Execute** until you tick *Allow breaking steps on this build*.
 4. **Build** runs it for real, on the current page, where a set is found by its stamp wherever it is.
 
-**Replace file…** swaps in a new version of the file, **Forget** stops keeping it. A row says where the set was built, and *not compared*: whether the set still matches its file is not checked yet. A file the command line sent is not kept here, since the command line sends the packed component and not the file's text.
+**Replace file…** swaps in a new version of the file, **Forget** stops keeping it. A row says where the set was built, and *not compared*: whether the set still matches its file is not checked yet. A file the command line sent is not kept here. What the pane keeps has a size limit: a file that would pass it is refused, and those already kept stay.
 
 ### Build from a library
 
-A file that uses a published library has none of its variables, styles or components itself. A blueprint names the library with a `library` line, and the plugin keeps, in the file, **the lock**: which key each name the blueprint uses from it resolved to.
+A file that uses a published library has none of its variables, styles or components itself. A blueprint names the library with a `library` line, and the plugin keeps, in the file, **the lock**: which key each name the blueprint uses from it resolved to. The Build pane's **Lock** card lists each library with what is kept of it, and **Forget** drops one.
 
 1. In the library file, publish the library. In this file, enable it in Figma's assets panel, and accept its updates. All three are Figma's, done by a person: a plugin can do none of them.
 2. Load the design system the library was synced from, and keep the blueprints and component files (see above).
-3. **Discover variables.** The plugin looks for every token the kept files bind in the enabled libraries, by the collection and the name the variable sync gives it, and keeps the key of each it finds. Results shows one row per token: found, not found, or a **choice** when two libraries have it. A choice is never made for you: nothing is kept for that token until the overrides map names the one to use, written `(key)"…"`.
-4. **Pick a component or a style once.** No API lists a library's components or styles, so place one instance from the assets panel, select it, and use it: the plugin keeps its component's key (its set's, for a variant), and the key of the layer's text or effect style when it comes from a library. Figma does not tell a plugin which library a component is from, so you name the library. When the library is built from a repository, the command line can fill the lock instead, with both files open: see [Syncing from a repository](#syncing-from-a-repository), *A library and the files that use it*.
-5. Build. A name the lock holds for a declared library is imported by its key; any other is found in this file, as before. A name found both in this file and in a declared library stops the build and names both: rename one, or say which to use in the overrides map. A dry run imports nothing and lists what it would import.
+3. Press **Discover variables** on the Lock card. The plugin looks for every token the kept files bind in the enabled libraries, by the collection and the name the variable sync gives it, and keeps the key of each it finds. Results shows one row per token: found, not found, or a **choice** when two libraries have it. A choice is never made for you: nothing is kept for that token until the overrides map names the one to use, written `(key)"…"`.
+4. **Pick a component or a style once.** No API lists a library's components or styles, so you show the plugin one instance of each. In the blueprint's row press **Look up**: it lists what the blueprint needs and what is missing. Place an instance of the missing component from the assets panel and select it, type the library's name, since Figma does not tell a plugin which library a component is from, and press **Use the selected instance**. The plugin keeps its component's key (its set's, for a variant), and the key of the layer's text or effect style when it comes from a library. When the library is built from a repository, the command line can fill the lock instead, with both files open: see [Syncing from a repository](#syncing-from-a-repository), *A library and the files that use it*.
+5. **Build from the command line**, which declares the library with `--use` (see [Syncing from a repository](#syncing-from-a-repository), *Building the files that use it*). On the pane a blueprint is not built as a whole yet, and a component file kept there declares no library, so its names are found in this file only. A name the lock holds for a declared library is imported by its key; any other is found in this file, as before. A name found both in this file and in a declared library stops the build and names both: rename one, or say which to use in the overrides map. A dry run imports nothing and lists what it would import.
 
-The overrides map replaces a name before anything else: a component's name, a token path or a library's name, to another name or to a `(key)"…"`. An import that fails says *not published, or not this key: publish the library, then accept its update in this file*: Figma gives the same error for a key that was never published as for one that does not exist.
+The **Overrides map** card, *Name as written* beside *Used instead*, replaces a name before anything else: a component's name, a token path or a library's name, with another name or a `(key)"…"`. An import that fails says *not published, or not this key: publish the library, then accept its update in this file*: Figma gives the same error for a key that was never published as for one that does not exist.
 
-**A relink is a run.** When the lock sends a component's name to another key (a library took over a component this file had, or the file moved to another library), the next build swaps each instance Toghen made: one row per instance, *"Glyph" in "Badge/Tone=calm" swaps from "Icon" (this file) to "Icon" from library "Core"*. A dry run lists the swaps and imports nothing. An instance a person placed carries no stamp and is left as it is.
-
-The Build pane, which will carry these as buttons, is not built yet; the plugin's commands are `DISCOVER_VARIABLES`, `LOCK_PICK`, `LOCK_FORGET` and `SET_BUILD_OVERRIDES` (`reference.md`, *The lock*). A component file built on its own declares no library, so its names are found in the file only.
+**A relink is a run.** When the lock sends a component's name to another key (a library took over a component this file had, or the file moved to another library), the next build swaps each instance Toghen made: one row per instance, *"Glyph" in "Badge/Tone=calm" swaps from "Icon" (this file) to "Icon" from library "Core"*. A dry run lists the swaps and imports nothing, and so does **Plan relink** on the Lock card, for every kept file at once. The variant a person chose on the instance, and the fields they changed there, are given back after the swap. An instance a person placed carries no stamp and is left as it is.
 
 ### Syncing from a repository
 
