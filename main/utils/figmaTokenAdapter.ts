@@ -178,6 +178,11 @@ export function isAlias(value: unknown): value is VariableAlias {
   return typeof value === 'object' && value !== null && (value as VariableAlias).type === 'VARIABLE_ALIAS';
 }
 
+/** The aliases a value holds: itself, or the colour and the opacity of a composed colour. */
+export function aliasesIn(value: VariableValue): VariableAlias[] {
+  return (typeof value === 'object' && 'opacity' in value ? [value.color, value.opacity] : [value]).filter(isAlias);
+}
+
 /**
  * Whether two Figma variable values are the same value.
  *

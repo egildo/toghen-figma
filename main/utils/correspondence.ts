@@ -37,7 +37,7 @@
 import type { CorrespondenceState } from '../../shared/protocol.js';
 import { hashOf } from '../components/stamp.js';
 import { getIndexedVariableByCollectionAndName, type FigmaCollectionIndex } from './figmaCollectionIndex.js';
-import { figmaValuesEqual, isAlias, toFigmaValue, type FigmaUnit } from './figmaTokenAdapter.js';
+import { aliasesIn, figmaValuesEqual, toFigmaValue, type FigmaUnit } from './figmaTokenAdapter.js';
 import { sameScopes } from './purpose.js';
 import { flatMap } from './lists.js';
 import type { CollectionStanding } from './standing.js';
@@ -388,7 +388,9 @@ function leadsBack(
     if (id === goalId) return true;
     if (seen.has(id)) return false;
     seen.add(id);
-    return Object.values(args.figmaIndex.variableById[id]?.valuesByMode ?? {}).some((value) => isAlias(value) && held(value.id));
+    return Object.values(args.figmaIndex.variableById[id]?.valuesByMode ?? {}).some((value) =>
+      aliasesIn(value).some((alias) => held(alias.id)),
+    );
   };
   const walk = (variable: SumVariable): boolean => {
     if (variable.key === goal.key) return true;
