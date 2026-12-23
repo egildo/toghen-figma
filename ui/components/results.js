@@ -85,9 +85,12 @@ function operationRow(op) {
           });
     case 'SKIP':
       // A drifted skip explains itself on its own row (R14), and it is a problem (R4).
-      return op.reason === 'drifted'
-        ? row('SKIP', op.path, 'drifted', { filter: 'drifted', problem: 'warn', message: op.message, quiet: false })
-        : row('SKIP', op.path, op.reason, { quiet: op.reason === 'unchanged' });
+      if (op.reason === 'drifted')
+        return row('SKIP', op.path, 'drifted', { filter: 'drifted', problem: 'warn', message: op.message, quiet: false });
+      if (op.reason === 'unchanged') return row('SKIP', op.path, op.reason, { quiet: true });
+      // Any other reason is a sentence, kept whole. Only a sync plan's skips carry a cause: a layer Apply or the
+      // conventions pass over is routine, one row per field, and no problem.
+      return row('SKIP', op.path, '', { problem: op.cause && 'warn', message: op.reason });
     case 'WARNING':
       return row(op.stops ? 'FAIL' : 'WARN', op.path ?? '', '', {
         filter: 'warnings',

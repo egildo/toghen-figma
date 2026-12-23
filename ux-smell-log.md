@@ -5,7 +5,7 @@
 > Status: open · real problem · fixed · fine as-is.
 
 _Project:_ `@toghen/figma`
-_Last updated:_ 2026-11-23
+_Last updated:_ 2026-12-23
 
 Status, read today: a row marked *fixed* was found as a real problem and has since been met, by the fix its note names or by the rule it became; rows 41, 42, 45, 48, 49 and 50 are still *open*.
 
@@ -109,7 +109,7 @@ Tenth pass: 2026-10-22, while turning Selection into the Apply pane.
 | # | Where | What I smelled (principle) | Strength | Status | Note |
 |---|---|---|---|---|---|
 | 49 | Apply rows | A row per field the table lists is about 35 rows for one frame, most of them *plain* and holding a default; at page scope, 200 layers draw some 7000 rows, and the bound few are hard to find | faint | open | What the plan asked for. Folding the plain rows of a layer behind one line, or a *bound only* filter, would want its own rule first |
-| 50 | Result surface, a routine row's message | An apply row whose value is written carries its line as a message, and every message has a 2px gutter, in the text's colour when the row is not a problem. It reads close to a problem's marker (R4) | faint | open | Was there for a relink row's message too. The problem rows keep their ground and tone, so they still stand apart |
+| 50 | Result surface, a routine row's message | An apply row whose value is written carries its line as a message, and every message has a 2px gutter, in the text's colour when the row is not a problem. It reads close to a problem's marker (R4) | faint | open | Was there for a relink row's message too, and since 23 December 2026 the skips of an apply, bindings or scaffold plan carry one as well, so it is met more often. The problem rows keep their ground and tone, so they still stand apart |
 | 51 | Apply rows, 320px | A bound token's path is cut at the right with no ellipsis (`color.ste`), losing the leaf, the end that matters (R12) | faint | fixed | The link was cut the same way before; the field names' wider column, 112px, makes it happen sooner |
 | 52 | Result surface, collapsed bar, 320px | The counts ran past the window's right edge once an apply plan added *written as a value*: `2 written as a valu` (R12). The bar's chips never wrapped, and the source gave way only until it was gone | medium | fixed | Found by the integrator's look at the preview, 22 October 2026. The chips now wrap onto a second line of the bar. #51 fixed the same day: the path wraps in its row |
 

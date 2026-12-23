@@ -518,6 +518,29 @@ describe("Apply's Execute runs the plan the settings on screen would ask for, an
   });
 });
 
+describe('a skip says the whole of why it was skipped (R4)', () => {
+  const rowOf = (op: object) =>
+    results.resultView({ resultsSource: 'variable_sync', plan: { planType: 'variable_sync', operations: [{ kind: 'SKIP', ...op }] } })
+      .rows[0];
+
+  it('a token that cannot be written is a problem, its sentence on the second line', () => {
+    const reason = '"motion.enter" cannot be written in light: a variable holds one number, and this is a list of four';
+    const row = rowOf({ path: 'motion.enter', reason, cause: 'cannot-write' });
+    assert.deepEqual([row.message, row.detail, row.problem], [reason, '', 'warn']);
+  });
+
+  it('a layer Apply has no field for is not one, its sentence on the second line all the same', () => {
+    const reason = 'a TEXT has no field radius';
+    const row = rowOf({ path: 'Label · radius', reason });
+    assert.deepEqual([row.message, row.detail, row.problem], [reason, '', undefined]);
+  });
+
+  it('what is unchanged stays one quiet line', () => {
+    const row = rowOf({ path: 'color.ink', reason: 'unchanged', cause: 'unchanged' });
+    assert.deepEqual([row.message, row.detail, row.quiet], [undefined, 'unchanged', true]);
+  });
+});
+
 describe('the popover takes focus when it opens and gives it back when it closes', () => {
   it('to the dot that opened it', async () => {
     const { openPopover } = await screen('components/popover.js');

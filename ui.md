@@ -379,8 +379,11 @@ below them.
 One row function for every plan type, the audit, and the component report
 (R14): a kind column 44px wide (9px mono: `CREATE` green, `UPDATE` and
 `PATCH` quiet, `SKIP` amber or grey when the reason is `unchanged`, `BREAK`
-and `FAIL` red, `WARN` amber, `NOTE` grey), the path, and the reason on the
-right. A path keeps its right end, the leaf: its cell is laid out right to left
+and `FAIL` red, `WARN` amber, `NOTE` grey), the path, and a short reason on
+the right. A `SKIP`'s reason is a sentence, unless it is `unchanged` or
+`drifted`, so it goes whole on the second line; it is a problem in a sync plan,
+and routine in the others, which skip a row for each layer and field a token
+does not reach. A path keeps its right end, the leaf: its cell is laid out right to left
 so the ellipsis falls at the start (R12). A row reporting a problem has a 2px
 gutter, a ground of its tone, and its message whole on a second line (R4).
 
