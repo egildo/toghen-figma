@@ -182,18 +182,24 @@ describe('the FigCraft target, end to end', () => {
   });
 
   it("stops, a dry run included, where a library's copy has a collection's name", async () => {
-    const fake = await startFakeFigcraft();
-    try {
-      fake.tabs[0].collections.push({ id: '294b4f2d88c18a6e:VariableCollectionId:1', name: 'theme', modes: [{ id: 'm1', name: 'light' }] });
-      for (const flags of [['--dry-run'], []]) {
-        const result = await sync(fake.port, ...flags);
-        assert.equal(result.code, 1);
-        assert.match(result.stdout, /uses a library that has a collection named "theme", .* name it with --library\./);
-        assert.match(result.stderr, /nothing was written/);
+    // A published library's id, and that of the library FigCraft 0.21.0 carries itself.
+    for (const library of ['294b4f2d88c18a6e', 'figcraft-ui-kit']) {
+      const fake = await startFakeFigcraft();
+      try {
+        fake.tabs[0].collections.push({ id: `${library}:VariableCollectionId:1`, name: 'theme', modes: [{ id: 'm1', name: 'light' }] });
+        for (const flags of [['--dry-run'], []]) {
+          const result = await sync(fake.port, ...flags);
+          assert.equal(result.code, 1);
+          assert.match(
+            result.stdout,
+            /uses a library that has a collection named "theme", .* name it with --library; or sync under another collection name\./,
+          );
+          assert.match(result.stderr, /nothing was written/);
+        }
+        assert.equal(fake.tabs[0].collections.length, 1);
+      } finally {
+        await fake.close();
       }
-      assert.equal(fake.tabs[0].collections.length, 1);
-    } finally {
-      await fake.close();
     }
   });
 
@@ -485,6 +491,33 @@ describe("FigCraft's listing in Figma's shapes", () => {
       ['FLOAT', ['GAP'], { WEB: 'var(--gap)' }],
     );
     assert.deepEqual(view.styles, [{ id: 'S:1', name: 'body', type: 'TEXT' }]);
+  });
+
+  it("keeps a library's copies apart from the file's own, FigCraft's own UI kit included", () => {
+    const idsIn = (library: string) => ['VariableCollectionId:1', 'VariableID:1', 'S:2'].map((id) => `${library}${id}`);
+    const [own, published, kit] = ['', '294b4f2d88c18a6e:', 'figcraft-ui-kit:'].map(idsIn);
+    const all = [own, published, kit];
+    const view = figmaView({
+      collections: all.map(([id]) => ({ id, name: 'theme', modes: [{ id: 'm1', name: 'light' }] })),
+      variables: all.map(([collection, id]) => ({ id, name: 'gap', collection, resolvedType: 'number', values: {} })),
+      styles: all.map(([, , id]) => ({ id, name: 'body', type: 'text' })),
+    });
+    const listed = ({ collections, variables, styles }: Pick<typeof view, 'collections' | 'variables' | 'styles'>) =>
+      [collections, variables, styles].map((objects) => objects.map(({ id }) => id));
+    assert.deepEqual(
+      listed(view),
+      own.map((id) => [id]),
+    );
+    assert.deepEqual(
+      listed(view.copies!),
+      published.map((id, i) => [id, kit[i]]),
+    );
+  });
+
+  it('gives an easing variable, which FigCraft 0.21.0 has, the type Figma names it by', () => {
+    const easing = { id: 'V:3', name: 'settle', collection: 'C:1', resolvedType: 'easing' as const, values: {} };
+    const view = figmaView({ ...listing, variables: [easing] });
+    assert.equal(view.variables[0].resolvedType, 'EASING');
   });
 
   /** A style as Toghen writes it, then as FigCraft lists it back, then as the plans read it: what Figma would report. */

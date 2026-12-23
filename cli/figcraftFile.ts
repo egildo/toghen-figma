@@ -26,7 +26,7 @@ export interface FcVariable {
   id: string;
   name: string;
   collection: string;
-  resolvedType: 'color' | 'number' | 'string' | 'boolean';
+  resolvedType: 'color' | 'number' | 'string' | 'boolean' | 'easing';
   values: Record<string, { type: string; value: unknown }>;
   scopes?: string[];
   codeSyntax?: { WEB?: string };
@@ -89,7 +89,7 @@ export interface FcListing {
   styles: FcStyle[];
 }
 
-const FIGMA_TYPE = { color: 'COLOR', number: 'FLOAT', string: 'STRING', boolean: 'BOOLEAN' } as const;
+const FIGMA_TYPE = { color: 'COLOR', number: 'FLOAT', string: 'STRING', boolean: 'BOOLEAN', easing: 'EASING' } as const;
 const FC_TYPE: Partial<Record<VariableResolvedDataType, FcVariable['resolvedType']>> = {
   COLOR: 'color',
   FLOAT: 'number',
@@ -116,9 +116,10 @@ export interface FigmaView {
 /**
  * A library's copy, which `variable.list` and `style.list` list beside the file's own once a layer uses a library's
  * variable or style: its id carries the library's id (`294b4f2d88c18a6e:VariableID:1`, `294b4f2d88c18a6e:S:1`), a
- * copied collection's mode ids do not (measured 23 October 2026).
+ * copied collection's mode ids do not (measured 23 October 2026). The library FigCraft carries itself, its UI kit, has a
+ * word for an id (`figcraft-ui-kit:S:2`, 0.21.0), so a copy is known by the asset's id behind the library's.
  */
-export const fromLibrary = (id: string): boolean => /^[0-9a-f]{16}:/.test(id);
+export const fromLibrary = (id: string): boolean => /^[^:]+:(VariableID|VariableCollectionId|S):/.test(id);
 
 /**
  * The file as the plans read it: its own collections, variables and styles, as Figma's `getLocal…` lists them, never a

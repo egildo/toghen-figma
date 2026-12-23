@@ -67,7 +67,8 @@ export interface LibraryHelpers {
 
 let issued = 0;
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value));
-const isLibraryCopy = (id: unknown): boolean => /^[0-9a-f]{16}:/.test(String(id));
+/** An id behind a library's: sixteen hex digits, or the `figcraft-ui-kit` of the library FigCraft 0.21.0 carries itself. */
+const isLibraryCopy = (id: unknown): boolean => /^[^:]+:(VariableID|VariableCollectionId|S):/.test(String(id));
 
 /** What a file offers to publish: its top-level components and sets, its own styles and collections, names starting with `.` or `_` left out. */
 function offered(f: LibraryFile): Omit<Published, 'id' | 'name' | 'version'> {

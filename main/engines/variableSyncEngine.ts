@@ -171,7 +171,7 @@ export class VariableSyncEngine {
       const names = refused.map(({ name }) => `"${name}"`).join(', ');
       return stopped(
         `This file uses a library that has ${refused.length === 1 ? 'a collection' : 'collections'} named ${names}, and FigCraft keeps ` +
-          `one collection of a name in a file. To write these variables into the library, name it with --library.`,
+          `one collection of a name in a file. To write these variables into the library, name it with --library; or sync under another collection name.`,
       );
     }
 
