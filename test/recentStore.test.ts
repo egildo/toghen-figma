@@ -283,6 +283,26 @@ describe('recents — when storage will not take it', () => {
     );
   });
 
+  it('keeps the others when a document is too large on its own', async () => {
+    const one = JSON.stringify([entry('a')]).length;
+    createFigmaMock()
+      .withClientStorageCap(one * 4)
+      .install();
+    const large = (key: string) => entry(key, { description: 'x'.repeat(one * 4) });
+    for (const key of ['a', 'b', 'c']) await rememberRecent(entry(key));
+
+    const keys = async () => (await loadRecents()).map((recent) => recent.key);
+    assert.deepEqual(
+      (await rememberRecent(large('d'))).map((recent) => recent.key),
+      ['c', 'b', 'a'],
+    );
+    assert.deepEqual(await keys(), ['c', 'b', 'a']);
+
+    // A newer version of one in the list: its row goes, or it would load the older version.
+    await rememberRecent(large('b'));
+    assert.deepEqual(await keys(), ['c', 'a']);
+  });
+
   it('never fails a load over a recents write', async () => {
     // A recents list is a convenience. Nothing about it is worth turning a
     // successful load into a reported failure.

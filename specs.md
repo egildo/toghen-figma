@@ -729,7 +729,7 @@ Entries are keyed by the document's `name`, so loading an edited document
 replaces its row rather than growing a second one that differs only by
 timestamp. Editing and re-loading is a normal working loop, not a new system.
 
-Figma gives `clientStorage` 5 MB per plugin, on the user's own machine, not synced, and lost when the plugin's id changes or the cache is cleared ([figma.clientStorage](https://developers.figma.com/docs/plugins/api/figma-clientStorage/), read 23 October 2026); five bundles of a large document can come near it. The plugin enforces no budget of its own: it attempts the write, and on refusal (`setAsync` rejects) sheds the oldest entry and attempts again, down to none. A recents list must never be the reason a load fails.
+Figma gives `clientStorage` 5 MB per plugin, on the user's own machine, not synced, and lost when the plugin's id changes or the cache is cleared ([figma.clientStorage](https://developers.figma.com/docs/plugins/api/figma-clientStorage/), read 23 October 2026); five bundles of a large document can come near it. The plugin enforces no budget of its own: it attempts the write, and on refusal (`setAsync` rejects) sheds the oldest entry and attempts again, down to the one just loaded. A document too large to be kept even alone is left out, with any older version of it, and the others stay. A recents list must never be the reason a load fails.
 
 ---
 

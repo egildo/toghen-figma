@@ -537,7 +537,7 @@ An entry kept before the core loaded documents holds the document's text as `jso
 
 **`version` is the system's own**, read via `Resolver.getDeclaredVersion()` from `$extensions` on a set or modifier. It is *not* the document's `version` field, which the Resolver spec fixes at `"2025-11-01"`: that would put the same string on every row and distinguish nothing. Most documents declare none, and the row omits it.
 
-Figma documents 5 MB of `clientStorage` per plugin, kept on the user's machine and not synced, and the typings say that `setAsync` "will reject with an error message if storage failed". The plugin enforces no budget of its own: it attempts the write, and if Figma refuses it, drops the oldest entry and attempts again, down to none. A recents list is a convenience, and it must never be the reason a load fails.
+Figma documents 5 MB of `clientStorage` per plugin, kept on the user's machine and not synced, and the typings say that `setAsync` "will reject with an error message if storage failed". The plugin enforces no budget of its own: it attempts the write, and if Figma refuses it, drops the oldest entry and attempts again, down to the one just loaded; when that one does not fit even alone, it is left out, with any older version of it, and the others stay. A recents list is a convenience, and it must never be the reason a load fails.
 
 ### Coverage rules
 
