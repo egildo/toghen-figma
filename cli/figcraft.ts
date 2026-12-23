@@ -178,7 +178,8 @@ export function connect(port: number): Promise<Control> {
               index: number;
             }
           ).index,
-        close: () => socket.end(),
+        // Every call has its answer by now. `end` would wait for FigCraft to close too, which it does not do (0.21.0).
+        close: () => void socket.destroy(),
       });
     });
   });

@@ -270,6 +270,29 @@ describe("FigCraft's control socket", () => {
     await gone;
   });
 
+  it('is closed whole when the run ends, since FigCraft 0.21.0 never closes its own side', { timeout: 5000 }, async (t) => {
+    const answer = `${JSON.stringify({ id: 1, ok: true, result: [] })}\n`;
+    const server = createServer({ allowHalfOpen: true }, (socket) => {
+      socket.on('error', () => {});
+      socket.on('data', () => void socket.write(answer));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    const connection = once(server, 'connection') as Promise<[Socket]>;
+    const control = await connect(portOf(server));
+    const [socket] = await connection;
+    t.after(() => socket.destroy());
+    await control.call('window.list', {});
+    const heard = once(socket, 'end');
+    control.close();
+    await heard;
+    // A side that only stopped sending still takes these, and keeps the command from ending; a closed one resets them.
+    const gone = new Promise<unknown>((resolve) => socket.on('close', resolve));
+    const late = setInterval(() => socket.write(answer), 10);
+    t.after(() => clearInterval(late));
+    await gone;
+  });
+
   it("looks for the token file in FigCraft's settings folder, wherever it is told that is", () => {
     const at = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv = {}) => tokenFile(7979, env, platform);
     const control = join('FigCraft', 'control', '7979.token');
