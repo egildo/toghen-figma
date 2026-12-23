@@ -27,7 +27,7 @@ import type { Resolved } from './resolve.js';
 import { BOUND_BY_PARTS, boundIdOf } from '../utils/boundVariables.js';
 import { writeField } from './fieldWriter.js';
 import { stampReceipts, type Written } from './receipt.js';
-import { receiptOf, updateStamp, type Identity } from './stamp.js';
+import { receiptOf, stampOn, updateStamp, type Identity } from './stamp.js';
 
 /** The size limits, written after the sizing: `width` and `height` are a resize, written as such. */
 const LIMITS = Object.keys(FIELDS).filter((name) => FIELDS[name].value === 'size' && name !== 'width' && name !== 'height');
@@ -55,6 +55,14 @@ export interface AppliedArtboard {
   warnings: string[];
 }
 
+/** What an update remembers of the grids it changes, whose children move one at a time. */
+export interface Regrid {
+  /** The layers a step of the run puts in other cells, moves or removes, by id. */
+  leaving: ReadonlySet<string>;
+  /** The tracks each grid is to have in the end, where it has more until then. */
+  tracks: Map<SceneNode, Partial<GridLayoutMixin>>;
+}
+
 /** What building one member needs to remember between its layers. */
 export interface Build {
   member: ComponentNode;
@@ -74,6 +82,8 @@ export interface Build {
   warnings: string[];
   /** The layers the run wrote, whose receipts are stamped once its writes are done (`stampReceipts`). */
   written: Written[];
+  /** Set for an update. */
+  regrid?: Regrid;
 }
 
 export const nameOf = (key: string): string => key.split('#')[0];
@@ -93,17 +103,98 @@ function literal(value: FieldValue | undefined): number | undefined {
   return scalar && scalar.kind === 'literal' && typeof scalar.value === 'number' ? scalar.value : undefined;
 }
 
-function setTracks(node: SceneNode, field: 'gridRowSizes' | 'gridColumnSizes', tracks: Track[]): void {
+function setTracks(build: Build, node: SceneNode, field: 'gridRowSizes' | 'gridColumnSizes', tracks: Track[]): void {
   // The typings: a grid's tracks are objects whose type and value are set through the frame's own
   // list, after its count is set. // unmeasured: whether assigning the whole array is also accepted
   const grid = node as unknown as GridLayoutMixin;
-  if (field === 'gridRowSizes') grid.gridRowCount = tracks.length;
-  else grid.gridColumnCount = tracks.length;
+  const count = field === 'gridRowSizes' ? 'gridRowCount' : 'gridColumnCount';
+  if (build.regrid && tracks.length < grid[count])
+    build.regrid.tracks.set(node, { ...build.regrid.tracks.get(node), [count]: tracks.length });
+  else grid[count] = tracks.length;
   tracks.forEach((track, index) => {
     const target = grid[field][index];
     target.type = track.type;
     if (track.value !== undefined) target.value = track.value;
   });
+}
+
+export type GridChild = SceneNode & GridChildrenMixin;
+
+/** The cells a grid child is in, or is to be in; a child that has none yet reads -1 (measured). */
+export const cellsOf = (child: GridChild): Required<GridPlacement> => ({
+  row: child.gridRowAnchorIndex,
+  column: child.gridColumnAnchorIndex,
+  rowSpan: child.gridRowSpan,
+  columnSpan: child.gridColumnSpan,
+});
+
+const meets = (one: Required<GridPlacement>, other: Required<GridPlacement>): boolean =>
+  one.row < other.row + other.rowSpan &&
+  other.row < one.row + one.rowSpan &&
+  one.column < other.column + other.columnSpan &&
+  other.column < one.column + one.columnSpan;
+
+/** Remembers the tracks a grid has, or is to have, before a child may give it more: Figma gives a grid the rows its children need (typed). */
+export function keepTracks(regrid: Regrid, node: SceneNode): void {
+  const { layoutMode, gridRowCount, gridColumnCount } = node as FrameNode;
+  if (layoutMode === 'GRID') regrid.tracks.set(node, { gridRowCount, gridColumnCount, ...regrid.tracks.get(node) });
+}
+
+/** Removes the tracks the run's grids have only until every child has its cell. With `failed`, one that cannot go yet is the next run's to remove. */
+export function removeTracks({ tracks }: Regrid, failed = false): void {
+  for (const [grid, counts] of tracks) {
+    tracks.delete(grid);
+    if (grid.removed) continue;
+    try {
+      for (const count of ['gridRowCount', 'gridColumnCount'] as const) {
+        const kept = counts[count];
+        if (kept !== undefined && kept !== (grid as FrameNode)[count]) (grid as FrameNode)[count] = kept;
+      }
+    } catch (error) {
+      if (!failed) throw error;
+      updateStamp(grid, { receipt: { ...stampOn(grid)?.receipt, gridRowSizes: '', gridColumnSizes: '' } });
+    }
+  }
+}
+
+/**
+ * Puts a grid's child in its cells. The typings: Figma refuses a cell another child is in, and a span that reaches past the
+ * grid or over another child. So a child moves as one cell and takes its spans there, and one of Toghen's in its way that
+ * the run has yet to move or remove waits in a free cell, in a track of its own where the grid is full.
+ */
+export function placeInCells({ regrid }: Build, node: SceneNode, { row, column, rowSpan = 1, columnSpan = 1 }: GridPlacement): void {
+  const child = node as GridChild;
+  const grid = node.parent as FrameNode;
+  const wanted = { row, column, rowSpan, columnSpan };
+  const single = (one: GridChild): void => {
+    if (one.gridRowSpan !== 1) one.gridRowSpan = 1;
+    if (one.gridColumnSpan !== 1) one.gridColumnSpan = 1;
+  };
+  const freeCell = (): Required<GridPlacement> | undefined => {
+    for (let r = 0; r < grid.gridRowCount; r++)
+      for (let c = 0; c < grid.gridColumnCount; c++) {
+        const cell = { row: r, column: c, rowSpan: 1, columnSpan: 1 };
+        if (!meets(cell, wanted) && !grid.children.some((other) => meets(cell, cellsOf(other as GridChild)))) return cell;
+      }
+    return undefined;
+  };
+  single(child);
+  for (const other of regrid ? (grid.children as readonly GridChild[]) : []) {
+    if (other === child || !regrid!.leaving.has(other.id) || !meets(wanted, cellsOf(other))) continue;
+    // Not where the file or a person put it, should the run stop before its own step.
+    updateStamp(other, { receipt: { ...stampOn(other)?.receipt, grid: '' } });
+    single(other);
+    if (!freeCell()) {
+      // A new track is FLEX, which an axis that hugs does not take (measured). // unmeasured: a grid that hugs both
+      keepTracks(regrid!, grid);
+      grid[grid.layoutSizingVertical === 'HUG' ? 'gridColumnCount' : 'gridRowCount'] += 1;
+    }
+    const free = freeCell()!;
+    other.setGridChildPosition(free.row, free.column);
+  }
+  child.setGridChildPosition(row, column);
+  if (rowSpan !== 1) child.gridRowSpan = rowSpan;
+  if (columnSpan !== 1) child.gridColumnSpan = columnSpan;
 }
 
 function componentOf(build: Build, value: Value | undefined, address: string): ComponentNode {
@@ -306,15 +397,10 @@ export async function applyFields(
   if (has('layoutMode')) target.layoutMode = plain(f.layoutMode);
   if (plain(f.layoutMode) === 'GRID') {
     // Tracks before the children are placed, and the children are placed as they are appended.
-    if (has('gridRowSizes')) setTracks(node, 'gridRowSizes', f.gridRowSizes as Track[]);
-    if (has('gridColumnSizes')) setTracks(node, 'gridColumnSizes', f.gridColumnSizes as Track[]);
+    if (has('gridRowSizes')) setTracks(build, node, 'gridRowSizes', f.gridRowSizes as Track[]);
+    if (has('gridColumnSizes')) setTracks(build, node, 'gridColumnSizes', f.gridColumnSizes as Track[]);
   }
-  if (has('grid')) {
-    const cell = f.grid as GridPlacement;
-    (node as unknown as GridChildrenMixin).setGridChildPosition(cell.row, cell.column);
-    if (cell.rowSpan !== undefined) (node as unknown as GridChildrenMixin).gridRowSpan = cell.rowSpan;
-    if (cell.columnSpan !== undefined) (node as unknown as GridChildrenMixin).gridColumnSpan = cell.columnSpan;
-  }
+  if (has('grid')) placeInCells(build, node, f.grid as GridPlacement);
 
   // Wrap, a grid child's alignment, and position. Measured: WRAP throws on a frame with no layout (§14), so it follows
   // layoutMode; counterAxisSpacing, a dimension, follows it below. A grid child is aligned once it has its cell. An
@@ -424,11 +510,18 @@ export async function applyFields(
   }
 
   // Pins are applied before the members are combined: a pin set later would have to be set on each member of the set.
+  const pinned = new Set<string>();
   for (const [collection, mode] of Object.entries(has('modes') ? (f.modes as Record<string, string>) : {})) {
     const pin = build.resolved.mode(collection, mode);
     // `resolve` refuses a library collection's pin in Figma, where it is not measured.
     if (pin.library) throw new Error(`modes ${collection}=${mode}: a library collection's mode is not measured in Figma yet`);
     node.setExplicitVariableModeForCollection(pin.collection, pin.modeId);
+    pinned.add(pin.collection.id);
+  }
+  // A pin the file no longer has goes. One a person added is not among them: it makes the field drift, which is not written.
+  for (const id of only && has('modes') ? Object.keys(node.explicitVariableModes) : []) {
+    const collection = pinned.has(id) ? null : await figma.variables.getVariableCollectionByIdAsync(id);
+    if (collection) node.clearExplicitVariableModeForCollection(collection);
   }
 
   if (Object.keys(wires).length > 0) {

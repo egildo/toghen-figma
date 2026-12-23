@@ -305,3 +305,195 @@ describe('a field that followed a token given a value', () => {
       assert.equal(Object.keys(node.boundVariables).length, 14);
     });
 });
+
+describe('the modes and the cells after one run', () => {
+  useFigmaMock();
+  const start = (): FigmaMockHandle =>
+    createFigmaMock().withCollection('Scale', ['default', 'small']).withCollection('State', ['rest', 'hover']).install();
+  const fakeWithModes = async (): Promise<FakeFigcraft> => {
+    const fake = await startFakeFigcraft();
+    for (const [at, [name, ...modes]] of [
+      ['Scale', 'default', 'small'],
+      ['State', 'rest', 'hover'],
+    ].entries()) {
+      const id = `VariableCollectionId:${at + 1}`;
+      fake.tabs[0].collections.push({ id, name, modes: modes.map((mode) => ({ id: `${id}/${mode}`, name: mode })) });
+    }
+    return fake;
+  };
+
+  const PINS: Array<[before: string, after: string, pinned: string[]]> = [
+    ['Scale=small State=hover', 'Scale=small', ['small']],
+    ['Scale=small', 'State=hover', ['hover']],
+    ['Scale=small State=hover', 'Scale=default State=hover', ['default', 'hover']],
+  ];
+  for (const target of TARGETS) {
+    it(`are the modes the file pins, and no other: ${target}`, async () => {
+      for (const [before, after, pinned] of PINS) {
+        const mock = start();
+        await write(mock, target, `    FRAME A {\n        modes ${before}\n    }`);
+        const { setId } = await write(mock, target, `    FRAME A {\n        modes ${after}\n    }`);
+        const collections = await figma.variables.getLocalVariableCollectionsAsync();
+        const nameOf = (id: string): string => collections.flatMap(({ modes }) => modes).find(({ modeId }) => modeId === id)!.name;
+        const held = rootOf(mock, target, setId!).children[0].explicitVariableModes as Record<string, string>;
+        assert.deepEqual(Object.values(held).map(nameOf).sort(), pinned, `${before} to ${after}`);
+        assert.deepEqual(planned(await write(mock, target, `    FRAME A {\n        modes ${after}\n    }`)), []);
+      }
+    });
+
+    it(`are the modes the file pins, and no other, in FigCraft: ${target}`, async () => {
+      for (const [before, after, pinned] of PINS) {
+        const fake = await fakeWithModes();
+        try {
+          await send(fake, target, `    FRAME A {\n        modes ${before}\n    }`);
+          await send(fake, target, `    FRAME A {\n        modes ${after}\n    }`);
+          const held = heldRoot(fake).children![0].variableModes as Record<string, string>;
+          assert.deepEqual(
+            Object.values(held)
+              .map((id) => id.split('/')[1])
+              .sort(),
+            pinned,
+            `${before} to ${after}`,
+          );
+          assert.match(await send(fake, target, `    FRAME A {\n        modes ${after}\n    }`), /Card: 0 steps/);
+        } finally {
+          await fake.close();
+        }
+      }
+    });
+  }
+
+  /** A grid by its cells, a letter for each layer over the cells it is in and a dot for a free one: `AB/AC` is two rows of two. */
+  const grid = (cells: string, name = 'Grid'): string => {
+    const rows = cells.split('/');
+    const layers = [...new Set(cells.replace(/[./]/g, ''))].sort().map((letter) => {
+      const at = rows.flatMap((row, r) => [...row].flatMap((cell, c) => (cell === letter ? [[r, c]] : [])));
+      const [[row, column], [lastRow, lastColumn]] = [at[0], at[at.length - 1]];
+      const spans = [
+        ['rowSpan', lastRow - row + 1],
+        ['columnSpan', lastColumn - column + 1],
+      ].flatMap(([span, count]) => (count === 1 ? [] : [` ${span}=${count}`]));
+      return `        ${letter === 'T' ? 'TEXT T characters="t"' : `FRAME ${letter}`} {\n            grid row=${row} column=${column}${spans.join('')}\n        }`;
+    });
+    return `    FRAME ${name} layoutMode=GRID {
+        gridRowSizes { ${rows.map(() => 'FLEX; ').join('')}}
+        gridColumnSizes { ${[...rows[0]].map(() => 'FLEX; ').join('')}}
+${layers.join('\n')}
+    }`;
+  };
+  /** A grid's cells as `grid` takes them, read from the layers. */
+  const cellsOf = (rows: number, columns: number, children: Array<{ name: string; at: number[] }>): string => {
+    const out = Array.from({ length: rows }, () => Array.from({ length: columns }, () => '.'));
+    for (const { name, at } of children)
+      for (let row = at[0]; row < at[0] + at[2]; row++) for (let column = at[1]; column < at[1] + at[3]; column++) out[row][column] = name;
+    return out.map((row) => row.join('')).join('/');
+  };
+  const inFigma = (node: Node): string =>
+    cellsOf(
+      node.gridRowCount,
+      node.gridColumnCount,
+      node.children.map((child: Node) => ({
+        name: child.name,
+        at: [child.gridRowAnchorIndex, child.gridColumnAnchorIndex, child.gridRowSpan, child.gridColumnSpan],
+      })),
+    );
+
+  const GRIDS: Array<[what: string, before: string, after: string]> = [
+    ['two that swap in a full grid', 'AB', 'BA'],
+    ['four that go round in a full grid', 'AB/CD', 'BD/AC'],
+    ['three that shift right', 'ABC.', '.ABC'],
+    ['a span the file drops', 'AA/B.', 'A./B.'],
+    ['a span that moves to the last column', 'AA./B..', 'B.A/...'],
+    ['a span over what is in the way', 'AABC', 'BCAA'],
+    ['spans that swap', 'AAB/CCB', 'BAA/BCC'],
+    ['a new layer where another was', 'AB', 'AC/B.'],
+    ['a new layer in place of one the file drops', 'AB', 'AC'],
+    ['a column that goes', 'ABC', 'CA/B.'],
+    ['a row that goes with what is in it', 'AB/CD', 'BA'],
+    ['a column that comes', 'A/B', 'BA'],
+    ['another kind of layer in the same cells', 'FG', 'TG'],
+  ];
+  for (const target of TARGETS) {
+    it(`are the cells the file names: ${target}`, async () => {
+      for (const [what, before, after] of GRIDS) {
+        const mock = createFigmaMock().install();
+        await write(mock, target, grid(before));
+        const { setId } = await write(mock, target, grid(after));
+        assert.equal(inFigma(rootOf(mock, target, setId!).children[0]), after, what);
+        assert.deepEqual(planned(await write(mock, target, grid(after))), [], what);
+      }
+    });
+
+    it(`are the cells the file names in FigCraft: ${target}`, async () => {
+      for (const [what, before, after] of GRIDS) {
+        const fake = await startFakeFigcraft();
+        try {
+          await send(fake, target, grid(before));
+          await send(fake, target, grid(after));
+          const node = heldRoot(fake).children![0];
+          const at = ({ row, column, rowSpan, columnSpan }: Record<string, number>): number[] => [row, column, rowSpan, columnSpan];
+          const children = node.children!.map(({ name, gridCell }) => ({ name, at: at(gridCell) }));
+          assert.equal(cellsOf(node.layout.rowTracks.length, node.layout.columnTracks.length, children), after, what);
+          assert.match(await send(fake, target, grid(after)), /Card: 0 steps/, what);
+        } finally {
+          await fake.close();
+        }
+      }
+    });
+
+    it(`are the cells the file names for a layer that goes from one grid to the same cell of another: ${target}`, async () => {
+      const mock = createFigmaMock().install();
+      await write(mock, target, `${grid('AB', 'One')}\n${grid('CD', 'Two')}`);
+      const after = `${grid('CB', 'One')}\n${grid('AD', 'Two')}`;
+      const { setId } = await write(mock, target, after);
+      assert.deepEqual(rootOf(mock, target, setId!).children.map(inFigma), ['CB', 'AD']);
+      assert.deepEqual(planned(await write(mock, target, after)), []);
+    });
+  }
+
+  it('are where a person put one that the file only moves among its siblings, also when it moves another there', async () => {
+    const mock = createFigmaMock().install();
+    const { setId } = await write(mock, 'artboard', grid('AB.'));
+    const node = (mock.node(setId!) as Node).children[0];
+    node.children[1].setGridChildPosition(0, 2);
+    const turned = (cells: string): string => grid(cells).replace(/( {8}FRAME A[^}]*\}\n)( {8}FRAME B[^}]*\})\n/, '$2\n$1');
+    await write(mock, 'artboard', turned('AB.'));
+    assert.deepEqual(
+      node.children.map((child: Node) => child.name),
+      ['B', 'A'],
+    );
+    assert.equal(inFigma(node), 'A.B');
+    await assert.rejects(write(mock, 'artboard', grid('.BA')), /the cell is occupied/);
+    assert.match(inFigma(node), /B$/);
+  });
+
+  it('are the cells the file names after a run that stopped on the way there, with nothing to settle by hand', async () => {
+    for (const [what, before, after] of GRIDS)
+      for (let nth = 1; ; nth++) {
+        const mock = createFigmaMock().install();
+        await write(mock, 'artboard', grid(before));
+        mock.failOn('node.setGridChildPosition', nth);
+        const stopped = await write(mock, 'artboard', grid(after)).then(
+          () => false,
+          () => true,
+        );
+        if (!stopped) break;
+        const report = await write(mock, 'artboard', grid(after));
+        assert.deepEqual(report.notes, [], `${what}, stopped at ${nth}`);
+        assert.equal(inFigma((mock.node(report.setId!) as Node).children[0]), after, `${what}, stopped at ${nth}`);
+        assert.deepEqual(planned(await write(mock, 'artboard', grid(after))), [], `${what}, stopped at ${nth}`);
+      }
+  });
+
+  it("leaves a person's layer in its cell, and the layers the file moves where they were, when one is to go there", async () => {
+    const mock = createFigmaMock().install();
+    const { setId } = await write(mock, 'artboard', grid('AB.'));
+    const node = (mock.node(setId!) as Node).children[0];
+    const own = figma.createFrame();
+    own.name = 'M';
+    node.appendChild(own);
+    assert.equal(inFigma(node), 'ABM');
+    await assert.rejects(write(mock, 'artboard', grid('A.B')), /the cell is occupied/);
+    assert.equal(inFigma(node), 'ABM');
+  });
+});

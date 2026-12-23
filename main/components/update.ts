@@ -9,28 +9,34 @@
  */
 
 import { keyName, renameAxis } from '../../shared/components/diff.js';
-import type { Layer, Member, SetField, Value } from '../../shared/components/model.js';
+import type { GridPlacement, Layer, Member, SetField, Value } from '../../shared/components/model.js';
 import type { Desired, Step } from '../../shared/components/steps.js';
 import {
   applyFields,
   applyInstanceProperties,
   artboardBuild,
   buildChildren,
+  cellsOf,
   createNode,
   defaultOf,
   editProperties,
   findKey,
   holdKept,
+  keepTracks,
   keyedPreferred,
   placeMembers,
   nameOf,
   orRemoveWhatItMade,
+  placeInCells,
   registerSlots,
+  removeTracks,
   shownDefault,
   stampNew,
   stampSet,
   withResets,
   type Build,
+  type GridChild,
+  type Regrid,
 } from './apply.js';
 import type { Resolved } from './resolve.js';
 import { stampReceipts, type Written } from './receipt.js';
@@ -142,6 +148,7 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
   // The set's keys, read once before the first new member is appended: from then on its members disagree on axes until the old ones are gone, and Figma will not be read.
   let keys: Map<string, string> | undefined;
   const written: Written[] = [];
+  const regrid = await regridOf(steps, member);
   const build = (node: ComponentNode): Build => ({
     member: node,
     host: set,
@@ -151,6 +158,7 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
     defaults,
     warnings: result.warnings,
     written,
+    regrid,
   });
   const updated = new Set<string>();
   let madeSlot = false;
@@ -164,6 +172,7 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
 
   // Last: what Figma reports once every step is in, or once one has failed.
   const stamp = async (): Promise<void> => {
+    removeTracks(regrid, true);
     await stampReceipts(written);
     stampSet(set, spec);
   };
@@ -275,6 +284,7 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
     if (spec.description !== undefined) set.description = spec.description;
     // A slot the run made has its property's description and settings still to take.
     if (madeSlot) editProperties(set, spec);
+    removeTracks(regrid);
   }, stamp);
   await stamp();
   result.updated.push(...updated);
@@ -312,6 +322,20 @@ interface LayerContext {
   artboard: boolean;
   /** The file's members, where a step that carries no layer finds its own. */
   members: Member[];
+}
+
+/** The layers that leave their cells in the run: put in others, moved to another parent or removed. One that only changes place among its siblings keeps its own. */
+async function regridOf(steps: Step[], member: LayerContext['member']): Promise<Regrid> {
+  const leaving = new Set<string>();
+  for (const step of steps) {
+    if (step.kind === 'MOVE_LAYER') {
+      const moving = await figma.getNodeByIdAsync(step.nodeId);
+      if (moving?.parent?.id === (await member(step.memberId)).layers.get(step.parent)?.id) continue;
+      leaving.add(step.nodeId);
+    } else if (step.kind === 'DELETE_LAYER' || step.kind === 'REPLACE_LAYER') leaving.add(step.nodeId);
+    else if (step.kind === 'PATCH_LAYER' && step.fields.includes('grid')) leaving.add(step.nodeId);
+  }
+  return { leaving, tracks: new Map() };
 }
 
 /** The file's layer at an address in a member, by the member's name. */
@@ -355,6 +379,7 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       const node = createNode(b, layer) as SceneNode;
       made.push(node);
       if (layer.kind === 'SLOT') madeSlot = true;
+      keepTracks(b.regrid!, parent as SceneNode);
       placeAfter(parent, node, after ? layers.get(after) : undefined, after !== undefined);
       node.name = nameOfLayer(layer);
       stampNew(b, node, layer);
@@ -398,11 +423,22 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
     }
 
     case 'MOVE_LAYER': {
-      const { layers } = await member(step.memberId);
-      const moving = await figma.getNodeByIdAsync(step.nodeId);
+      const { node: owner, layers } = await member(step.memberId);
+      const moving = (await figma.getNodeByIdAsync(step.nodeId)) as SceneNode | null;
       const parent = layers.get(step.parent) as Container | undefined;
       if (!moving || !parent) throw new Error(`member "${step.member}": cannot move "${step.address}"`);
-      placeAfter(parent, moving as SceneNode, step.after ? layers.get(step.after) : undefined, step.after !== undefined);
+      const b = build(owner);
+      const stays = moving.parent?.id === parent.id;
+      const cells = cellsOf(moving as GridChild);
+      keepTracks(b.regrid!, parent as SceneNode);
+      placeAfter(parent, moving, step.after ? layers.get(step.after) : undefined, step.after !== undefined);
+      // Figma gives a child put in a grid the first free cell. unmeasured: whether one that only changes place in its own
+      // parent keeps the cells it has
+      const layer = layerAt(context.members, step.member, step.address);
+      if ((parent as FrameNode).layoutMode === 'GRID' && layer) {
+        placeInCells(b, moving, stays ? cells : (layer.fields.grid as GridPlacement));
+        if (!stays) b.written.push({ node: moving, layer, fields: ['grid'] });
+      }
       updated.add(step.member);
       break;
     }
@@ -494,14 +530,19 @@ export async function applyArtboardUpdate(frameId: string, steps: Step[], desire
 
   const layers = await indexMember(frame, true);
   const written: Written[] = [];
+  const inFrame = async (): ReturnType<LayerContext['member']> => ({ node: frame, layers });
+  const regrid = await regridOf(steps, inFrame);
   const context: LayerContext = {
-    member: async () => ({ node: frame, layers }),
-    build: () => artboardBuild(frame, member.name, resolved, result.warnings, written),
+    member: inFrame,
+    build: () => ({ ...artboardBuild(frame, member.name, resolved, result.warnings, written), regrid }),
     updated: new Set<string>(),
     artboard: true,
     members: desired.members as Member[],
   };
-  const stamp = (): Promise<void> => stampReceipts(written);
+  const stamp = (): Promise<void> => {
+    removeTracks(regrid, true);
+    return stampReceipts(written);
+  };
   await orStampWhatItWrote(async () => {
     for (const step of steps) {
       await applyLayerStep(step, context);
@@ -512,6 +553,7 @@ export async function applyArtboardUpdate(frameId: string, steps: Step[], desire
         if (!result.updated.includes(address)) result.updated.push(address);
       } else if (step.kind === 'DELETE_LAYER') result.deleted.push(step.address);
     }
+    removeTracks(regrid);
   }, stamp);
   await stamp();
   return result;

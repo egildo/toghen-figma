@@ -174,6 +174,14 @@ const BY_PARTS: Record<string, string[]> = {
   strokeWeight: ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'],
 };
 
+/** The cells of a grid a child is in. */
+interface Area {
+  row: number;
+  column: number;
+  rowSpan: number;
+  columnSpan: number;
+}
+
 /** Typed: `figma.mixed`, a symbol. */
 const MIXED = Symbol('figma.mixed');
 
@@ -400,9 +408,14 @@ class Impl {
     // its slots included, and its layers wired with the set's keys.
     if (this.type === 'COMPONENT_SET') this.mergeProperties([child]);
     if (this.values.layoutMode === 'GRID') {
-      // Figma places a child appended to a grid in the first free cell.
-      // unmeasured: what a child appended to a grid with no free cell is given
+      // Figma places a child appended to a grid in the first free cell. Typed: a grid has the rows its children need.
+      // unmeasured: whether that is a row more for a child appended to a grid with no free cell, and whether one put
+      // elsewhere among its siblings keeps its cell
       child.cell = this.firstFreeCell(child);
+      if (!child.cell) {
+        this.rowTracks.push({ type: 'FLEX' });
+        child.cell = this.firstFreeCell(child);
+      }
     } else {
       child.cell = undefined;
     }
@@ -610,9 +623,14 @@ class Impl {
   }
   private setCount(field: string, tracks: GridTrackSize[], count: number): void {
     this.write(field, count);
-    // Typed: applicable only to a GRID; a count below 1 throws.
+    // Typed: applicable only to a GRID; a count below 1 throws, and so does one that takes a track a child is in.
     if (this.values.layoutMode !== 'GRID') throw new Error(`in set_${field}: only a frame with layoutMode GRID has tracks`);
     if (!(count >= 1)) throw new Error(`in set_${field}: a grid needs at least 1`);
+    const past =
+      field === 'gridRowCount'
+        ? { row: count, column: 0, rowSpan: 1e9, columnSpan: 1e9 }
+        : { row: 0, column: count, rowSpan: 1e9, columnSpan: 1e9 };
+    if (this.kids.some((kid) => kid.isIn(past))) throw new Error(`in set_${field}: a child is in a track to be removed`);
     while (tracks.length < count) tracks.push({ type: 'FLEX' });
     tracks.length = count;
   }
@@ -628,25 +646,40 @@ class Impl {
     this.env.record('node.setGridChildPosition', this.id, row, column);
     const parent = this.parentRef instanceof Impl ? this.parentRef : undefined;
     if (parent?.values.layoutMode !== 'GRID') throw new Error('in setGridChildPosition: the parent is not a grid');
-    if (row < 0 || row >= parent.rowTracks.length || column < 0 || column >= parent.columnTracks.length) {
-      throw new Error('in setGridChildPosition: the cell is outside the grid');
-    }
-    if (parent.kids.some((kid) => kid !== this && kid.cell?.row === row && kid.cell.column === column)) {
-      throw new Error('in setGridChildPosition: the cell is occupied');
-    }
+    this.takeCells('setGridChildPosition', parent, { row, column, rowSpan: this.gridRowSpan, columnSpan: this.gridColumnSpan });
     this.cell = { row, column };
   }
+  /** Typed: a child's cells are inside the grid, and no other child is in one of them. */
+  private takeCells(api: string, parent: Impl, area: Area): void {
+    const { row, column, rowSpan, columnSpan } = area;
+    if (row < 0 || row + rowSpan > parent.rowTracks.length || column < 0 || column + columnSpan > parent.columnTracks.length)
+      throw new Error(`in ${api}: the cell is outside the grid`);
+    if (parent.kids.some((kid) => kid !== this && kid.isIn(area))) throw new Error(`in ${api}: the cell is occupied`);
+  }
+  private isIn(area: Area): boolean {
+    if (!this.cell) return false;
+    const { row, column } = this.cell;
+    return (
+      row < area.row + area.rowSpan &&
+      area.row < row + this.gridRowSpan &&
+      column < area.column + area.columnSpan &&
+      area.column < column + this.gridColumnSpan
+    );
+  }
+  // Measured: a child of a frame made a GRID, not placed yet, reads -1.
   get gridRowAnchorIndex(): number {
-    return this.cell?.row ?? 0;
+    return this.cell?.row ?? -1;
   }
   get gridColumnAnchorIndex(): number {
-    return this.cell?.column ?? 0;
+    return this.cell?.column ?? -1;
   }
   get gridRowSpan(): number {
     return (this.values.gridRowSpan as number | undefined) ?? 1;
   }
   set gridRowSpan(value: number) {
     this.write('gridRowSpan', value);
+    if (this.cell && this.parentRef instanceof Impl)
+      this.takeCells('set_gridRowSpan', this.parentRef, { ...this.cell, rowSpan: value, columnSpan: this.gridColumnSpan });
     this.values.gridRowSpan = value;
   }
   get gridColumnSpan(): number {
@@ -654,13 +687,15 @@ class Impl {
   }
   set gridColumnSpan(value: number) {
     this.write('gridColumnSpan', value);
+    if (this.cell && this.parentRef instanceof Impl)
+      this.takeCells('set_gridColumnSpan', this.parentRef, { ...this.cell, rowSpan: this.gridRowSpan, columnSpan: value });
     this.values.gridColumnSpan = value;
   }
 
   private firstFreeCell(child: Impl): { row: number; column: number } | undefined {
     for (let row = 0; row < this.rowTracks.length; row += 1) {
       for (let column = 0; column < this.columnTracks.length; column += 1) {
-        if (!this.kids.some((kid) => kid !== child && kid.cell?.row === row && kid.cell.column === column)) return { row, column };
+        if (!this.kids.some((kid) => kid !== child && kid.isIn({ row, column, rowSpan: 1, columnSpan: 1 }))) return { row, column };
       }
     }
     return undefined;
@@ -1066,6 +1101,12 @@ class Impl {
 
   get explicitVariableModes(): Record<string, string> {
     return { ...this.modes };
+  }
+
+  // Typed: takes the collection itself.
+  clearExplicitVariableModeForCollection(collection: VariableCollection): void {
+    this.env.record('node.clearExplicitVariableModeForCollection', this.id, collection.id);
+    delete this.modes[collection.id];
   }
 
   setExplicitVariableModeForCollection(collection: VariableCollection | string, modeId: string): void {
