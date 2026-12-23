@@ -318,14 +318,19 @@ export class VariableSyncEngine {
       // collection nothing may be written to would be half a chain.
       const refused = variables.find((variable) => variable.link.action === 'refuse');
       if (refused && refused.link.action === 'refuse') {
-        operations.push({ kind: 'WARNING', message: refused.link.reason, path });
         const closed = closedBecause(standing.get(refused.collection) as CollectionStanding);
-        const held = refused.link.held;
+        const { reason, held } = refused.link;
+        if (!closed && !held) {
+          // A variable of another type is one event, so one row: the skip says what to do itself (R14).
+          operations.push({ kind: 'SKIP', reason, path, cause: 'type-conflict', reported: true });
+          continue;
+        }
+        operations.push({ kind: 'WARNING', message: reason, path });
         operations.push({
           kind: 'SKIP',
-          reason: `"${path}" is not written: ${closed?.skip ?? (held ? 'its name is held by the variable of another token' : 'a variable it links to has another type')}`,
+          reason: `"${path}" is not written: ${closed?.skip ?? 'its name is held by the variable of another token'}`,
           path,
-          cause: closed ? 'closed-collection' : held ? 'cannot-write' : 'type-conflict',
+          cause: closed ? 'closed-collection' : 'cannot-write',
         });
         continue;
       }

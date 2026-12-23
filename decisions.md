@@ -1990,6 +1990,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A scaffold makes a variable that several layers share once**, and binds them all in the same run. A `$` in a layer's name is taken as it is written.
 - **A recent document too large to be stored leaves the others in the list.**
 - **`TEXT_CONTENT` is a scope a number may declare**, as Figma documents it. A number with no scopes of its own takes it from a token that declares it and refers to it.
+- **A token whose variable has another type gives one row**, a skip that says which variable to delete. It was a warning and a skip.
 - **The command line prints a plan's renames.** A plan that only renamed read as `0 creates · 0 updates`.
 
 **Chosen while building, not ruled:**
@@ -2010,7 +2011,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A style renamed in Figma stops the component files that use it**, since they look for the token's name. A person has to rename it back.
 - **A person's own variable that holds the name of one of Toghen's** makes the rename back fail on every run, with a message that names the clash.
 - **Two hand renames in a chain** can leave two styles of one name.
-- **A token whose variable has another type gives two rows**, a warning and a skip, for one event.
+- **A token refused for a name another token's variable holds, or for its closed collection, gives two rows**, a warning and a skip, for one event.
 
 ## Fixed: what the plugin's screen kept, hid or claimed after the file had moved on (23 December 2026)
 

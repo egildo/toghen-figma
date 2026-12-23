@@ -858,7 +858,7 @@ describe('VariableSyncEngine — reconciliation', () => {
 
     const { operations } = await plan(themedDocument());
 
-    assert.ok(operations.some((op) => op.kind === 'WARNING' && op.path === 'Demo.color.primary' && /cannot change type/.test(op.message)));
+    assert.ok(operations.some((op) => op.kind === 'SKIP' && op.path === 'Demo.color.primary' && /cannot change type/.test(op.reason)));
     assert.ok(
       !operations.some((op) => op.kind === 'CREATE_VARIABLE' && op.path === 'color/primary'),
       'a create would be rejected by Figma for a name that already exists, losing the symbolic id',
@@ -990,6 +990,33 @@ describe('VariableSyncEngine — a name another token’s variable holds', () =>
     );
     assert.deepEqual(valueIn(built, 'Demo.ring', 'default'), rgb(0, 0, 0), 'a token that refers to it is written with the value');
     assert.deepEqual(stampOf(mock.variable(COLLECTION, 'halo')!)?.is, { token: 'Demo.glow' });
+  });
+
+  it('gives one row to a token whose variable has another type, by its stamp or by its name alone (R14)', async () => {
+    const mock = createFigmaMock()
+      .withCollection(COLLECTION, ['default'])
+      .withVariable(COLLECTION, 'ink', 'FLOAT', { default: 1 })
+      .install();
+    assert.deepEqual((await sync(documentOf({ gap: px(4) }))).failures, []);
+    const black = { $type: 'color', $value: { colorSpace: 'srgb', components: [0, 0, 0] } };
+
+    const { operations } = await plan(documentOf({ gap: black, ink: black }));
+
+    const change = "Figma cannot change a variable's type — delete it to have it recreated.";
+    assert.deepEqual(
+      operations.filter((op) => op.kind !== 'NOTE'),
+      [
+        [
+          'Demo.gap',
+          '"Demo.gap" is COLOR in the document but the variable it is linked to is FLOAT. ' +
+            'A Figma variable cannot change type — delete "gap" in Figma to have it recreated.',
+        ],
+        ['Demo.ink', `"Demo.ink" is COLOR in the document but a FLOAT variable named "ink" already exists. ${change}`],
+      ].map(([path, reason]) => ({ kind: 'SKIP', reason, path, cause: 'type-conflict', reported: true })),
+    );
+    const summary = new VariableSyncEngine().summarizePlan(operations);
+    assert.deepEqual([summary.skips, summary.skipsByCause, summary.warnings], [2, { 'type-conflict': 2 }, 0]);
+    assert.equal(mock.variables().length, 2);
   });
 
   it('still adopts one whose token is gone, moved to another collection or has no variable, and a person’s copy', async () => {
