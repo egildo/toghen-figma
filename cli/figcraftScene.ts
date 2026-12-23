@@ -591,12 +591,14 @@ function viewerOf(
       gridChildVerticalAlign: upper(cell.alignV ?? 'auto'),
       dashPattern: ofStroke('dashPattern', node.dashes, []),
       strokeJoin: ofStroke('strokeJoin', upper(node.strokeJoin), 'MITER'),
-      // Reported where FigCraft reports them; else what Toghen wrote (`Unreported`).
+      // What Toghen wrote (`Unreported`) answers only where FigCraft's silence says nothing: which of normal and
+      // pass-through a layer with no blend has, and the smoothing of square corners. On a rounded one it is 0 (measured
+      // 23 December 2026, 0.20.0 and 0.21.0).
       constraints: node.constraints
         ? { horizontal: CONSTRAINT_OF[node.constraints.horizontal ?? 'left'], vertical: CONSTRAINT_OF[node.constraints.vertical ?? 'top'] }
         : (recorded('constraints') ?? { horizontal: 'MIN', vertical: 'MIN' }),
-      blendMode: node.blend ? (BLEND_OF[node.blend] ?? upper(node.blend)) : (recorded('blendMode') ?? 'PASS_THROUGH'),
-      cornerSmoothing: node.cornerSmoothing ?? recorded('cornerSmoothing') ?? 0,
+      blendMode: node.blend ? (BLEND_OF[node.blend] ?? upper(node.blend)) : recorded('blendMode') === 'NORMAL' ? 'NORMAL' : 'PASS_THROUGH',
+      cornerSmoothing: node.cornerSmoothing ?? (corners.some((radius) => radius > 0) ? 0 : (recorded('cornerSmoothing') ?? 0)),
       strokeCap: !node.strokes?.length
         ? (recorded('strokeCap') ?? 'NONE')
         : node.startCap === node.endCap

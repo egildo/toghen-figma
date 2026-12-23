@@ -116,9 +116,9 @@ export const CONSTRAINT: Record<'horizontal' | 'vertical', Record<string, string
 
 /**
  * Fields FigCraft takes and does not always report (measured 23 October 2026, and again with 0.20.0 and 0.21.0 on 23
- * December 2026): normal against pass-through, corner smoothing, constraints where FigCraft leaves them out, a stroke's
- * fields on a layer with no stroke, and the cell of a grid's child that is hidden or absolute. What Toghen wrote of them
- * is kept beside the stamp, and read back from there wherever FigCraft reports nothing.
+ * December 2026): normal against pass-through, corner smoothing on square corners, constraints where FigCraft leaves them
+ * out, a stroke's fields on a layer with no stroke, and the cell of a grid's child that is hidden or absolute. What
+ * Toghen wrote of them is kept beside the stamp, and read back from there only where FigCraft's silence says nothing.
  */
 export const UNREPORTED_FIELDS = [
   'blendMode',

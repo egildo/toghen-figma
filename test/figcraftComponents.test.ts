@@ -455,13 +455,13 @@ describe('component files into FigCraft, end to end', () => {
       assert.equal(child('Rule').type, 'LINE');
       assert.deepEqual([child('Rule').startCap, child('Rule').endCap], ['round', 'round']);
       assert.equal(panel.blend, 'multiply');
-      assert.equal(panel.hidden!.fields!.cornerSmoothing, 0.6);
+      assert.equal(panel.cornerSmoothing, 0.6);
       assert.deepEqual(JSON.parse(panel.pluginData!['toghen.unreported']).fields, { blendMode: 'MULTIPLY', cornerSmoothing: 0.6 });
       assert.match((await run()).stdout, /Panel: 0 steps · 0 created · 0 updated · 0 deleted/);
 
       // A hand edit FigCraft reports is drift; one it does not report goes unseen, as the specs say.
       child('Row').dashes = [1, 1];
-      panel.hidden!.fields!.cornerSmoothing = 0.2;
+      panel.cornerSmoothing = 0.2;
       const kept = await run();
       assert.match(kept.stdout, /layer "Row": "dashPattern" was changed in Figma/);
       assert.doesNotMatch(kept.stdout, /cornerSmoothing/);
@@ -489,6 +489,40 @@ describe('component files into FigCraft, end to end', () => {
         assert.deepEqual([text.textAlignVertical, text.textCase], held);
         assert.match((await sync(fake, [], files)).stdout, /Button: 0 steps/);
       }
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('sees a corner smoothing or a blend mode taken away by hand, which FigCraft then leaves out', async () => {
+    const fake = await startFakeFigcraft();
+    const path = join(here, 'fixtures/figcraft/plate.component.kdl');
+    const plate = `component Plate
+
+FRAME Plate width=(literal)100 height=(literal)100 {
+    FRAME Round width=(literal)40 height=(literal)40 cornerRadius=(literal)8 cornerSmoothing=(literal)0.6 blendMode=MULTIPLY
+    FRAME Square width=(literal)40 height=(literal)40 cornerSmoothing=(literal)0.6 blendMode=NORMAL
+}
+`;
+    const run = (flags: string[] = []) => sync(fake, flags, { [path]: plate }, ['fixtures/figcraft/plate.component.kdl']);
+    const changed = (stdout: string): string[] =>
+      [...stdout.matchAll(/layer "(\w+)": "(\w+)" was changed in Figma/g)].map((found) => `${found[1]} ${found[2]}`).sort();
+    const child = (name: string) => named(fake, 'COMPONENT', 'Plate').children!.find((node) => node.name === name)!;
+    try {
+      assert.equal((await run()).code, 0);
+      assert.match((await run()).stdout, /Plate: 0 steps · 0 created · 0 updated · 0 deleted/);
+
+      child('Round').cornerSmoothing = 0;
+      delete child('Round').blend;
+      // On square corners FigCraft says nothing of the smoothing, whatever it is.
+      child('Square').cornerSmoothing = 0;
+      const kept = await run();
+      assert.equal(kept.code, 0, kept.stderr);
+      assert.deepEqual(changed(kept.stdout), ['Round blendMode', 'Round cornerSmoothing']);
+
+      assert.equal((await run(['--overwrite-drift'])).code, 0);
+      assert.deepEqual([child('Round').cornerSmoothing, child('Round').blend], [0.6, 'multiply']);
+      assert.match((await run()).stdout, /Plate: 0 steps · 0 created · 0 updated · 0 deleted/);
     } finally {
       await fake.close();
     }

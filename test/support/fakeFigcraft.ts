@@ -50,11 +50,9 @@ export type Layer = Record<string, any> & {
   type: string;
   name: string;
   children?: Layer[];
-  hidden?: { fields?: Record<string, unknown>; slot?: string };
+  hidden?: { slot?: string };
 };
 
-/** What FigCraft takes and does not report (measured 23 October 2026): kept on the layer, never in `node.get`. */
-const UNREPORTED = ['cornerSmoothing'];
 /** What it lists only away from its default (measured 23 December 2026, 0.20.0 and 0.21.0): `none` for a cap, no limit and 0 for a text's. */
 const DEFAULTED = ['startCap', 'endCap', 'maxLines', 'paragraphSpacing', 'paragraphIndent'];
 /** The words these take; any other fails the run (measured 23 December 2026, 0.20.0 and 0.21.0). */
@@ -522,6 +520,9 @@ function shown(f: File, node: Layer, above: Layer[]): Record<string, unknown> {
   if (!node.strokes?.length)
     for (const field of ['strokeWeight', 'strokeSides', 'strokeAlign', 'strokeJoin', 'dashes', 'startCap', 'endCap']) delete out[field];
   if (node.visible === false || node.absolute) delete out.gridCell;
+  // Corner smoothing is kept on square corners and listed on a rounded one, where 0 is left out (measured 23 December
+  // 2026, 0.20.0 and 0.21.0).
+  if (!node.cornerSmoothing || ![node.cornerRadius].flat().some((radius) => radius > 0)) delete out.cornerSmoothing;
   // A bound property shows its variable's value, whatever is written to it (measured 23 December 2026, 0.20.0 and 0.21.0).
   for (const name of Object.keys(out.componentProperties ?? {})) {
     const variable = bound[`componentProperties/${name}`];
@@ -661,8 +662,7 @@ function setProps(node: Layer, props: Record<string, any>): void {
       if (value === null || value === 0 || value === 'none') delete node[key];
       else node[key] = value;
       unbind(key);
-    } else if (UNREPORTED.includes(key)) node.hidden = { ...node.hidden, fields: { ...node.hidden?.fields, [key]: value } };
-    else if (key === 'blend') {
+    } else if (key === 'blend') {
       // Normal and pass-through both read back with no `blend` key (measured 23 October 2026).
       if (value === 'normal' || value === 'pass through') delete node.blend;
       else node.blend = value;
