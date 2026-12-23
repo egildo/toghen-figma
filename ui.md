@@ -158,7 +158,7 @@ can be changed and Load pressed again.
   (`components/overrides-table.js`), *ref as written* and *file read*, one row
   per reference the map sent elsewhere, then one row per key that matched
   nothing, marked as a problem with the map's target in its words (R4). The
-  Build pane will draw its map, of Figma objects, with the same table.
+  Build pane draws its map, of Figma objects, with the same table.
 - **Collections it makes:** names and modes, a modifier's and a part axis's
   named as such. Not compared with Figma: that is Sync's.
 - **Source:** the files the document came from with **Replace…**, which opens

@@ -600,7 +600,7 @@ The type never makes a token an opacity. A bare `number` is written as it is, so
 - *The guard.* Every cell of an opacity must resolve to a number from 0 to 1. Anything else, `55` already written as a percentage, a string, is refused, never guessed: the token is skipped whole, `"ds.button.opacity" is an opacity, a number from 0 to 1, and is 55 in theme=dark; skipped.`
 - *The comparison sees the unit.* The document's value is compared with Figma's in the unit Figma holds. A variable written as `1` before this round, whose stamp says Figma still holds what was written, disagrees with the planned `100` and is rewritten, not reported as drift.
 - *A literal stays literal.* A component file's `opacity=(literal)0.8` is set on the layer as `0.8`: a layer's own `opacity` is 0 to 1. Only a variable holds a percentage.
-- `pnpm --filter @toghen/figma expectations` prints an opacity as Figma will hold it, and each variable's scopes, for the sample document (*Build & Test Workflow*).
+- `pnpm expectations` prints an opacity as Figma will hold it, and each variable's scopes, for the sample document (*Build & Test Workflow*).
 
 **Component files check what they bind.** Usage is a check, not a source: a variable's purpose never depends on which component files are synced. The check reads the token's purpose by 1 to 4, not the scopes Figma holds, which a designer may have changed. In `main/components/resolve.ts`, where a binding's variable type is already checked:
 
@@ -630,16 +630,16 @@ The type never makes a token an opacity. A bare `number` is written as it is, so
 
 ## Build & Test Workflow
 
-`pnpm --filter @toghen/figma expectations` prints what the plugin should produce for the sample document, `test/fixtures/sample.resolver.json`: modes and their creation order, every variable value per mode in hex, and each style's resolved properties. It runs the real planning engines, so the sheet and the plugin cannot drift: any difference between it and what Figma shows is a bug in one of them. It reads a bundled document only (the JSON is parsed, not loaded, so a `$ref` to another file does not resolve), names the base collection `demo`, and prints its watched variables from the sample's paths, so for another document it is a rough preview at best. A dry run of `toghen-figma variables` prints the plan for any document against the real file.
+`pnpm expectations` prints what the plugin should produce for the sample document, `test/fixtures/sample.resolver.json`: modes and their creation order, every variable value per mode in hex, and each style's resolved properties. It runs the real planning engines, so the sheet and the plugin cannot drift: any difference between it and what Figma shows is a bug in one of them. It reads a bundled document only (the JSON is parsed, not loaded, so a `$ref` to another file does not resolve), names the base collection `demo`, and prints its watched variables from the sample's paths, so for another document it is a rough preview at best. A dry run of `toghen-figma variables` prints the plan for any document against the real file.
 
 ```bash
-pnpm --filter @toghen/figma build          # → dist/ (code.js, ui.html, manifest.json)
-pnpm --filter @toghen/figma build:dist     # the same command, kept as an alias
-pnpm --filter @toghen/figma build:dist:prod   # as above with NODE_ENV=production
-pnpm --filter @toghen/figma build:watch
+pnpm build          # → dist/ (code.js, ui.html, manifest.json)
+pnpm build:dist     # the same command, kept as an alias
+pnpm build:dist:prod   # as above with NODE_ENV=production
+pnpm build:watch
 
-pnpm --filter @toghen/figma typecheck      # also runs as `pretest`
-pnpm --filter @toghen/figma test
+pnpm typecheck      # also runs as `pretest`
+pnpm test
 ```
 
 `build` and `build:dist` are the **same script**: there is one build, and it writes the importable plugin. Only `build:dist:prod` differs, by setting `NODE_ENV`.
