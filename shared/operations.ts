@@ -31,7 +31,7 @@ export type SkipCause =
   | 'copy'
   /** No variable or style holds a token of this type. */
   | 'unsupported-type'
-  /** The token's purpose asks for something a variable cannot hold (a list of scopes, an opacity), or its name is another token's in its collection. */
+  /** The token's purpose asks for something a variable cannot hold (a list of scopes, an opacity), or its name is another token's: in its collection, or among the styles of its kind. */
   | 'refused-routing'
   /** The token's collection is one nothing may be written to: built by an earlier sync, or its default mode removed. */
   | 'closed-collection'

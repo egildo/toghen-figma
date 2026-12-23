@@ -335,6 +335,15 @@ export class StyleSyncEngine {
     // Read at the first text style, once: a plan without one never asks.
     let listed: Awaited<ReturnType<typeof listFonts>> | undefined;
 
+    // The token each style name is built from, by kind: the first in the document.
+    const pathOfName = new Map<string, string>();
+    for (const [path, token] of snapshot.pathToToken) {
+      const route = conversionMap[token.type];
+      if (route?.target !== 'style' || !route.styleType) continue;
+      const name = keyOf(route.styleType, tokenPathToStyleName(path));
+      if (!pathOfName.has(name)) pathOfName.set(name, path);
+    }
+
     for (const [path, token] of snapshot.pathToToken) {
       const route = conversionMap[token.type];
       if (!route || route.target === 'skip') {
@@ -360,6 +369,20 @@ export class StyleSyncEngine {
       }
 
       const styleName = tokenPathToStyleName(path);
+      // As two variables of one name in a collection are (`sum.ts`): a component file could not tell the styles apart.
+      const first = pathOfName.get(keyOf(route.styleType, styleName));
+      if (first !== path) {
+        operations.push({
+          kind: 'SKIP',
+          reason:
+            `"${path}" and "${first}" are both the ${route.styleType.toLowerCase()} style "${styleName}"; ` +
+            `"${path}" is skipped. Rename one of them.`,
+          path,
+          cause: 'refused-routing',
+          reported: true,
+        });
+        continue;
+      }
 
       // References nested inside a composite value — a typography token's
       // fontFamily, a shadow's colour — are already expanded: @toghen/lib owns
@@ -433,7 +456,7 @@ export class StyleSyncEngine {
       const owned =
         owner !== undefined &&
         styleIndex.byToken[keyOf(route.styleType, owner)] === named &&
-        conversionMap[snapshot.pathToToken.get(owner)?.type ?? '']?.styleType === route.styleType;
+        pathOfName.get(keyOf(route.styleType, tokenPathToStyleName(owner))) === owner;
       const found = stamped ?? (owned ? undefined : named);
       const styleId = found?.id;
       if (stamped) {
@@ -475,8 +498,7 @@ export class StyleSyncEngine {
         });
       } else {
         // Two styles of one name are ambiguous to a component file, so the other one takes its own name back first.
-        const frees =
-          owned && tokenPathToStyleName(owner) !== styleName ? { styleId: named.id, name: tokenPathToStyleName(owner) } : undefined;
+        const frees = owned ? { styleId: named.id, name: tokenPathToStyleName(owner) } : undefined;
         if (frees)
           operations.push({
             kind: 'WARNING',

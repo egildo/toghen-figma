@@ -437,6 +437,31 @@ describe('StyleSyncEngine — a name another token’s style or variable holds',
     assert.deepEqual(stampOf(style)?.is, { token: 'Demo.fx.high' });
   });
 
+  it('builds the first of two tokens of one style name, and says which is skipped', async () => {
+    const mock = createFigmaMock().install();
+    const slash = { 'a/b': shadow(px(2)) };
+    const dot = { a: { b: shadow(px(8)) } };
+    const refused = (path: string, other: string) =>
+      `"Demo.fx.${path}" and "Demo.fx.${other}" are both the effect style "fx/a/b"; "Demo.fx.${path}" is skipped. Rename one of them.`;
+
+    const operations = await sync({ fx: { ...slash, ...dot } });
+    assert.deepEqual(
+      operations.flatMap((op) => (op.kind === 'SKIP' ? [[op.path, op.cause, op.reported, op.reason]] : [])),
+      [['Demo.fx.a.b', 'refused-routing', true, refused('a.b', 'a/b')]],
+    );
+    const [style, ...others] = mock.styles('EFFECT');
+    assert.deepEqual([style.name, stampOf(style)?.is.token, others.length], ['fx/a/b', 'Demo.fx.a/b', 0]);
+
+    // The other way round, the first token takes the style the name already has, as a variable is taken.
+    const turned = { fx: { ...dot, ...slash } };
+    await sync(turned);
+    assert.deepEqual([mock.styles('EFFECT').length, stampOf(style)?.is.token], [1, 'Demo.fx.a.b']);
+    assert.deepEqual(
+      (await plan(turned)).operations.map((op) => op.kind === 'SKIP' && op.reason),
+      ['unchanged', refused('a/b', 'a.b')],
+    );
+  });
+
   it('does not bind a member to the variable of another token', async () => {
     const mock = createFigmaMock().withCollection('Demo', ['default']).withVariable('Demo', 'pad', 'FLOAT', { default: 4 }).install();
     stampAs(mock.variable('Demo', 'pad')!, 'Demo.gap');
