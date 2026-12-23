@@ -546,3 +546,30 @@ describe('a side’s weight given to a layer that had none', () => {
     });
   }
 });
+
+describe('a size given to an axis that fills or hugs', () => {
+  useFigmaMock();
+  const box = (width = ''): string => `    FRAME Box layoutMode=HORIZONTAL layoutSizingHorizontal=FILL layoutSizingVertical=HUG${width}`;
+  for (const target of TARGETS) {
+    it(`leaves the sizing the file declares: ${target}`, async () => {
+      const mock = createFigmaMock().install();
+      const { setId } = await write(mock, target, box());
+      const node = byAddress(rootOf(mock, target, setId!)).get('Box');
+      await write(mock, target, box(' width=(literal)80 height=(literal)80'));
+      assert.deepEqual([node.layoutSizingHorizontal, node.layoutSizingVertical], ['FILL', 'HUG']);
+      assert.deepEqual(planned(await write(mock, target, box(' width=(literal)80 height=(literal)80'))), []);
+    });
+
+    it(`does so in FigCraft: ${target}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        await send(fake, target, box());
+        await send(fake, target, box(' width=(literal)80 height=(literal)80'));
+        assert.deepEqual(heldRoot(fake).children![0].sizing, { horizontal: 'fill', vertical: 'hug' });
+        assert.match(await send(fake, target, box(' width=(literal)80 height=(literal)80')), /Card: 0 steps/);
+      } finally {
+        await fake.close();
+      }
+    });
+  }
+});
