@@ -347,7 +347,7 @@ describe('the stamps in FigCraft, kept on a page', () => {
       const spacing = variableNamed(fake, 'spacing/md');
       spacing.name = 'gaps/medium';
       const second = await sync(fake.port);
-      assert.match(second.stdout, /Variable plan: 0 creates/);
+      assert.match(second.stdout, /^Variable plan: 0 creates · 0 updates · \d+ skips \(.+\) · 1 renames/m);
       assert.deepEqual([fake.tabs[0].variables.length, spacing.name], [count, 'spacing/md']);
     } finally {
       await fake.close();
