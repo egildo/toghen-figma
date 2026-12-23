@@ -586,6 +586,9 @@ function letGo(batch: Batch, build: Build, ref: Ref, layer: Layer, held?: FcNode
     for (const collection of Object.keys(held?.variableModes ?? {})) batch.add('variable.setMode', { ids: [ref], collection, mode: null });
   const written = new Set(Object.keys(layer.fields).filter(has).flatMap(boundUnder));
   for (const size of ['width', 'height'] as const) if (has(sizesItself(layer, size)?.[0] ?? '')) written.add(size);
+  // A text that hugs across hugs down too.
+  if (layer.kind === 'TEXT' && has('layoutSizingHorizontal') && sizesItself(layer, 'width')?.[1] === 'HUG' && !('height' in layer.fields))
+    written.add('height');
   if (written.size === 0) return;
   const main = layer.kind === 'INSTANCE' ? componentOf(build, layer) : undefined;
   const variants = main?.parent?.type === 'COMPONENT_SET' ? [...main.parent.children] : main ? [main] : [];
