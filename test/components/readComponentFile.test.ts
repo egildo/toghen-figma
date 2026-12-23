@@ -435,6 +435,22 @@ const cases: Case[] = [
     at: 'visible=(property)Label',
   },
   {
+    name: 'an INSTANCE_SWAP property wired to visible',
+    kdl: valid({
+      properties: '    INSTANCE_SWAP Icon default=Glyph',
+      layers: '    FRAME Inner visible=(property)Icon',
+      guards: '',
+    }),
+    says: /"visible" of FRAME "Inner" wires to a BOOLEAN property, but "Icon" is an INSTANCE_SWAP$/,
+    at: 'visible=(property)Icon',
+  },
+  {
+    name: 'a field an instance does not have',
+    kdl: valid({ layers: '    INSTANCE Icon component=Glyph layoutMode=VERTICAL' }),
+    says: /"layoutMode" does not apply to an INSTANCE layer/,
+    at: 'INSTANCE Icon',
+  },
+  {
     name: 'a property wired to the root layer',
     kdl: valid({
       properties: '    BOOLEAN Shown default=#true',

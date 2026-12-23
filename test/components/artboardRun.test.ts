@@ -590,7 +590,7 @@ describe('an artboard run refuses before it writes', () => {
     );
     await fails(page('set Name=#true'), /property "Name" is a TEXT and takes text, not true/);
     await fails(page('set Kind=#true'), /property "Kind" is a VARIANT and takes one of its values as text, not true/);
-    await fails(page('set Icon=#true'), /property "Icon" is a INSTANCE_SWAP and takes a component name or \(key\)"…", not true/);
+    await fails(page('set Icon=#true'), /property "Icon" is an INSTANCE_SWAP and takes a component name or \(key\)"…", not true/);
   });
 
   it('names a swap that is no component in the file', async () => {

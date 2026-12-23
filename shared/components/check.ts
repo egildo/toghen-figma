@@ -17,7 +17,7 @@
 
 import { parseReferencePath, referenceTarget } from '@toghen/lib';
 import type { Json, Loc, OutNode, Structure } from 'kdlet';
-import { FIELDS, GRID_ALIGNMENTS, GRID_FIELDS, GRID_PATTERNS, STYLE_TEXT_FIELDS, isStructured } from './fields.js';
+import { FIELDS, GRID_ALIGNMENTS, GRID_FIELDS, GRID_PATTERNS, STYLE_TEXT_FIELDS, isStructured, withArticle } from './fields.js';
 import type { FieldSpec } from './fields.js';
 import { SLOT_WORD, tagged } from './members.js';
 import type { Component, LayerKind, Problem } from './model.js';
@@ -568,7 +568,7 @@ function checkNode(sink: Sink, node: OutNode): void {
       );
     else if (!spec.nodes.includes(kind)) {
       sink.error(
-        `"${name}" does not apply to a ${kind} layer, in ${what}${kind === 'LINE' && /[hH]eight$/.test(name) ? ': a line has a length, width, and no height' : ''}`,
+        `"${name}" does not apply to ${withArticle(kind)} layer, in ${what}${kind === 'LINE' && /[hH]eight$/.test(name) ? ': a line has a length, width, and no height' : ''}`,
         at,
       );
     } else if (isStructured(spec)) checkStructured(sink, name, spec, json, at);
@@ -607,7 +607,7 @@ function checkNode(sink: Sink, node: OutNode): void {
     }
     if (child.kind === 'element' && (kind === 'TEXT' || kind === 'INSTANCE' || kind === 'LINE')) {
       sink.error(
-        `${what} cannot hold ${child.name} "${String(child.args[0] ?? '')}": a ${kind} has no child layers${sink.artboard && kind === 'INSTANCE' ? `; put it in a slot, ${SLOT_WORD} <Name> { … }` : ''}`,
+        `${what} cannot hold ${child.name} "${String(child.args[0] ?? '')}": ${withArticle(kind)} has no child layers${sink.artboard && kind === 'INSTANCE' ? `; put it in a slot, ${SLOT_WORD} <Name> { … }` : ''}`,
         child.loc,
       );
     }
@@ -653,7 +653,7 @@ export function checkRoots(roots: OutNode[], component: string, at: Loc): Proble
   roots.forEach((root, index) => {
     if (index > 0) sink.error('a component has exactly one root FRAME; this is a second', root.loc);
     else if (root.kind === 'element' && root.name !== 'FRAME')
-      sink.error(`the component's root layer must be a FRAME, not a ${root.name}`, root.loc);
+      sink.error(`the component's root layer must be a FRAME, not ${withArticle(root.name)}`, root.loc);
     if (root.kind === 'element' && root.name === SLOT_WORD) return;
     checkNode(sink, root);
   });
@@ -700,7 +700,7 @@ export function checkArtboardRoots(roots: OutNode[], artboard: string, at: Loc):
   roots.forEach((root, index) => {
     if (index > 0) sink.error('an artboard has exactly one root FRAME; this is a second', root.loc);
     else if (root.kind === 'element' && root.name !== 'FRAME')
-      sink.error(`the artboard's root layer must be a FRAME, not a ${root.name}`, root.loc);
+      sink.error(`the artboard's root layer must be a FRAME, not ${withArticle(root.name)}`, root.loc);
     if (root.kind === 'element' && root.name === SLOT_WORD) return;
     checkNode(sink, root);
   });

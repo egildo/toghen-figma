@@ -18,7 +18,7 @@ import type {
   Value,
 } from './model.js';
 import type { SetSpec, Step } from './steps.js';
-import { FIELDS } from './fields.js';
+import { FIELDS, withArticle } from './fields.js';
 
 /** A node inside a member that carries no stamp: someone else's. */
 export interface UnstampedNode {
@@ -231,7 +231,7 @@ function diffProperties(component: SetSpec, set: SetSnapshot, receipts?: Receipt
       steps.push({
         kind: 'DELETE_PROPERTY',
         name: property.name,
-        breaks: `the ${definition.type} property "${property.name}" became a ${property.type}: instances lose its overrides`,
+        breaks: `the ${definition.type} property "${property.name}" became ${withArticle(property.type)}: instances lose its overrides`,
       });
       held.delete(property.name);
     }
@@ -248,7 +248,7 @@ function diffProperties(component: SetSpec, set: SetSnapshot, receipts?: Receipt
         kind: 'REFUSE_FOREIGN',
         component: component.name,
         nodeIds: [set.id],
-        message: `the set has a ${definition.type} property "${property.name}" that Toghen did not add, and the file declares a ${property.type} of that name; rename one of the two`,
+        message: `the set has ${withArticle(definition.type)} property "${property.name}" that Toghen did not add, and the file declares ${withArticle(property.type)} of that name; rename one of the two`,
       });
     } else if (!ours.has(property.name)) {
       steps.push({

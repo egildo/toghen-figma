@@ -12,7 +12,7 @@
 
 import type { Document, Item } from 'kdlet';
 import type { Condition, Operand } from 'kdlet-guards';
-import { FIELDS, GRID_CHILD_FIELDS, GRID_ONLY_FIELDS, NOT_IN_GRID_FIELDS, WRAP_FIELDS, isStructured } from './fields.js';
+import { FIELDS, GRID_CHILD_FIELDS, GRID_ONLY_FIELDS, NOT_IN_GRID_FIELDS, WRAP_FIELDS, isStructured, withArticle } from './fields.js';
 import { memberName } from './members.js';
 import type { Component, FieldValue, GridPlacement, Layer, Loc, Member, Problem, Property, Track, Value } from './model.js';
 import { partGuardAxis, partKeys } from './axes.js';
@@ -488,7 +488,7 @@ export function validateMember(component: Component, member: Member): Problem[] 
     }
 
     for (const { field, name } of wiresOf(layer.fields)) {
-      const wants = FIELDS[field].wires;
+      const wants = FIELDS[field].wires!;
       const property = byName.get(name);
       const loc = fieldAt(layer, field);
       if (parent === undefined) {
@@ -500,7 +500,10 @@ export function validateMember(component: Component, member: Member): Problem[] 
       } else if (!property) {
         report.error(`"${field}" of ${describe(layer)} is wired to (property)"${name}", which is not a declared property`, loc);
       } else if (property.type !== wants) {
-        report.error(`"${field}" of ${describe(layer)} wires to a ${wants} property, but "${name}" is a ${property.type}`, loc);
+        report.error(
+          `"${field}" of ${describe(layer)} wires to ${withArticle(wants)} property, but "${name}" is ${withArticle(property.type)}`,
+          loc,
+        );
       }
     }
     checkLayout(layer, parent, report);

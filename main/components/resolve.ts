@@ -11,7 +11,7 @@
 
 import { findInEveryPage } from '../utils/pageRoots.js';
 import { viaAxes } from '../../shared/components/axes.js';
-import { FIELDS, PIXELS_ONLY_FIELDS, SHADOW_FIELDS } from '../../shared/components/fields.js';
+import { FIELDS, PIXELS_ONLY_FIELDS, SHADOW_FIELDS, withArticle } from '../../shared/components/fields.js';
 import { scopesOfField } from '../../shared/components/groups.js';
 import type {
   ComponentRef,
@@ -827,7 +827,8 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         from,
         async () => {
           const style = await figma.importStyleByKeyAsync(key);
-          if (style.type !== styleType) problems.push(`${label} is a ${style.type.toLowerCase()} style, not a ${what}`);
+          if (style.type !== styleType)
+            problems.push(`${label} is ${withArticle(style.type.toLowerCase())} style, not ${withArticle(what)}`);
           else into.set(path, style as S);
         },
         async () => {
@@ -1238,7 +1239,7 @@ async function checkInstances(
       const given = entry.value;
       const wrong = (takes: string): void =>
         void problems.push(
-          `${of}${where}: ${component} property "${name}" is a ${definition.type} and takes ${takes}, not ${describeValue(given)}`,
+          `${of}${where}: ${component} property "${name}" is ${withArticle(definition.type)} and takes ${takes}, not ${describeValue(given)}`,
         );
       // A token binds its variable to a BOOLEAN or a TEXT property: a `boolean` token's, or a `string` token's.
       const token = typeof given === 'object' && 'token' in given ? given.token : undefined;
@@ -1277,7 +1278,7 @@ async function checkInstances(
       const have = properties.filter(([, definition]) => definition.type === 'SLOT').map(([key]) => `"${displayName(key)}"`);
       if (slotted.length === 0) {
         problems.push(
-          `${of}${at({ loc })}: ${component} has no slot "${name}"${matches.length > 0 ? ` ("${name}" is a ${matches[0][1].type} property)` : ''}${have.length > 0 ? ` (its slots are ${have.join(', ')})` : ' (it has no slots)'}`,
+          `${of}${at({ loc })}: ${component} has no slot "${name}"${matches.length > 0 ? ` ("${name}" is ${withArticle(matches[0][1].type)} property)` : ''}${have.length > 0 ? ` (its slots are ${have.join(', ')})` : ' (it has no slots)'}`,
         );
       } else if (matches.length > 1) {
         problems.push(
