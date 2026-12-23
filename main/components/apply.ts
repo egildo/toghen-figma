@@ -409,7 +409,7 @@ export async function applyFields(
   if (unwire) node.componentPropertyReferences = { ...wired };
 
   // And off its variable, where the file no longer names one. // unmeasured: whether a value written does that by itself,
-  // as it does for a line height
+  // as it does for a line height. A corner or a side that takes its whole's variable is let go where it is written.
   const bound = (node as unknown as { boundVariables?: Record<string, unknown> }).boundVariables ?? {};
   for (const field of only ?? []) {
     if (FIELDS[field]?.token?.bind?.call !== 'field' || (f[field] as Value).kind === 'token') continue;

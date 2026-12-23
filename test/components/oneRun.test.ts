@@ -304,6 +304,24 @@ describe('a field that followed a token given a value', () => {
       await write(mock, target, box('"{space.md}"', '"{on}"'));
       assert.equal(Object.keys(node.boundVariables).length, 14);
     });
+
+  for (const target of TARGETS)
+    it(`is a corner's and a side's own beside a whole that follows one, made so or changed: ${target}`, async () => {
+      const mock = createFigmaMock()
+        .withCollection('Demo', ['light'])
+        .withVariable('Demo', 'space/md', 'FLOAT', { light: 16 })
+        .withVariable('Demo', 'space/sm', 'FLOAT', { light: 8 })
+        .install();
+      const parts = (whole: string): string =>
+        `    FRAME Box cornerRadius="{space.${whole}}" topLeftRadius=(literal)4 strokeWeight="{space.${whole}}" strokeTopWeight=(literal)4`;
+      for (const whole of ['md', 'sm']) {
+        const { setId } = await write(mock, target, parts(whole));
+        const node = byAddress(rootOf(mock, target, setId!)).get('Box');
+        assert.equal(Object.keys(node.boundVariables).length, 6, 'three corners and three sides');
+        assert.deepEqual([node.topLeftRadius, node.strokeTopWeight], [4, 4]);
+        assert.deepEqual(planned(await write(mock, target, parts(whole))), [], whole);
+      }
+    });
 });
 
 describe('the modes and the cells after one run', () => {

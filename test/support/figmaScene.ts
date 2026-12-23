@@ -593,7 +593,7 @@ class Impl {
     const allowed =
       value === 'FIXED' ||
       (value === 'FILL' && parentIsAutoLayout) ||
-      (value === 'HUG' && (selfIsAutoLayout || this.type === 'TEXT' || (this.type === 'INSTANCE' && parentIsAutoLayout)));
+      (value === 'HUG' && (selfIsAutoLayout || this.type === 'TEXT' || (this.type === 'INSTANCE' && parent !== undefined)));
     if (!allowed) {
       throw new Error(
         value === 'FILL'

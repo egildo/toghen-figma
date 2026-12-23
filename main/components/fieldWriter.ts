@@ -224,6 +224,9 @@ export async function writeField(build: Build, node: SceneNode, layer: Layer, fi
     target[field] = resolved;
     return { how: 'value', context };
   }
+  // A corner or a side follows the variable its whole was bound to just before, until it is let go.
+  if (spec.token?.bind && boundIdOf((node.boundVariables ?? {}) as Record<string, unknown>, field) !== undefined)
+    node.setBoundVariable(spec.token.bind.field as VariableBindableNodeField, null);
   if (value.kind === 'literal') target[field] = value.value;
   else if (value.kind === 'plain' && value.value === null) target[field] = null;
   return { how: 'plain' };
