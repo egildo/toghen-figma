@@ -872,10 +872,16 @@ const AXES = { width: 'layoutSizingHorizontal', height: 'layoutSizingVertical' }
  * and an instance's other variant brings its own of each field the two variants hold differently, and its size to an
  * axis that is fixed (measured 23 December 2026, 0.20.0 and 0.21.0). Its place comes last, since a turn or a text's other
  * words move a layer.
- * ponytail: effects, layout grids and constraints changed by hand on an instance still go with its variant; `held` has
- * them as FigCraft takes them, should one be missed.
  */
-function giveBack(batch: Batch, ref: Ref, layer: Layer, only: ReadonlySet<string>, held: SceneNode, kept: readonly string[]): void {
+function giveBack(
+  batch: Batch,
+  build: Build,
+  ref: Ref,
+  layer: Layer,
+  only: ReadonlySet<string>,
+  held: SceneNode,
+  kept: readonly string[],
+): void {
   const read = held as unknown as Record<string, unknown>;
   const write = (name: string): void => {
     const variable = boundIdOf(read.boundVariables as Record<string, unknown>, name);
@@ -893,6 +899,15 @@ function giveBack(batch: Batch, ref: Ref, layer: Layer, only: ReadonlySet<string
     for (const name of kept)
       if ((name in PLAIN || name in DIMENSION) && !Object.entries(AXES).flat().includes(name) && !(name === 'visible' && wired))
         write(name);
+  // FigCraft takes a list as it reports it, and its variables after.
+  const { effects = [], grids = [], boundVariables = {} } = reportedBy(held);
+  const lists = layer.kind === 'INSTANCE' ? kept.filter((name) => name === 'effects' || name === 'layoutGrids') : [];
+  if (lists.length > 0) letGo(batch, build, ref, layer, undefined, new Set(lists));
+  for (const name of lists) {
+    batch.add('node.set', { ids: [ref], props: name === 'effects' ? { effects } : { grids } });
+    for (const [field, variable] of Object.entries(boundVariables))
+      if (field.startsWith(`${name}/`)) batch.add('variable.bind', { ids: [ref], field, variable });
+  }
   for (const name of ['x', 'y']) if (kept.includes(name)) write(name);
 }
 
@@ -1303,7 +1318,7 @@ export function figcraftWriter(to: Target) {
           instanceCommands(batch, build, id, layer, only, reportedBy(held));
           letGo(batch, build, id, layer, reportedBy(held), only);
           fieldCommands(batch, build, id, layer, isRoot, only, held, kept);
-          if (kept.length > 0) giveBack(batch, id, layer, only, held, kept);
+          if (kept.length > 0) giveBack(batch, build, id, layer, only, held, kept);
           // A layer a person renamed is found by its stamp, and gets the file's name back.
           batch.add('node.set', { ids: [id], props: { name: isRoot && !artboard ? step.member : (layer.name ?? layer.address) } });
           wireCommands(batch, build);

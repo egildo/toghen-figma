@@ -362,7 +362,7 @@ const usualOf = (main: Layer): Layer =>
 
 /** What an instance keeps whatever component it shows. */
 const OWN_KEYS =
-  'id type name x y width height sizing absolute gridCell pluginData children mainComponent componentProperties boundVariables variableModes hidden'.split(
+  'id type name x y width height sizing absolute constraints gridCell pluginData children mainComponent componentProperties boundVariables variableModes hidden'.split(
     ' ',
   );
 

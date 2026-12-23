@@ -253,6 +253,55 @@ describe('a field changed by hand while the file changes another of its layer', 
     }
   });
 
+  // Each variant of the component has its own effects and grids, and one of them a grid that follows a token.
+  it('stays as it is in FigCraft in the effects and the layout grids of an instance whose variant the file changes', async () => {
+    const lists = (blur: string, size: string): string => `effects ${blur}\n        layoutGrids { GRID sectionSize=${size}; }`;
+    const pill = `component Pill
+properties {
+    VARIANT Kind plain tag
+}
+guard tag { is (input)Kind tag }
+FRAME Pill width=(literal)60 height=(literal)20 {
+    ${lists('(literal)4', '(literal)4')}
+    when tag {
+        ${lists('(literal)8', '"{space.md}"')}
+    }
+}
+`;
+    for (const bound of [false, true]) {
+      const fake = await startFakeFigcraft();
+      const collection = { id: 'VariableCollectionId:1', name: 'Demo', modes: [{ id: 'VariableCollectionId:1/mode1', name: 'light' }] };
+      const values = { [collection.modes[0].id]: { type: 'number', value: 16 } };
+      const variable = { collection: collection.id, resolvedType: 'number', description: '', values };
+      fake.tabs[0].collections.push(collection);
+      fake.tabs[0].variables.push(
+        { ...variable, id: 'VariableID:1', name: 'space/md' },
+        { ...variable, id: 'VariableID:2', name: 'space/sm' },
+      );
+      const send = (kind: string): Promise<string> =>
+        sendFiles(fake, {
+          'pill.component.kdl': pill,
+          'card.artboard.kdl': `artboard Card\nFRAME Card {\n    INSTANCE One component=Pill {\n        set Kind=${kind}\n        ${lists('(literal)5', '(literal)5')}\n    }\n}\n`,
+        });
+      try {
+        await send('plain');
+        const node = fake.tabs[0].pages[0].children!.find((layer) => layer.name === 'Card')!.children![0];
+        node.effects = [{ type: 'layerBlur', visible: true, radius: 9 }];
+        node.grids = [{ kind: 'grid', visible: true, color: '#ff000019', size: 21 }];
+        node.boundVariables = bound ? { 'effects/0/radius': 'VariableID:2', 'layoutGrids/0/size': 'VariableID:2' } : {};
+        const read = () => structuredClone([node.effects, node.grids, node.boundVariables]);
+        const mine = read();
+        for (const time of ['that run', 'the next']) {
+          const said = await send('tag');
+          for (const field of ['effects', 'layoutGrids']) assert.match(said, new RegExp(`"${field}" was changed in Figma`), time);
+          assert.deepEqual(read(), mine, time);
+        }
+      } finally {
+        await fake.close();
+      }
+    }
+  });
+
   for (const target of ['set', 'artboard'])
     it(`stays as it is in FigCraft, and is noted on that run and on the next: ${target}`, async () => {
       for (const [what, file, hand, change, read] of IN_FIGCRAFT) {
