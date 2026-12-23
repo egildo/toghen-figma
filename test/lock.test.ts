@@ -186,6 +186,20 @@ describe('the lock', () => {
     assert.deepEqual(loadLock(), { libraries: {} });
   });
 
+  it('refuses a lock past the room there is, and keeps the one the file had', () => {
+    createFigmaMock().install();
+    const lock: Lock = { libraries: { [LIBRARY]: lockedLibrary() } };
+    withLock(lock);
+
+    const variables = Object.fromEntries(Array.from({ length: 14_000 }, (_, n) => [`lib/size/step-${n}`, key(n)]));
+    const saved = saveLock({ libraries: { ...lock.libraries, Large: { ...lockedLibrary(), variables } } });
+
+    assert.ok(
+      !saved.ok && /^The lock comes to \d+ kB, more than this plugin keeps in one file\. Forget a library first\.$/.test(saved.reason),
+    );
+    assert.deepEqual(loadLock(), lock);
+  });
+
   it("reads an entry an older run wrote with a FigCraft library's path, which no run writes now", () => {
     createFigmaMock().install();
     const lock: Lock = { libraries: { [LIBRARY]: { ...lockedLibrary(), path: '/elsewhere/lib.figcraft', id: '00000000000000a1' } } };

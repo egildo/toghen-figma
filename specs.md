@@ -1376,7 +1376,9 @@ command line. It lives where the stored engine does, in shared plugin data in
 the `toghen` namespace, under `templates`: the file's text, its name and when
 it was kept, keyed by the component's name. One file of a few dozen members
 can pass Figma's 100 kB per entry, so it is sharded, through
-`main/utils/shardedData.ts`, as the sync record of older builds was.
+`main/utils/shardedData.ts`, as the sync record of older builds was. A file that
+would take the record past its eight entries is refused, and the files already
+kept stay as they were.
 
 A kept file is read again each time it is listed or built, with the same pure
 reader the command line uses, against the loaded design system
@@ -1437,7 +1439,8 @@ the needs in Figma, by the locator's dry pass (`LOOK_UP_NEEDS`, `reference.md`, 
 A file that uses a published library has none of the library's variables, styles or components locally, so a
 name a file writes finds nothing in it. **The lock** records, on the file's root, what each such name resolved to:
 a key. Shared plugin data `toghen/lock`, sharded through `shardedData.ts` as kept templates are, since a library
-of a few hundred components passes Figma's 100 kB per entry. The shape is `reference.md`'s, *The lock*: per
+of a few hundred components passes Figma's 100 kB per entry; a lock past eight entries is refused, and the one the
+file has stays. The shape is `reference.md`'s, *The lock*: per
 library (keyed by its name, as Figma names it) the components by name, the styles by token path, the variables by
 `<collection>/<variable name>`, who wrote the entry last, and the library file's key where a run could read it.
 Beside the libraries, Build's overrides map.

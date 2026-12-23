@@ -95,6 +95,28 @@ describe('KEEP_TEMPLATE, GET_TEMPLATES, FORGET_TEMPLATE', () => {
     assert.deepEqual(loadTemplates(), []);
   });
 
+  it('refuses one past the room there is, and keeps those it already held', async () => {
+    const mock = createFigmaMock().install();
+    const long = (n: number) => `${badge().replaceAll('Badge', `Badge${n}`)}// ${'x'.repeat(120_000)}\n`;
+    for (let n = 1; n <= 7; n += 1) await KEEP_TEMPLATE({ fileName: `badge${n}.component.kdl`, text: long(n) });
+    const held = loadTemplates();
+    assert.equal(held.length, 6);
+
+    const refused = posted(mock).at(-1)!;
+    assert.ok(refused.type === 'ERROR');
+    assert.match(
+      refused.payload.message,
+      /^The kept templates come to \d+ kB, more than this plugin keeps in one file\. Forget one first\.$/,
+    );
+
+    // And the way out the sentence names works.
+    await FORGET_TEMPLATE({ name: 'Badge1' });
+    assert.deepEqual(
+      loadTemplates().map((template) => template.name),
+      ['Badge2', 'Badge3', 'Badge4', 'Badge5', 'Badge6'],
+    );
+  });
+
   it('forgets one', async () => {
     const mock = createFigmaMock().install();
     await KEEP_TEMPLATE({ fileName: 'badge.component.kdl', text: badge() });

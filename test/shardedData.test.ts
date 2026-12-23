@@ -69,14 +69,16 @@ describe('shardedData', () => {
     assert.deepEqual(Object.keys(mock.sharedPluginData(NAMESPACE)).sort(), [KEY, `${KEY}.0`]);
   });
 
-  it('refuses a value past the shards allowed, and keeps nothing rather than the older value', () => {
+  it('refuses a value past the shards allowed, and leaves the older value as it was', () => {
     const mock = createFigmaMock().install();
     writeSharded(KEY, big(10), 8);
+    const before = mock.sharedPluginData(NAMESPACE);
 
     const result = writeSharded(KEY, big(12_000), 8);
 
     assert.equal(result.tooBig, true);
-    assert.deepEqual(mock.sharedPluginData(NAMESPACE), {});
+    assert.deepEqual(mock.sharedPluginData(NAMESPACE), before);
+    assert.equal(readSharded(KEY), big(10));
   });
 
   it('reads an index in a format it does not know as nothing kept', () => {

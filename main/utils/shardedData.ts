@@ -13,7 +13,8 @@
  * character count is its byte count and no surrogate pair is split across a
  * shard boundary. The index is cleared first, the shards written, then the
  * index: a write interrupted part-way leaves no index, which reads as nothing
- * stored, never as a mixture of old and new shards.
+ * stored, never as a mixture of old and new shards. A value too big for the
+ * shards allowed is refused before any of that, and the older value stays.
  *
  * The kept templates (`templateStore.ts`) and the lock (`lockStore.ts`) are kept this way. So was the sync
  * record of older builds, which `rootRecord.ts` reads once and deletes.
@@ -32,7 +33,7 @@ const FORMAT_VERSION = 1;
 
 export interface ShardedWrite {
   ok: boolean;
-  /** Set when the payload needed more shards than allowed; nothing was kept. */
+  /** Set when the payload needed more shards than allowed; nothing was written, and the older value stays. */
   tooBig?: boolean;
   /** Set when Figma refused a write. */
   reason?: string;
@@ -71,14 +72,10 @@ export function readSharded(key: string): string {
  */
 export function writeSharded(key: string, payload: string, maxShards: number): ShardedWrite {
   const shards = chunk(payload, SHARD_CAPACITY);
+  if (shards.length > maxShards) return { ok: false, tooBig: true, bytes: payload.length, shards: 0 };
   try {
     // Clearing the index first is the commit protocol: see the note at the top.
     write(key, '');
-
-    if (shards.length > maxShards) {
-      clearShardsFrom(key, 0);
-      return { ok: false, tooBig: true, bytes: payload.length, shards: 0 };
-    }
 
     shards.forEach((shard, index) => {
       write(`${key}.${index}`, shard);
