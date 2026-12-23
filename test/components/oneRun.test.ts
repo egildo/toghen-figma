@@ -503,6 +503,20 @@ ${layers.join('\n')}
       }
   });
 
+  it('are for Figma to choose in a frame that is a grid there and that the file no longer calls one', async () => {
+    for (const target of TARGETS) {
+      const frames = (box: string, inside: string, beside: string): string => `    FRAME Box${box} {\n${inside}    }\n${beside}`;
+      const tracks = '        gridRowSizes { FLEX; FLEX; }\n        gridColumnSizes { FLEX; FLEX; }\n';
+      const mock = createFigmaMock().install();
+      await write(mock, target, frames(' layoutMode=GRID', tracks, '    FRAME A\n'));
+      const moved = frames('', '        FRAME A\n', '');
+      const { setId } = await write(mock, target, moved);
+      const box = byAddress(rootOf(mock, target, setId!)).get('Box');
+      assert.deepEqual([box.layoutMode, box.children.map((child: Node) => child.name)], ['GRID', ['A']]);
+      assert.deepEqual(planned(await write(mock, target, moved)), []);
+    }
+  });
+
   it("leaves a person's layer in its cell, and the layers the file moves where they were, when one is to go there", async () => {
     const mock = createFigmaMock().install();
     const { setId } = await write(mock, 'artboard', grid('AB.'));

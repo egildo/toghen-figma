@@ -437,8 +437,10 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       // Figma gives a child put in a grid the first free cell. unmeasured: whether one that only changes place in its own
       // parent keeps the cells it has
       const layer = layerAt(context.members, step.member, step.address);
-      if ((parent as FrameNode).layoutMode === 'GRID' && layer) {
-        placeInCells(b, moving, stays ? cells : (layer.fields.grid as GridPlacement));
+      // A grid the file does not call one, which it dropped or a person made, gets no cell from it.
+      const cell = stays ? cells : (layer?.fields.grid as GridPlacement | undefined);
+      if ((parent as FrameNode).layoutMode === 'GRID' && layer && cell) {
+        placeInCells(b, moving, cell);
         if (!stays) b.written.push({ node: moving, layer, fields: ['grid'] });
       }
       updated.add(step.member);
