@@ -19,7 +19,7 @@ The plugin is a *consumer* of resolver documents. It never reconstructs a token 
 
 ## From the repository to Figma
 
-The drill, from a fresh checkout to a synced file. The rest of this guide explains each step; this is the order.
+The drill, from a fresh checkout to a synced file. The rest of this guide explains each step; this is the order. To work on the plugin's screen alone, with no command line, take steps 1 and 2, then [load a token document](#load-a-token-document) there.
 
 ### 1. Get the plugin
 
@@ -120,7 +120,7 @@ Once loaded, the plugin holds a resolved `DesignSystem` in memory, ready for syn
 
 **Recents.** With nothing loaded, the design systems you loaded before are listed by the system's name and the version it declares, with their token count and modes. Each row reloads its stored bundle, the document the load made with every file it read already inlined, since a plugin cannot re-read a file from disk; what the load read is kept beside it, and the Load pane says the document came from the bundle. A document a command-line run loads joins the list too. If the file was synced before, the empty state also says from which document and when.
 
-**Tokens in several files.** Pick the folder, or the entry and the files it reads together; the command line sends the plugin every file the document reaches by itself. See the lib guide, *Tokens in several files*.
+**Tokens in several files.** Pick the folder, or the entry and the files it reads together; the command line sends the plugin every file the document reaches by itself. How the core merges them is in lib's guide, [Start from token files](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#start-from-token-files).
 
 ---
 
@@ -332,7 +332,7 @@ The pane is a browser of columns, one per open group: click a group to open the 
 | `blocked` | The sync cannot write it: a type that varies by mode, a type or a value no variable can hold, or a name that a variable of another type, or of another token, has |
 | `not_inspected` | Backed by a Figma style, which is not compared yet; shown rather than omitted, so the counts reconcile |
 
-**Differences** hides the `current` and the `not_inspected` rows. The pane describes and navigates; the one thing it changes is the selection, through **Select bound layers** in a token's detail and **Select the N layers** in a drifted token's card. Reverting a drifted token is not built, since it needs the pin model's recorded values, and its button shows disabled until then. The sync line on the Sync pane counts the drifted variables from the last variable plan or the last look here, whichever is newer, and the drifted styles from a style plan, and names which.
+**Differences** hides the `current` and the `not_inspected` rows. The pane describes and navigates; the one thing it changes is the selection, through **Select bound layers** in a token's detail and **Select the N layers** in a drifted token's card. Its button **Put the document's value back** is disabled, because Toghen keeps a hash of what it wrote and not the value. [Drift](#drift) says how to write the document's values. The sync line on the Sync pane counts the drifted variables from the last variable plan or the last look here, whichever is newer, and the drifted styles from a style plan, and names which.
 
 ---
 
@@ -343,7 +343,7 @@ The pane is a browser of columns, one per open group: click a group to open the 
 3. Leave **$extensions** ticked to keep `$extensions` metadata, each token's stamp included, for reading.
 4. Press **Export**. The plugin writes the file for download.
 
-Export writes the design system you loaded, not what the Figma file holds: no value is read back from Figma, and the file adds only its stamps, under `$extensions`. A DTCG token file holds **one mode**, so the export covers the combination you picked, and only that one is resolved, however many modifiers the document has. It names the file `<document>.<contexts>.json`, or `<document>.json` where no context is left out, and lists the contexts left out in a toast. The file is a DTCG token document, with the system's name and declared version in its root `$extensions` when those are included. Loaded back, it is a token file like any other: one collection, named after the file, holding that one combination's values, and not the document it came from. Export against a file with part collections is not checked.
+Export writes the design system you loaded, not what the Figma file holds: no value is read back from Figma, and the file adds only its stamps, under `$extensions`. A DTCG token file holds **one mode**, so the export covers the combination you picked, and only that one is resolved, however many modifiers the document has. It names the file `<document>.<contexts>.json`, or `<document>.json` where no context is left out, and lists the contexts left out in a toast. The file is a DTCG token document, with the system's name and declared version in its root `$extensions` when those are included. Loaded back, it is a token file like any other: one collection, named after the file, holding that one combination's values, and not the document it came from. A part's tokens are written as the document has them, whether or not the sync folded the part into modes.
 
 ---
 
@@ -449,7 +449,7 @@ FRAME Button layoutMode=HORIZONTAL layoutSizingHorizontal=HUG layoutSizingVertic
 Read it top to bottom:
 
 - **`component Button`**, `description` and **`properties`** stand at the top of the file, with no wrapper around them. `properties` declares what a designer can change on an instance. `TEXT` carries its default value.
-- **The `FRAME`** is the component's root. Each layer under it is a `FRAME`, a `SLOT`, a `TEXT` or an `INSTANCE`, and its first argument is its name. That name is its address: Figma finds the layer again by it, so names are unique within a member.
+- **The `FRAME`** is the component's root. Each layer under it is a `FRAME`, a `SLOT`, a `TEXT`, an `INSTANCE` or a `LINE`, and its first argument is its name. That name is its address: Figma finds the layer again by it, so names are unique within a member.
 - **A field** is written the way the Plugin API spells it: `layoutMode=HORIZONTAL`, `cornerRadius=…`. A field that holds a list, such as `fills`, is a child node.
 - **A value is a token or a literal that says so.** `"{space.sm}"` follows a token, and Toghen refuses a component if it names one that does not exist. `(literal)40` is a number chosen on purpose; a bare `40` is refused, so that every number in a file is either followed from the tokens or explained. The comment beside a literal is where the reason goes.
 - **`(property)Label`** wires a field to a component property: the caption's text follows `Label`.
@@ -502,7 +502,7 @@ A problem found in a member after a `when` wrote the field points at the `when`.
 
 ### Checking files with no plugin
 
-`toghen-figma check` reads files against the design system with no plugin and no Figma file, so it runs anywhere, in a script or by an agent, at every step of a change:
+`toghen-figma check` reads files against the design system with no plugin and no Figma file, so it runs anywhere, at every step of a change:
 
 ```sh
 pnpm exec toghen-figma check tokens/ds.resolver.json components/*.component.kdl
@@ -892,10 +892,10 @@ What differs from Figma:
 - **A translucent colour follows its token whole.** In Figma a colour's alpha on a fill or a stroke is written as the paint's opacity and stays at the defaults. FigCraft paints a bound colour with its alpha, in each mode, so the run leaves the paint's own opacity alone and has nothing to report.
 - **A collection's name is taken once.** Where the file uses a library whose collection has the same name, `sync` and `variables` stop before writing, a dry run included. Name the library with `--library` to write the variables there, or sync under another collection name: the UI kit FigCraft comes with cannot be named.
 - **Components and artboards are kept in step as in Figma.** A second run changes only what moved, a field you changed in FigCraft is kept and reported, and `--overwrite-drift` writes over it. Each layer Toghen made carries its stamp in its own data.
-- **Some things are trusted, not read.** FigCraft does not report blend mode normal against pass-through, corner smoothing, or a slot's description and settings, and it leaves out some constraints, the weight and style of a stroke on a layer that has none, and the grid cell of a layer that is hidden or absolute. If you change one of them by hand, the next run does not notice. Change them in the component file instead.
+- **Some things are trusted, not read.** FigCraft does not report blend mode normal against pass-through, corner smoothing on square corners, or a slot's description. Toghen keeps a slot's settings beside its own stamp and does not write them into FigCraft. FigCraft also leaves out some constraints, the weight and style of a stroke on a layer that has none, and the grid cell of a layer that is hidden or absolute. If you change one of them by hand, the next run does not notice. Change them in the component file instead.
 - **Figma's keys are refused.** A component named by a Figma key, and preferred values written `key=`, stop the run before it writes anything, the dry run included. Name components instead: preferred values take `name=` (see [component-files.md](component-files.md)). So do `textTruncation`, since FigCraft's truncation is a sizing mode rather than Figma's ending, the line cap `TRIANGLE_FILLED` and the text case `SMALL_CAPS_FORCED`, which FigCraft has no match for, and a `TEXT` or `BOOLEAN` property whose default is a token.
 - **Close other tabs carefully.** Closing a tab before the target during a run moves the target, and the run stops; the step it was on may have gone to the file now in its place. Undo it there.
-- **One program at a time.** FigCraft's commands act on the file a window shows. Two programs driving the same FigCraft (an agent and this command, say) switch it under each other. Start a second FigCraft on another port for the second one. Do not edit the file's variables and styles by hand during a run either: the run stamps them once, after its last write, and takes a value changed meanwhile for its own.
+- **One program at a time.** FigCraft's commands act on the file a window shows. Two programs driving the same FigCraft switch it under each other. Start a second FigCraft on another port for the second one. Do not edit the file's variables and styles by hand during a run either: the run stamps them once, after its last write, and takes a value changed meanwhile for its own.
 
 ### A library in FigCraft, and the files that use it
 
@@ -977,8 +977,6 @@ pnpm exec toghen-figma components *.component.kdl --resolver tokens.resolver.jso
 - **A file with an error builds nothing.** The plugin checks every file before anything is written, and the command prints each problem as `<file>:<line>:<column> <message>` and exits 1. Warnings are printed the same way, with `warning:` before the message, and do not stop anything.
 - **`--resolver`** loads the design system into the plugin first, for a file whose axes or bindings come from the tokens. Nothing is synced.
 - **`--page <name>`** is the page the set lives on; the current page when absent. **`--dry-run`** plans and writes nothing. **`--allow-breaking`** lets a run take steps that break instances; without it a file that would break any is not built.
-
-The command prints no script for an agent to run through `use_figma`: the plugin is the only way it writes to a file.
 
 ---
 
