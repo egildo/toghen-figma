@@ -634,6 +634,37 @@ describe('a size given to an axis that fills or hugs', () => {
   }
 });
 
+// FigCraft keeps a bound size fixed whatever sizing is written beside it (measured 23 December 2026, 0.20.0 and 0.21.0).
+describe('a layer whose size followed a token and that is to size itself', () => {
+  const kinds: Array<[layer: string, sizings: string[]]> = [
+    [
+      'FRAME Box layoutMode=HORIZONTAL',
+      ['layoutSizingHorizontal=HUG', 'layoutSizingHorizontal=FILL', 'layoutSizingVertical=HUG', 'layoutSizingVertical=FILL'],
+    ],
+    [
+      'TEXT Box characters="One"',
+      ['layoutSizingHorizontal=FILL', 'layoutSizingVertical=HUG', 'textAutoResize=WIDTH_AND_HEIGHT', 'textAutoResize=HEIGHT'],
+    ],
+  ];
+  for (const [layer, sizings] of kinds)
+    for (const sizing of sizings)
+      it(`does so in FigCraft, and a second run plans nothing: ${layer.split(' ')[0]} ${sizing}`, async () => {
+        const fake = await startFakeFigcraft();
+        const sizes = /Vertical|=HEIGHT/.test(sizing) ? ['height'] : sizing.startsWith('text') ? ['width', 'height'] : ['width'];
+        fake.tabs[0].collections.push({ id: 'VariableCollectionId:1', name: 'Demo', modes: [{ id: 'm', name: 'light' }] });
+        const variable = { resolvedType: 'number', description: '', collection: 'VariableCollectionId:1' };
+        fake.tabs[0].variables.push({ ...variable, id: 'VariableID:1', name: 'gap', values: { m: { type: 'number', value: 48 } } });
+        try {
+          await send(fake, 'artboard', `    ${layer} ${sizes.map((size) => `${size}="{gap}"`).join(' ')}`);
+          await send(fake, 'artboard', `    ${layer} ${sizing}`);
+          assert.deepEqual(heldRoot(fake).children![0].boundVariables ?? {}, {});
+          assert.match(await send(fake, 'artboard', `    ${layer} ${sizing}`), /Card: 0 steps/);
+        } finally {
+          await fake.close();
+        }
+      });
+});
+
 // Measured 23 December 2026, 0.20.0 and 0.21.0: what a stroke is like is not listed on a layer with no stroke, nor a cell on
 // a grid's child that is hidden or absolute, though FigCraft holds them; a text that hugs its width hugs its height too.
 describe('what FigCraft holds and does not list', () => {

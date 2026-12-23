@@ -32,6 +32,15 @@ const plain = (layer: Layer, field: string): string | number | boolean | null | 
   return value && value.kind === 'plain' ? value.value : undefined;
 };
 
+/** What the file has a layer size itself by on an axis: `HUG` or `FILL`, or a text's `textAutoResize`. */
+export function sizesItself(layer: Layer, size: 'width' | 'height'): [field: string, value: string] | undefined {
+  const sizing = size === 'width' ? 'layoutSizingHorizontal' : 'layoutSizingVertical';
+  const said = plain(layer, sizing);
+  if (said === 'HUG' || said === 'FILL') return [sizing, said];
+  const resize = plain(layer, 'textAutoResize');
+  return resize === 'WIDTH_AND_HEIGHT' || (size === 'height' && resize === 'HEIGHT') ? ['textAutoResize', resize] : undefined;
+}
+
 const describe = (layer: Layer): string => `${layer.kind} "${layer.address}"`;
 
 /** Where a problem with one field of a layer should point: the field, else the layer. */
@@ -82,22 +91,12 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
 
   // A size bound to a token is a fixed size: beside a sizing that lets the layer size itself, the file says two things,
   // and the target settles on one of them, so every run writes the other again.
-  for (const [size, sizing] of [
-    ['width', 'layoutSizingHorizontal'],
-    ['height', 'layoutSizingVertical'],
-  ] as const) {
+  for (const size of ['width', 'height'] as const) {
     const bound = layer.fields[size] as Value | undefined;
-    if (bound?.kind !== 'token') continue;
-    const said = plain(layer, sizing);
-    const resize = plain(layer, 'textAutoResize');
-    const auto =
-      said === 'HUG' || said === 'FILL'
-        ? `${sizing}=${said}`
-        : resize === 'WIDTH_AND_HEIGHT' || (size === 'height' && resize === 'HEIGHT')
-          ? `textAutoResize=${resize}`
-          : undefined;
-    if (auto === undefined) continue;
-    const keep = auto.startsWith('textAutoResize') ? `write textAutoResize=${size === 'height' ? 'NONE' : 'HEIGHT'}` : `drop ${said}`;
+    const sized = sizesItself(layer, size);
+    if (bound?.kind !== 'token' || !sized) continue;
+    const auto = sized.join('=');
+    const keep = sized[0] === 'textAutoResize' ? `write textAutoResize=${size === 'height' ? 'NONE' : 'HEIGHT'}` : `drop ${sized[1]}`;
     report.error(
       `${what}: "${size}" is bound to {${bound.path}} while ${auto}: a bound ${size} is a fixed size; write ${auto} and drop the ${size} token, or keep the token and ${keep}`,
       fieldAt(layer, size),

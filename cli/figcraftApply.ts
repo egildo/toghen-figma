@@ -26,6 +26,7 @@ import type {
   Value,
 } from '../shared/components/model.js';
 import type { Desired, SetSpec, Step } from '../shared/components/steps.js';
+import { sizesItself } from '../shared/components/validate.js';
 import { boundIdOf } from '../main/utils/boundVariables.js';
 import {
   foreignIn,
@@ -419,15 +420,11 @@ function fieldCommands(
     (held as TextNode | undefined)?.layoutSizingHorizontal !== 'FILL'
   )
     set({ sizingH: 'fixed' });
-  // An instance carries its main's bound size, and FigCraft keeps a bound size fixed whatever sizing is set beside it, so
-  // an instance that hugs or fills lets that binding go first; the main keeps it (measured 25 October 2026, 0.10.0).
   // A size written fixes its axis, so the sizing the file declares is written again after it.
   for (const [name, size] of [
     ['layoutSizingHorizontal', 'width'],
     ['layoutSizingVertical', 'height'],
   ] as const) {
-    if (layer.kind === 'INSTANCE' && has(name) && !(size in f) && ['FILL', 'HUG'].includes(plainOf(value(name)) as string))
-      bind(size, null);
     if (has(name) || (has(size) && name in f && !kept.includes(name))) writePlain(name);
   }
   for (const name of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight']) if (has(name)) writeDimension(name);
@@ -579,14 +576,16 @@ const boundUnder = (name: string): string[] =>
  * Lets go what a layer holds and a write of these fields would leave (measured 23 December 2026, 0.20.0 and 0.21.0): a
  * variable stays bound when the value written is the one it shows, and any bound under `effects` or `layoutGrids` stays
  * when the list is written, for an effect the list no longer has too; a mode pinned to one collection stays beside the
- * mode of another. `held` is the layer as FigCraft reports it, none for one made here. An instance shows its component's
- * variables, and another variant's once it changes, so those are let go on it too.
+ * mode of another; a bound size stays fixed whatever sizing is written beside it. `held` is the layer as FigCraft reports
+ * it, none for one made here. An instance shows its component's variables, and another variant's once it changes, so those
+ * are let go on it too, and the component keeps them.
  */
 function letGo(batch: Batch, build: Build, ref: Ref, layer: Layer, held?: FcNode, only?: ReadonlySet<string>): void {
   const has = (name: string): boolean => name in layer.fields && (!only || only.has(name));
   if (has('modes'))
     for (const collection of Object.keys(held?.variableModes ?? {})) batch.add('variable.setMode', { ids: [ref], collection, mode: null });
   const written = new Set(Object.keys(layer.fields).filter(has).flatMap(boundUnder));
+  for (const size of ['width', 'height'] as const) if (has(sizesItself(layer, size)?.[0] ?? '')) written.add(size);
   if (written.size === 0) return;
   const main = layer.kind === 'INSTANCE' ? componentOf(build, layer) : undefined;
   const variants = main?.parent?.type === 'COMPONENT_SET' ? [...main.parent.children] : main ? [main] : [];
