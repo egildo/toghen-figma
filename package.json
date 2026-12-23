@@ -38,7 +38,7 @@
     "kdlet": "^0.1.0",
     "kdlet-guards": "^0.1.0",
     "tsx": "^4.20.3",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "license": "MIT",
   "author": "Egildo Tagliareni <egildo@tagliareni.it>",
