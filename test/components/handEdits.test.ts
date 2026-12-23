@@ -412,6 +412,18 @@ describe('a property a person added to a set', () => {
     }
   });
 
+  it('stops the run before it writes when it is of another type than the one the file declares', async () => {
+    const mock = createFigmaMock().install();
+    const { setId } = await runFile(mock, tag());
+    const set = mock.node(setId!) as Node;
+    set.addComponentProperty('Extra', 'BOOLEAN', true);
+    const before = mock.writes().length;
+    const said = /a BOOLEAN property "Extra" that Toghen did not add, and the file declares a TEXT of that name/;
+    assert.match((await runFile(mock, tag('One'), { dryRun: true })).warnings.join('\n'), said);
+    await assert.rejects(runFile(mock, tag('One'), { allowBreaking: true }), said);
+    assert.equal(mock.writes().length, before);
+  });
+
   it('stays theirs in FigCraft', async () => {
     const fake = await startFakeFigcraft();
     const send = (text: string): Promise<string> => sendFiles(fake, { 'tag.component.kdl': text }, '--allow-breaking');

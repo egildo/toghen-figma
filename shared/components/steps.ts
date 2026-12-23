@@ -72,7 +72,7 @@ export type Step =
   | { kind: 'CREATE_SET'; component: SetSpec; members: Member[] }
   /** An artboard that does not exist yet: its frame and everything in it, built in one go. */
   | { kind: 'CREATE_ARTBOARD'; member: Member }
-  /** A set of the component's name that Toghen did not make. It is never adopted by name. */
+  /** A set of the component's name that Toghen did not make, or in its own a property of a declared name and another type. Neither is adopted by name. */
   | { kind: 'REFUSE_FOREIGN'; component: string; nodeIds: string[]; message: string }
 
   // Properties, on the set.

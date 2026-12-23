@@ -104,7 +104,8 @@ function describe(steps: Step[]): Pick<Report, 'notes' | 'breaking' | 'warnings'
   for (const step of steps) {
     if (step.kind === 'LEAVE') notes.push(step.message);
     if (step.kind === 'LEAVE' && step.what === 'drift') drifted++;
-    if (step.kind === 'OVERWRITE') warnings.push(step.message);
+    // A real run stops at a refusal, so a dry run says it.
+    if (step.kind === 'OVERWRITE' || refusal(step)) warnings.push(step.message);
     if ('breaks' in step && step.breaks) breaking.push(step.breaks);
   }
   return { notes, breaking, warnings, ...(drifted > 0 ? { drifted } : {}) };

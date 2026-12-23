@@ -215,7 +215,8 @@ export const bare = (layer: Layer): Layer => ({ ...layer, children: [] });
  *
  * Ours are the names in the set's `properties` stamp. A property in the set that
  * the stamp does not list is foreign and is left, and reported, even when the
- * file declares the same name: the design never adopts by name.
+ * file declares the same name: the design never adopts by name. One of the
+ * declared name and another type is refused, as a foreign set is.
  */
 function diffProperties(component: SetSpec, set: SetSnapshot, receipts?: Receipts): Step[] {
   const steps: Step[] = [];
@@ -241,6 +242,14 @@ function diffProperties(component: SetSpec, set: SetSnapshot, receipts?: Receipt
     if (!definition) {
       // A SLOT property comes with its SLOT layer, which is made with `createSlot()`.
       if (property.type !== 'SLOT') steps.push({ kind: 'ADD_PROPERTY', property });
+    } else if (!ours.has(property.name) && definition.type !== property.type) {
+      // No layer can be wired to it, so the run would stop on its way, each time.
+      steps.push({
+        kind: 'REFUSE_FOREIGN',
+        component: component.name,
+        nodeIds: [set.id],
+        message: `the set has a ${definition.type} property "${property.name}" that Toghen did not add, and the file declares a ${property.type} of that name; rename one of the two`,
+      });
     } else if (!ours.has(property.name)) {
       steps.push({
         kind: 'LEAVE',
