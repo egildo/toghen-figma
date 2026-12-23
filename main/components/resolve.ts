@@ -907,6 +907,8 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   // Components: by name, exactly one, in this file or in a declared library's lock entry; or by published key.
   const components = new Map<string, ComponentNode>();
   const sources = new Map<string, { name: string; key?: string; library?: string }>();
+  /** The sets in this file that a file earlier in the same dry run would change, by component key. */
+  const changing = new Set<string>();
   // A key names a component or a set; `set` says which when the lock knows.
   const importComponent = async (ref: ComponentRef, key: string, set?: boolean): Promise<void> => {
     if (set !== true) {
@@ -972,6 +974,13 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         sources.set(key, { name: located.name });
         const node = located.node as ComponentNode | ComponentSetNode;
         components.set(key, node.type === 'COMPONENT_SET' ? node.defaultVariant : node);
+        if (options.dryRun && options.pending?.components?.includes(located.name)) {
+          // Said whether or not what its instances set matches it now: a value it has may be one the change removes.
+          changing.add(key);
+          pending.push(
+            `${label}: a file earlier in this run would change it; the properties and slots of instances of "${located.name}" are checked when it is built`,
+          );
+        }
       }
     } else if (options.dryRun) {
       // Importing writes to the file, and a dry run writes nothing: a key is not checked.
@@ -1005,7 +1014,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
 
   // Every instance is held against the component it is an instance of: the properties `set` names, and the slots it fills.
   // A component file's members share their layers, so a problem found in several is said once.
-  for (const member of desired.members) await checkInstances(member.tree, components, lookupComponent, lookTyped, problems);
+  for (const member of desired.members) await checkInstances(member.tree, components, changing, lookupComponent, lookTyped, problems);
   problems.splice(0, problems.length, ...new Set(problems));
 
   if (problems.length > 0 || !page) {
@@ -1141,13 +1150,16 @@ const describeValue = (value: SetField[string]['value']): string =>
  *
  * The properties live on the set when the component is a variant of one (a variant member cannot be asked), and the
  * names are the display names, so a name that two properties share is ambiguous and refused.
+ *
+ * A set in `changing` is not what it will be, so what does not match it is no problem yet: the run that builds it checks.
  */
 async function checkInstances(
   layer: Layer,
   components: Map<string, ComponentNode>,
+  changing: ReadonlySet<string>,
   lookupComponent: (ref: ComponentRef, entry: Wanted) => Promise<void>,
   lookTyped: (path: string, where: Wanted, type: VariableResolvedDataType) => Promise<void>,
-  problems: string[],
+  found: string[],
 ): Promise<void> {
   const value = layer.fields.component as Value | undefined;
   const ref: ComponentRef | undefined =
@@ -1158,6 +1170,7 @@ async function checkInstances(
         : undefined;
   const node = ref ? components.get(componentKey(ref)) : undefined;
   if (layer.kind === 'INSTANCE' && node) {
+    const problems = changing.has(componentKey(ref!)) ? [] : found;
     const host = node.parent?.type === 'COMPONENT_SET' ? node.parent : node;
     const definitions: Definitions = host.componentPropertyDefinitions;
     const of = `INSTANCE "${layer.address}"`;
@@ -1232,5 +1245,5 @@ async function checkInstances(
       }
     }
   }
-  for (const child of layer.children) await checkInstances(child, components, lookupComponent, lookTyped, problems);
+  for (const child of layer.children) await checkInstances(child, components, changing, lookupComponent, lookTyped, found);
 }

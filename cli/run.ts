@@ -240,6 +240,9 @@ function describeSkips(operations: Operation[], io: Io, verbose: boolean): void 
 /** The steps that write to a member that exists: a member a real run counts as updated has at least one. */
 const MEMBER_WRITES = new Set(['CREATE_LAYER', 'REPLACE_LAYER', 'MOVE_LAYER', 'PATCH_LAYER', 'SWAP_COMPONENT', 'DELETE_LAYER']);
 
+/** The steps after which a set offers its instances other properties, values or slots than the file has now, or is there at all. */
+const RESHAPES = new Set(['CREATE_SET', 'ADD_PROPERTY', 'DELETE_PROPERTY', 'RENAME_AXIS', 'CREATE_MEMBER', 'DELETE_MEMBER']);
+
 /** The rows a person must not have to count to find: breaking steps, notes, warnings, reported skips, drift. */
 function describeRows(operations: Operation[], io: Io): void {
   for (const operation of operations) {
@@ -691,11 +694,11 @@ async function runSteps(
   let pending: Pending | undefined;
   if (args.dryRun && args.entry !== undefined) pending = await pendingOf(planned);
 
-  // 6. Each component file, one at a time. A dry run tells each the sets the files before it would create (ruling 7a).
+  // 6. Each component file, one at a time. A dry run tells each the sets the files before it would create or change (ruling 7a).
   let exit = 0;
-  const created: string[] = [];
+  const reshaped: string[] = [];
   for (const { fileName, text } of ordered) {
-    if (created.length > 0) pending = { ...(pending ?? { variables: [], textStyles: [] }), components: [...created] };
+    if (reshaped.length > 0) pending = { ...(pending ?? { variables: [], textStyles: [] }), components: [...reshaped] };
     const options: RunOptions = {
       ...(args.page !== undefined ? { page: args.page } : {}),
       ...(args.uses
@@ -722,7 +725,7 @@ async function runSteps(
         io.stdout(`${name}${report.dryRun ? ' (dry run)' : ''}: unchanged, its fingerprint the same; not read\n`);
         continue;
       }
-      if (report.dryRun && report.steps.some((step) => step.kind === 'CREATE_SET')) created.push(name);
+      if (report.dryRun && report.steps.some((step) => RESHAPES.has(step.kind))) reshaped.push(name);
       // A dry run applies nothing, so what it would do is counted from its steps, as the real run would count it: for a set,
       // the members it would make, write to and delete; for an artboard, the layers it would make, patch or swap, and remove.
       const of = (...kinds: string[]) => report.steps.filter((step) => kinds.includes(step.kind));
