@@ -14,7 +14,7 @@ import type { Document, Item } from 'kdlet';
 import type { Condition, Operand } from 'kdlet-guards';
 import { FIELDS, GRID_CHILD_FIELDS, GRID_ONLY_FIELDS, NOT_IN_GRID_FIELDS, WRAP_FIELDS, isStructured } from './fields.js';
 import { memberName } from './members.js';
-import type { Component, FieldValue, Layer, Loc, Member, Problem, Property, Value } from './model.js';
+import type { Component, FieldValue, GridPlacement, Layer, Loc, Member, Problem, Property, Track, Value } from './model.js';
 import { partGuardAxis, partKeys } from './axes.js';
 
 type Wirable = Property & { type: 'BOOLEAN' | 'TEXT' | 'INSTANCE_SWAP' };
@@ -146,8 +146,21 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
       }
     }
     for (const child of layer.children) {
-      if (!('grid' in child.fields)) {
+      const cell = child.fields.grid as GridPlacement | undefined;
+      if (!cell) {
         report.error(`${describe(child)} sits in the GRID "${layer.address}" and needs \`grid row= column=\``, child.loc);
+        continue;
+      }
+      for (const [axis, field, last] of [
+        ['row', 'gridRowSizes', cell.row + (cell.rowSpan ?? 1) - 1],
+        ['column', 'gridColumnSizes', cell.column + (cell.columnSpan ?? 1) - 1],
+      ] as const) {
+        const count = (layer.fields[field] as Track[] | undefined)?.length;
+        if (count === undefined || last < count) continue;
+        report.error(
+          `${describe(child)} is in ${axis} ${last} of the GRID "${layer.address}", which has ${count} ${axis}${count === 1 ? '' : 's'}: ${field} lists them, and the first is ${axis} 0`,
+          fieldAt(child, 'grid'),
+        );
       }
     }
   } else {
@@ -181,6 +194,17 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
           `${what} has ${field}, which aligns a child in its grid cell, but ${parent ? `its parent "${parent.address}" is not a GRID` : 'it is the root'}`,
           fieldAt(layer, field),
         );
+    }
+  }
+  // Figma and FigCraft both refuse these when they are written. A slot of an instance has the layout its component gives it.
+  for (const sizing of ['layoutSizingHorizontal', 'layoutSizingVertical']) {
+    if (plain(layer, sizing) === 'FILL' && parentMode === 'NONE' && parent?.kind !== 'INSTANCE') {
+      report.error(
+        `${what} has ${sizing}=FILL, but its parent "${parent?.address}" has no layout to fill; give "${parent?.address}" a layoutMode, or "${layer.address}" a size`,
+        fieldAt(layer, sizing),
+      );
+    } else if (plain(layer, sizing) === 'HUG' && mode === 'NONE' && (layer.kind === 'FRAME' || layer.kind === 'SLOT')) {
+      report.error(`${what} has ${sizing}=HUG, but no layoutMode: a frame hugs what its own layout places`, fieldAt(layer, sizing));
     }
   }
   if ('layoutPositioning' in layer.fields && (parentMode === undefined || parentMode === 'NONE')) {

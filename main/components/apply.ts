@@ -128,7 +128,8 @@ export const cellsOf = (child: GridChild): Required<GridPlacement> => ({
   columnSpan: child.gridColumnSpan,
 });
 
-const meets = (one: Required<GridPlacement>, other: Required<GridPlacement>): boolean =>
+/** Whether two children of a grid share a cell. */
+export const meets = (one: Required<GridPlacement>, other: Required<GridPlacement>): boolean =>
   one.row < other.row + other.rowSpan &&
   other.row < one.row + one.rowSpan &&
   one.column < other.column + other.columnSpan &&

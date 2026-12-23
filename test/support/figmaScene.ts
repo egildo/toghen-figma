@@ -585,16 +585,21 @@ class Impl {
       AUTO_LAYOUT.includes(parent.type) &&
       parent.values.layoutMode !== undefined &&
       parent.values.layoutMode !== 'NONE';
-    // Measured: FILL or HUG on a node with no auto-layout parent throws.
+    // Measured: FILL or HUG on a node with no auto-layout parent throws. Typed: HUG is valid on an auto-layout frame and a
+    // text node only, whatever its parent. An instance here does not say the layout of its component, so it may hug.
     // Measured (measured in a real file through use_figma, 2026-09-29): HUG on a component's root, auto-layout itself inside a set that is not, is accepted.
     // unmeasured: HUG on a text node whose parent is not auto-layout
     const selfIsAutoLayout = AUTO_LAYOUT.includes(this.type) && this.values.layoutMode !== undefined && this.values.layoutMode !== 'NONE';
     const allowed =
       value === 'FIXED' ||
       (value === 'FILL' && parentIsAutoLayout) ||
-      (value === 'HUG' && (parentIsAutoLayout || selfIsAutoLayout || this.type === 'TEXT'));
+      (value === 'HUG' && (selfIsAutoLayout || this.type === 'TEXT' || (this.type === 'INSTANCE' && parentIsAutoLayout)));
     if (!allowed) {
-      throw new Error(`in set_${field}: only auto-layout frames and their children can be ${value}; this node has no auto-layout parent`);
+      throw new Error(
+        value === 'FILL'
+          ? `in set_${field}: only children of auto-layout frames can be FILL; this node has no auto-layout parent`
+          : `in set_${field}: only auto-layout frames and text nodes can be HUG; this node has no layout`,
+      );
     }
     this.values[field] = value;
   }

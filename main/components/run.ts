@@ -11,8 +11,9 @@
  */
 
 import { diff, diffArtboard, type Receipts } from '../../shared/components/diff.js';
+import type { GridPlacement, Layer, Value } from '../../shared/components/model.js';
 import type { Desired, Report, RunOptions, Step } from '../../shared/components/steps.js';
-import { applyCreateArtboard, applyCreateSet, shownDefault, type Applied, type AppliedArtboard } from './apply.js';
+import { applyCreateArtboard, applyCreateSet, meets, shownDefault, type Applied, type AppliedArtboard } from './apply.js';
 import { noteTouched, pageOf } from './endOfRun.js';
 import { ComponentRunError } from './errors.js';
 import { expectedOf, type Wiring } from './receipt.js';
@@ -52,8 +53,9 @@ function refuseUnbuilt(desired: Desired, steps: Step[], resolved: Resolved): voi
 }
 
 /**
- * What Figma's own writer does not build: a preferred value by name. Figma takes preferred values by published key, and
- * whether it takes a resolved component's key, a local one's included, waits for a measurement in the desktop app.
+ * What Figma's own writer does not build. A preferred value by name: Figma takes preferred values by published key, and
+ * whether it takes a resolved component's key, a local one's included, waits for a measurement in the desktop app. Two
+ * layers in one cell of a grid, and a size below 0.01, which FigCraft holds and Figma throws at (typed).
  */
 function refusedInFigma(desired: Desired): string[] {
   const lines: string[] = [];
@@ -64,7 +66,33 @@ function refusedInFigma(desired: Desired): string[] {
         `"${desired.component.name}": the preferred values of "${property.name}" by name are not written in Figma until measured in the desktop app; name them by key${named.loc ? ` (line ${named.loc.line})` : ''}`,
       );
   }
-  return lines;
+  const say = (layer: Layer, field: string, what: string): void => {
+    const loc = layer.fieldLoc?.[field] ?? layer.loc;
+    lines.push(`"${desired.component.name}": ${what}${loc ? ` (line ${loc.line})` : ''}`);
+  };
+  const check = (layer: Layer): void => {
+    const what = `${layer.kind} "${layer.address}"`;
+    for (const field of ['width', 'height']) {
+      const size = layer.fields[field] as Value | undefined;
+      if (size?.kind === 'literal' && (size.value as number) < 0.01)
+        say(layer, field, `${what} has ${field}=(literal)${size.value}, and Figma holds no size below 0.01`);
+    }
+    const cells = layer.children.map(({ fields }) => fields.grid && { rowSpan: 1, columnSpan: 1, ...(fields.grid as GridPlacement) });
+    layer.children.forEach((child, index) => {
+      const cell = cells[index];
+      const first = cell && layer.children.find((_, at) => at < index && meets(cells[at]!, cell));
+      if (first)
+        say(
+          child,
+          'grid',
+          `${first.kind} "${first.address}" and ${child.kind} "${child.address}" share a cell of the GRID "${layer.address}", and Figma holds one layer in a cell`,
+        );
+    });
+    layer.children.forEach(check);
+  };
+  for (const member of desired.members) check(member.tree);
+  // A layer that several members share is said once.
+  return [...new Set(lines)];
 }
 
 /** What a plan says about what it leaves alone, what it overwrites and what it breaks, for the report. */
