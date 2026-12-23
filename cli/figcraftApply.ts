@@ -902,13 +902,27 @@ export function figcraftWriter(to: Target) {
         if (copy) strip(copy);
       }
     };
-    /** Where a layer goes among its parent's children: after the layer before it in the file, or first. */
+    // Each parent's children as the run's steps have left them, since the scene is read before them.
+    const orders = new Map<number, number[]>();
+    const orderOf = (parent: number): number[] => {
+      const node = scene.byId(String(parent)) as unknown as { children?: SceneNode[] } | undefined;
+      const order = orders.get(parent) ?? (node?.children ?? []).map((child) => Number(child.id));
+      orders.set(parent, order);
+      return order;
+    };
+    const takeOut = (id: string): void => {
+      const parent = scene.byId(id)?.parent;
+      if (parent) orderOf(Number(parent.id));
+      for (const order of orders.values()) if (order.includes(Number(id))) order.splice(order.indexOf(Number(id)), 1);
+    };
+    /**
+     * Where a layer goes among its parent's children: after the layer before it in the file, or first. FigCraft counts
+     * the place without the layer itself (measured 23 December 2026, 0.20.0 and 0.21.0), so one that moves is taken out first.
+     */
     const indexFor = (parent: number, after: number | undefined, named: boolean): number => {
-      const children = ((scene.byId(String(parent)) as unknown as { children?: SceneNode[] })?.children ?? []).map((child) =>
-        Number(child.id),
-      );
-      const at = after !== undefined ? children.indexOf(after) : -1;
-      return at >= 0 ? at + 1 : named ? children.length : 0;
+      const order = orderOf(parent);
+      const at = after !== undefined ? order.indexOf(after) : -1;
+      return at >= 0 ? at + 1 : named ? order.length : 0;
     };
 
     let createdMembers = false;
@@ -993,10 +1007,8 @@ export function figcraftWriter(to: Target) {
           const made: Array<{ ref: Ref; layer: Layer }> = [];
           const ref = createCommands(batch, build, step.layer, parent, made);
           if (step.layer.kind === 'SLOT' && !artboard) slotRecord(batch, Number(rootId), spec);
-          batch.add('node.reorder', {
-            id: ref,
-            index: indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined),
-          });
+          const index = indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined);
+          batch.add('node.reorder', { id: ref, index });
           if (step.kind === 'REPLACE_LAYER') {
             batch.add('edit.delete', { ids: [Number(step.nodeId)] });
             goes(step.nodeId);
@@ -1008,6 +1020,8 @@ export function figcraftWriter(to: Target) {
             wrote.push({ id: idOf(results, made_), layer, is: {} });
             layers.set(layer.address, idOf(results, made_));
           }
+          orderOf(parent).splice(index, 0, idOf(results, ref));
+          if (step.kind === 'REPLACE_LAYER') takeOut(step.nodeId);
           // What fills a new instance's slot comes in steps of its own, with the slot as their parent, which has an id
           // only once the instance is made: the plugin's run registers it the same way (`registerSlots`).
           const instances = made.filter(({ layer }) => layer.kind === 'INSTANCE');
@@ -1025,11 +1039,10 @@ export function figcraftWriter(to: Target) {
           const layers = await layersOf(step.memberId);
           const parent = layers.get(step.parent);
           if (parent === undefined) throw new Error(`"${step.member}": cannot move "${step.address}"`);
-          batch.add('node.reparent', {
-            ids: [Number(step.nodeId)],
-            parent,
-            index: indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined),
-          });
+          takeOut(step.nodeId);
+          const index = indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined);
+          batch.add('node.reparent', { ids: [Number(step.nodeId)], parent, index });
+          orderOf(parent).splice(index, 0, Number(step.nodeId));
           await send(`Move ${step.address}`, batch);
           if (!artboard && !result.updated.includes(step.member)) result.updated.push(step.member);
           break;

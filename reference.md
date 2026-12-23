@@ -1594,7 +1594,7 @@ Read back, `style.list` gives a text style's value under `style` as `{font_famil
 | `CREATE_ARTBOARD` | the frame and its layers as above; then, as a second batch, what fills the new instances' slots, each layer made with the instance's slot layer as its parent |
 | `ADD_PROPERTY` · `EDIT_PROPERTY` · `DELETE_PROPERTY` · `RENAME_AXIS` | `component.addProperty` · `component.editProperty {default}` · `component.deleteProperty` · `component.editProperty {name, newName}` |
 | `CREATE_MEMBER` | every new member built as above, then `node.reparent` into the set, then wired |
-| `CREATE_LAYER` · `REPLACE_LAYER` · `MOVE_LAYER` | the layer made, then `node.reorder`; a replacement then deletes the old one · `node.reparent {parent, index}` |
+| `CREATE_LAYER` · `REPLACE_LAYER` · `MOVE_LAYER` | the layer made, then `node.reorder`; a replacement then deletes the old one · `node.reparent {parent, index}`. The `index` counts the parent's children as the run's earlier steps left them, without the layer that moves |
 | `PATCH_LAYER` · `SWAP_COMPONENT` | `instance.swap` for a swap, an instance's properties, then the fields the patch writes, then its name again |
 | `DELETE_MEMBER` · `DELETE_LAYER` | `edit.delete` |
 

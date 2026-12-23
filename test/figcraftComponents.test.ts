@@ -1038,6 +1038,33 @@ FRAME Nest layoutMode=VERTICAL {
     }
   });
 
+  it('puts each layer after the one before it in the file, however many the run adds, moves and replaces, and plans nothing on a second run', async () => {
+    const fake = await startFakeFigcraft();
+    const ORDER = join(here, 'fixtures/figcraft/order.artboard.kdl');
+    const run = async (names: string, flags: string[] = []) => {
+      const texts = names.split('').map((name) =>
+        // A capital is a text, a small letter the frame of the same address.
+        name === name.toUpperCase() ? `    TEXT Layer${name} characters=(literal)"${name}"\n` : `    FRAME Layer${name.toUpperCase()}\n`,
+      );
+      const ran = await sync(fake, flags, { [ORDER]: `artboard Order\nFRAME Order layoutMode=VERTICAL {\n${texts.join('')}}\n` }, [
+        'fixtures/figcraft/order.artboard.kdl',
+      ]);
+      assert.equal(ran.code, 0, ran.stdout + ran.stderr);
+      return ran.stdout;
+    };
+    try {
+      await run('ABC');
+      for (const names of ['BAC', 'BXYCA', 'PQBXYCAVW', 'WVACYXBQP', 'ApWVCYXBQ', 'QA']) {
+        await run(names, ['--allow-breaking']);
+        const order = named(fake, 'FRAME', 'Order').children!.map((node) => node.name.replace('Layer', ''));
+        assert.equal(order.join(''), names.toUpperCase());
+        assert.match(await run(names), /Order: 0 steps/);
+      }
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('lists, with --prune, an artboard no file declares: a dry run fails on it, and a run allowed to break removes it from the file', async () => {
     const fake = await startFakeFigcraft();
     const without = async (flags: string[]) => {
