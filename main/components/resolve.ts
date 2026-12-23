@@ -1006,7 +1006,9 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
 
   // Every instance is held against the component it is an instance of: the properties `set` names, and the slots it fills.
   // A component file's members share their layers, so a problem found in several is said once.
-  for (const member of desired.members) await checkInstances(member.tree, components, lookupComponent, lookTyped, problems);
+  const swaps = new Map<string, ComponentRef>();
+  for (const property of desired.component.properties) if (property.type === 'INSTANCE_SWAP') swaps.set(property.name, property.default);
+  for (const member of desired.members) await checkInstances(member.tree, components, swaps, lookupComponent, lookTyped, problems);
   problems.splice(0, problems.length, ...new Set(problems));
 
   if (problems.length > 0 || !page) {
@@ -1141,11 +1143,13 @@ const describeValue = (value: SetField[string]['value']): string =>
  * of a kind that takes the value, and what `slot` fills must be a slot it has. Every problem is collected, with the line.
  *
  * The properties live on the set when the component is a variant of one (a variant member cannot be asked), and the
- * names are the display names, so a name that two properties share is ambiguous and refused.
+ * names are the display names, so a name that two properties share is ambiguous and refused. An instance of an
+ * `INSTANCE_SWAP` property's component is one of the property's default, which `swaps` gives.
  */
 async function checkInstances(
   layer: Layer,
   components: Map<string, ComponentNode>,
+  swaps: Map<string, ComponentRef>,
   lookupComponent: (ref: ComponentRef, entry: Wanted) => Promise<void>,
   lookTyped: (path: string, where: Wanted, type: VariableResolvedDataType) => Promise<void>,
   problems: string[],
@@ -1156,7 +1160,9 @@ async function checkInstances(
       ? { key: value.key }
       : value?.kind === 'plain' && typeof value.value === 'string'
         ? { name: value.value }
-        : undefined;
+        : value?.kind === 'property'
+          ? swaps.get(value.name)
+          : undefined;
   const node = ref ? components.get(componentKey(ref)) : undefined;
   if (layer.kind === 'INSTANCE' && node) {
     const host = node.parent?.type === 'COMPONENT_SET' ? node.parent : node;
@@ -1233,5 +1239,5 @@ async function checkInstances(
       }
     }
   }
-  for (const child of layer.children) await checkInstances(child, components, lookupComponent, lookTyped, problems);
+  for (const child of layer.children) await checkInstances(child, components, swaps, lookupComponent, lookTyped, problems);
 }
