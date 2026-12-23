@@ -232,22 +232,39 @@ describe("FigCraft's control socket", () => {
     }
   });
 
-  it('never prints the token, even where something else listens and says back what it was sent', { timeout: 5000 }, async () => {
-    const server = await listening((line, socket) => void socket.write(`ERR unknown command '${line}'\n`));
-    const token = 'c'.repeat(64);
-    writeFileSync(join(folder, `${portOf(server)}.token`), token);
-    try {
-      const control = await connect(portOf(server));
-      const error = await control.call('window.list', {}).then(
-        () => undefined,
-        (refused: Error) => refused,
-      );
-      assert.match(String(error), /FigCraft answered with what is not JSON: "ERR unknown command '.*"<token>"/);
-      assert.ok(!String(error).includes(token));
-      control.close();
-    } finally {
-      server.close();
-    }
+  for (const [as, answer, said] of [
+    ['as text', (line) => `ERR unknown command '${line}'`, /FigCraft answered with what is not JSON: "ERR unknown command '.*"<token>"/],
+    ['in a refusal', (line) => JSON.stringify({ id: 1, ok: false, error: `unknown: ${line}` }), /unknown: .*"<token>"/],
+    ['in a refusal of no request', (line) => JSON.stringify({ id: null, ok: false, error: `unknown: ${line}` }), /unknown: .*"<token>"/],
+  ] as [string, (line: string) => string, RegExp][])
+    it(`never prints the token, even where something else listens and says back ${as} what it was sent`, { timeout: 5000 }, async () => {
+      const server = await listening((line, socket) => void socket.end(`${answer(line)}\n`));
+      const token = 'c'.repeat(64);
+      writeFileSync(join(folder, `${portOf(server)}.token`), token);
+      try {
+        const control = await connect(portOf(server));
+        const refused = () => control.call('window.list', {}).then(String, String);
+        const first = await refused();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        // The next call is refused with why the connection closed, which holds what was said before it did.
+        for (const error of [first, await refused()]) {
+          assert.match(error, said);
+          assert.ok(!error.includes(token));
+        }
+      } finally {
+        server.close();
+      }
+    });
+
+  it('refuses the call and lets the connection go where the answer is null', { timeout: 5000 }, async (t) => {
+    const server = await listening((_line, socket) => void socket.write('null\n'));
+    t.after(() => server.close());
+    const connection = once(server, 'connection') as Promise<[Socket]>;
+    const control = await connect(portOf(server));
+    const [socket] = await connection;
+    const gone = once(socket, 'close');
+    await assert.rejects(control.call('window.list', {}), /FigCraft refused the request/);
+    await gone;
   });
 
   it("looks for the token file in FigCraft's settings folder, wherever it is told that is", () => {

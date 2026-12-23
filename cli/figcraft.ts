@@ -127,6 +127,8 @@ export function connect(port: number): Promise<Control> {
       ended ??= error;
       for (const pending of waiting.values()) pending.reject(ended);
       waiting.clear();
+      // Not left half open, which would keep the run from ending where the other side never closes.
+      socket.destroy();
     };
     socket.setEncoding('utf8');
     socket.once('error', (error) =>
@@ -135,12 +137,12 @@ export function connect(port: number): Promise<Control> {
     socket.on(
       'data',
       byLine((line) => {
-        let reply: { id?: number | null; ok: boolean; result?: unknown; error?: string };
+        // What listens there may not be FigCraft, and may say back what it was sent, the token included.
+        const said = token ? line.replaceAll(token, '<token>') : line;
+        let reply: { id?: number | null; ok?: boolean; result?: unknown; error?: string };
         try {
-          reply = JSON.parse(line);
+          reply = JSON.parse(said) ?? {};
         } catch {
-          // What listens there may not be FigCraft, and may say back what it was sent, the token included.
-          const said = token ? line.replaceAll(token, '<token>') : line;
           return end(new Error(`FigCraft answered with what is not JSON: "${said.slice(0, 200)}"`));
         }
         const pending = typeof reply.id === 'number' ? waiting.get(reply.id) : undefined;
