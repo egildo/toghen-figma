@@ -19,7 +19,7 @@ import { oneFile } from './support/oneFile.js';
 import { PLAN_VARIABLE_SYNC } from '../main/handlers/planVariableSync.js';
 import { EXECUTE_VARIABLE_SYNC } from '../main/handlers/executeVariableSync.js';
 import { getState, resetState } from '../main/runtimeState.js';
-import { readComponentFile } from '../shared/components/index.js';
+import { readBlueprint, readComponentFile } from '../shared/components/index.js';
 import { defaultTokenTypeMap } from '../shared/tokenTypeMap.js';
 import type { Operation } from '../shared/operations.js';
 import { createFigmaMock, useFigmaMock } from './support/figmaMock.js';
@@ -451,6 +451,28 @@ ${rest}}
     );
     assert.equal(errors(file)[0].line, 8);
     assert.equal(errors(file)[0].member, undefined);
+  });
+
+  it('is an error in an artboard too, in a file of its own or in a blueprint', () => {
+    const artboard = (state: string) => `artboard Page\nFRAME Page {\n    FRAME Inner {\n        modes state=${state}\n    }\n}\n`;
+    const said = [
+      'modes state=busy: "busy" is a context of the modifier "state" that Figma does not get, since its figma.include leaves it out',
+      4,
+    ];
+    assert.deepEqual(
+      errors(read(artboard('busy'))).map((problem) => [problem.message, problem.line]),
+      [said],
+    );
+    assert.deepEqual(errors(read(artboard('hover'))), []);
+
+    const blueprint = readBlueprint(
+      'page Pages\nartboard Page {\n    FRAME Page {\n        modes state=busy\n    }\n}\n',
+      design(['rest']),
+    );
+    assert.deepEqual(
+      blueprint.problems.map((problem) => [problem.message, problem.line]),
+      [said],
+    );
   });
 
   it('lets modes pin a context Figma gets', () => {

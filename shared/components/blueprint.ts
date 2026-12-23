@@ -189,7 +189,7 @@ export function readBlueprint(source: string, design?: DesignSource, inputs?: Re
   for (const body of bodies) {
     const artboard = body.getName() === ARTBOARD_WORD;
     const file = fileOf(source, [...shared, body], body);
-    const read = artboard ? readArtboardFile(file, inputs) : readComponentFile(file, design);
+    const read = artboard ? readArtboardFile(file, inputs, design) : readComponentFile(file, design);
     blueprint.bodies.push(read);
     sink.push(...read.problems);
     const name = read.component?.name;
