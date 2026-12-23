@@ -161,16 +161,17 @@ function syncCard(state) {
       `<button type="button" class="tg-button" data-variant="primary" data-action="${execAction}"${canExecute ? '' : ' disabled'}>Execute</button>`
     );
   };
-  // One context per modifier, each at its default and on screen before the export runs (R10);
+  // One context per modifier, each at its default until another is picked, and on screen before the export runs (R10);
   // a modifier with one context is no choice, so it has no control.
+  const picked = (modifier) => state.exportContexts[modifier] ?? state.modifierDefaults?.[modifier];
   const select = Object.entries(state.modifiers ?? {})
     .filter(([, contexts]) => contexts.length > 1)
     .map(
       ([modifier, contexts]) =>
-        `<select id="export-${escAttr(modifier)}" class="tg-select" data-size="sm" aria-label="${escAttr(modifier)} to export" data-export-modifier="${escAttr(modifier)}" title="${escAttr(modifier)}">${contexts
+        `<select id="export-${escAttr(modifier)}" class="tg-select" data-size="sm" data-controlled aria-label="${escAttr(modifier)} to export" data-export-modifier="${escAttr(modifier)}" title="${escAttr(modifier)}">${contexts
           .map(
             (context) =>
-              `<option value="${escAttr(context)}"${context === state.modifierDefaults?.[modifier] ? ' selected' : ''}>${escHtml(context)}</option>`,
+              `<option value="${escAttr(context)}"${context === picked(modifier) ? ' selected' : ''}>${escHtml(context)}</option>`,
           )
           .join('')}</select>`,
     )
@@ -224,6 +225,9 @@ class TgPaneSync extends TgElement {
       const includeExtensions = !!this.querySelector('#export-extensions')?.checked;
       send({ type: 'EXPORT_DOCUMENT', payload: { includeExtensions, contexts } });
     });
+    this.on('change', '[data-export-modifier]', (select) =>
+      setState({ exportContexts: { ...getState().exportContexts, [select.dataset.exportModifier]: select.value } }),
+    );
     this.on('click', '[data-action="open-drift"]', (link) => {
       const drifted = (getState().inspection?.tokens ?? []).filter((token) => token.state === 'drifted' || token.state === 'outdated');
       if (drifted.length === 1) {

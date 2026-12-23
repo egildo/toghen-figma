@@ -199,9 +199,9 @@ down:
   collections were read.
 - **Sync:** Variables and Styles, Plan and Execute each; Export with one
   context picker per modifier that has more than one context, each starting at
-  the modifier's default and on screen before Export runs (R10), and
-  `$extensions`. The pickers come from the document's modifiers; a part axis has
-  no picker. Export has not been checked against part collections.
+  the modifier's default, again with each document loaded, and on screen before
+  Export runs (R10), and `$extensions`. The pickers come from the document's
+  modifiers; a part axis has no picker. Export has not been checked against part collections.
 
 ### Tokens
 
@@ -584,6 +584,7 @@ drawn as such.
   // The document, from DOCUMENT_LOADED / DOCUMENT_STATE
   documentLoaded, documentName, documentDescription, documentVersion,
   tokenCount, styleCount, modifiers, modes, modifierDefaults, defaultMode,
+  exportContexts,          // modifier → the context picked for Export; none is its default
   docCollections,          // what a variable sync would build
   fileName, loadedAt,      // loadedAt only when this window saw the load
   composition,             // what the load read and how; the Load pane's picture

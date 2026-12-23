@@ -17,6 +17,8 @@ const initialState = {
   modifierDefaults: {},
   /** The mode the document resolves to with no context chosen. */
   defaultMode: '',
+  /** The context picked for Export of each modifier, by its name; none is the modifier's default. */
+  exportContexts: {},
   /** The collections a variable sync would build, from the document; null when the sum could not be built. */
   docCollections: null,
   /** The file it came from, for the Source card. */

@@ -49,6 +49,8 @@ function initResponses() {
           modes: p.modes,
           modifierDefaults: p.modifierDefaults ?? {},
           defaultMode: p.defaultMode ?? '',
+          // What was picked was a context of the document before, which this one may not have.
+          exportContexts: {},
           docCollections: p.collections ?? null,
           fileName: p.fileName ?? null,
           composition: loaded ? (p.composition ?? null) : null,

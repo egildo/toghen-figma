@@ -390,6 +390,34 @@ describe('a link into Tokens shows what it names, whatever was searched there', 
   });
 });
 
+describe("Export's context pickers show the context the export takes (R10)", () => {
+  const document = (contexts: string[], preset: string) => ({
+    name: 'ds',
+    tokenCount: 1,
+    modes: contexts,
+    modifiers: { theme: contexts },
+    modifierDefaults: { theme: preset },
+  });
+  /** What the picker holds as drawn: `data-controlled` keeps a redraw from putting back what the last document's held. */
+  const picked = () => {
+    const picker =
+      draw('tg-pane-sync', state.getState()).match(/<select id="export-theme"[^>]* data-controlled[^>]*>.*?<\/select>/)?.[0] ?? '';
+    return picker.match(/<option value="([^"]*)" selected>/)?.[1];
+  };
+
+  it("starts at the default, keeps a pick, and starts again at the next document's default", () => {
+    receive('DOCUMENT_LOADED', document(['light', 'dark'], 'light'));
+    assert.equal(picked(), 'light');
+    fire(mount('tg-pane-sync'), 'change', '[data-export-modifier]', { dataset: { exportModifier: 'theme' }, value: 'dark' });
+    assert.equal(picked(), 'dark');
+
+    receive('DOCUMENT_LOADED', document(['day', 'night'], 'day'));
+    assert.equal(picked(), 'day');
+    receive('DOCUMENT_LOADED', document(['day', 'night'], 'night'));
+    assert.equal(picked(), 'night');
+  });
+});
+
 describe('the popover takes focus when it opens and gives it back when it closes', () => {
   it('to the dot that opened it', async () => {
     const { openPopover } = await screen('components/popover.js');
