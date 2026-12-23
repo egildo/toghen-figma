@@ -24,6 +24,7 @@ describe('toghen-figma: its arguments', () => {
     for (const [argv, message] of [
       [[], /no command given/],
       [['print'], /unknown command print/],
+      [['toString', 'x'], /unknown command toString/],
     ] as const) {
       const result = await run([...argv]);
       assert.equal(result.code, 1);
