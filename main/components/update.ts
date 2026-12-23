@@ -21,6 +21,7 @@ import {
   defaultOf,
   editProperties,
   findKey,
+  foreignIn,
   holdKept,
   keepTracks,
   keyedPreferred,
@@ -99,7 +100,7 @@ function pageOf(node: BaseNode): PageNode {
  * rollback: what was written stays, and stamped, the next run reads it as Toghen's rather than as an edit by hand, and
  * finishes the rest.
  */
-async function orStampWhatItWrote(writes: () => Promise<void>, stamp: () => Promise<void>): Promise<void> {
+export async function orStampWhatItWrote(writes: () => Promise<void>, stamp: () => Promise<void>): Promise<void> {
   try {
     await writes();
   } catch (error) {
@@ -149,6 +150,7 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
   let keys: Map<string, string> | undefined;
   const written: Written[] = [];
   const regrid = await regridOf(steps, member);
+  const foreign = foreignIn(set);
   const build = (node: ComponentNode): Build => ({
     member: node,
     host: set,
@@ -174,7 +176,7 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
   const stamp = async (): Promise<void> => {
     removeTracks(regrid, true);
     await stampReceipts(written);
-    stampSet(set, spec);
+    stampSet(set, spec, foreign);
   };
   await orStampWhatItWrote(async () => {
     for (const step of steps) {

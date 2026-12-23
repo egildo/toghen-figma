@@ -497,7 +497,7 @@ describe('a component set updates in place: properties', () => {
     );
     assert.match(report.notes.join('\n'), /a property "Compact" that Toghen did not add, and the file declares one of that name/);
     assert.equal(set.componentPropertyDefinitions[keyOfProperty(set, 'Compact')].defaultValue, true, 'its default is not edited');
-    assert.equal(Object.keys(stampOf(set)!.receipt).includes('Compact'), true, 'and it is recorded as declared');
+    assert.equal(Object.keys(stampOf(set)!.receipt).includes('Compact'), false, 'and it is not recorded as Toghen’s');
   });
 
   it('replaces a property whose type changed, and reports it', async () => {

@@ -287,3 +287,86 @@ describe('a field changed by hand while the file changes another of its layer', 
       }
     });
 });
+
+describe('a property a person added to a set', () => {
+  useFigmaMock();
+  /** A set with a text wired to its property `Extra`, or without either. */
+  const tag = (own?: string, layers = '    FRAME Box'): string =>
+    `component Tag\nproperties {\n    VARIANT Tone calm\n${own === undefined ? '' : `    TEXT Extra default="${own}"\n`}}\nFRAME Tag layoutMode=VERTICAL {\n${layers}\n${
+      own === undefined ? '' : '    TEXT Name characters=(property)Extra\n'
+    }}\n`;
+
+  it('stays theirs when the file declares one of its name: it is neither edited nor deleted', async () => {
+    const mock = createFigmaMock().install();
+    const { setId } = await runFile(mock, tag());
+    const set = mock.node(setId!) as Node;
+    set.addComponentProperty('Extra', 'TEXT', 'By hand');
+    for (const text of [tag('One'), tag('One'), tag('Two'), tag()]) {
+      const report = await runFile(mock, text, { allowBreaking: true });
+      assert.match(report.notes.join('\n'), /a property "Extra" that Toghen did not add/);
+      const held = Object.values(set.componentPropertyDefinitions as Record<string, Node>).find(({ type }) => type === 'TEXT');
+      assert.equal(held?.defaultValue, 'By hand');
+    }
+  });
+
+  it('stays theirs in FigCraft', async () => {
+    const fake = await startFakeFigcraft();
+    const send = (text: string): Promise<string> => sendFiles(fake, { 'tag.component.kdl': text }, '--allow-breaking');
+    try {
+      await send(tag());
+      const [set] = fake.tabs[0].pages[0].children!;
+      set.children![0].componentPropertyDefinitions = { Extra: { type: 'text', default: 'By hand' } };
+      for (const text of [tag('One'), tag('One'), tag('Two'), tag()]) {
+        assert.match(await send(text), /a property "Extra" that Toghen did not add/);
+        assert.equal(set.children![0].componentPropertyDefinitions!.Extra?.default, 'By hand');
+      }
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('is not one that Toghen added, or was to delete, in a run that stopped on the way', async () => {
+    const mock = createFigmaMock().install();
+    const { setId } = await runFile(mock, tag(undefined, '    FRAME Old'));
+    const set = mock.node(setId!) as Node;
+    const types = (): string[] => Object.values(set.componentPropertyDefinitions as Record<string, Node>).map(({ type }) => type);
+    mock.failOn('createText', 1);
+    await assert.rejects(runFile(mock, tag('One'), { allowBreaking: true }), /injected failure/);
+    assert.deepEqual((await runFile(mock, tag('Two'), { allowBreaking: true })).notes, []);
+    assert.deepEqual(types(), ['VARIANT', 'TEXT']);
+    mock.failOn('node.deleteComponentProperty', 1);
+    await assert.rejects(runFile(mock, tag(), { allowBreaking: true }), /injected failure/);
+    assert.deepEqual((await runFile(mock, tag(), { allowBreaking: true })).notes, []);
+    assert.deepEqual(types(), ['VARIANT']);
+  });
+
+  for (const target of ['set', 'artboard'])
+    it(`is not one that Toghen added in FigCraft in a run that stopped on the way, and nor is a layer: ${target}`, async () => {
+      const fake = await startFakeFigcraft();
+      const file = (own?: string, layers?: string): Record<string, string> =>
+        target === 'set'
+          ? { 'tag.component.kdl': tag(own, layers) }
+          : { 'tag.artboard.kdl': `artboard Tag\nFRAME Tag {\n${layers ?? '    FRAME Box'}\n}\n` };
+      const send = (files: Record<string, string>): Promise<string> => sendFiles(fake, files, '--allow-breaking');
+      try {
+        await send(file(undefined, '    FRAME Old opacity=(literal)0.5'));
+        const root = (): Held => {
+          const [top] = fake.tabs[0].pages[0].children!;
+          return target === 'set' ? top.children![0] : top;
+        };
+        fake.refuse = 'edit.delete';
+        await assert.rejects(send(file('One')), /refused edit\.delete/);
+        fake.refuse = undefined;
+        assert.doesNotMatch(await send(file('Two')), /left as it is/);
+        assert.deepEqual(
+          root().children!.map(({ name }) => name),
+          target === 'set' ? ['Box', 'Name'] : ['Box'],
+        );
+        await send(file());
+        assert.deepEqual(Object.keys(root().componentPropertyDefinitions ?? {}), []);
+        assert.match(await send(file()), /Tag: 0 steps/);
+      } finally {
+        await fake.close();
+      }
+    });
+});

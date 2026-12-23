@@ -269,15 +269,31 @@ export function stampNew(build: Build, node: SceneNode, layer: Layer, is: Identi
   build.written.push({ node, layer });
 }
 
-/** The set's receipt: for each property Toghen added, what Figma reports for its definition. */
-export function stampSet(set: ComponentSetNode, spec: SetSpec): void {
+/** The names of a set's properties but its axes. */
+const propertyNames = (set: ComponentSetNode): string[] =>
+  Object.entries(set.componentPropertyDefinitions)
+    .filter(([, { type }]) => type !== 'VARIANT')
+    .map(([key]) => nameOf(key));
+
+/** The set's receipt: for each property Toghen added, so none in `foreign`, what Figma reports for its definition. */
+export function stampSet(set: ComponentSetNode, spec: SetSpec, foreign: readonly string[] = []): void {
   const definitions = set.componentPropertyDefinitions;
   const reported: Record<string, unknown> = {};
   for (const property of spec.properties) {
-    if (property.type !== 'VARIANT')
+    if (property.type !== 'VARIANT' && !foreign.includes(property.name))
       reported[property.name] = definitions[findKey(definitions, property.type, property.name) ?? ''] ?? null;
   }
-  updateStamp(set, { is: { component: spec.name }, receipt: receiptOf(reported) });
+  const receipt = receiptOf(reported);
+  // One the file dropped is still Toghen's where the run stopped before it was deleted.
+  const held = stampOn(set)?.receipt ?? {};
+  for (const name of propertyNames(set)) if (name in held && !(name in receipt)) receipt[name] = held[name];
+  updateStamp(set, { is: { component: spec.name }, receipt });
+}
+
+/** The properties a set holds that its receipt does not list, by name: a person's, which stay theirs whatever the file declares. */
+export function foreignIn(set: ComponentSetNode): string[] {
+  const ours = stampOn(set)?.receipt ?? {};
+  return propertyNames(set).filter((name) => !(name in ours));
 }
 
 /**

@@ -27,13 +27,21 @@ import type {
 } from '../shared/components/model.js';
 import type { Desired, SetSpec, Step } from '../shared/components/steps.js';
 import { boundIdOf } from '../main/utils/boundVariables.js';
-import { placeMembers, slotNodesOf, stampSet, withResets, type Applied, type AppliedArtboard } from '../main/components/apply.js';
+import {
+  foreignIn,
+  placeMembers,
+  slotNodesOf,
+  stampSet,
+  withResets,
+  type Applied,
+  type AppliedArtboard,
+} from '../main/components/apply.js';
 import { effectsOf, gradientPaint, layoutGridOf, literalBlur, withAlias } from '../main/components/fieldWriter.js';
 import { reportedOf, stampReceipts, type Written } from '../main/components/receipt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
 import { receiptOf, stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
-import { keepsChildren, type Updated } from '../main/components/update.js';
+import { keepsChildren, orStampWhatItWrote, type Updated } from '../main/components/update.js';
 import { reportedBy, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
 import { splitKey } from './figcraftLibrary.js';
@@ -1047,7 +1055,8 @@ export function figcraftWriter(to: Target) {
             .map(([name]) => name),
     );
     let createdMembers = false;
-    for (const step of plan) {
+    const foreign = artboard ? [] : foreignIn(root as unknown as ComponentSetNode);
+    const write = async (step: Step): Promise<void> => {
       const batch = new Batch();
       pageSelect(batch, page);
       switch (step.kind) {
@@ -1234,19 +1243,28 @@ export function figcraftWriter(to: Target) {
         default:
           break;
       }
-    }
+    };
 
-    // Last: the layout, the set's receipt and every layer's, from what FigCraft reports once every write is in.
-    await target.flush('Toghen stamps');
-    scene = await target.scene();
-    const now = scene.byId(rootId);
-    if (!artboard && now) {
-      const set = now as unknown as ComponentSetNode;
-      if (steps.some((step) => step.kind === 'RELAYOUT'))
-        placeMembers(set, desired.members as Member[], spec, new Set((await membersOf(set)).copies.map(({ copy }) => copy)));
-      stampSet(set, spec);
-    }
-    await stampAll(target, scene, wrote, 'Toghen stamps');
+    // Last: the layout, the set's receipt and every layer's, from what FigCraft reports once every write is in, or once one has failed.
+    const stamp = async (done: boolean): Promise<void> => {
+      await target.flush('Toghen stamps');
+      scene = await target.scene();
+      const now = scene.byId(rootId);
+      if (!artboard && now) {
+        const set = now as unknown as ComponentSetNode;
+        if (done && steps.some((step) => step.kind === 'RELAYOUT'))
+          placeMembers(set, desired.members as Member[], spec, new Set((await membersOf(set)).copies.map(({ copy }) => copy)));
+        stampSet(set, spec, foreign);
+      }
+      await stampAll(target, scene, wrote, 'Toghen stamps');
+    };
+    await orStampWhatItWrote(
+      async () => {
+        for (const step of plan) await write(step);
+      },
+      () => stamp(false),
+    );
+    await stamp(true);
     return result;
   }
 
