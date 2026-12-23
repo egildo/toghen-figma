@@ -852,12 +852,15 @@ const pageSelect = (batch: Batch, page: { id: string }): void => void batch.add(
  * the variables of all four go, so the corners (and `cornerRadius`) or the sides (and `strokeWeight`) the file declares
  * are written again, but those in `kept`, which a person changed. An instance that takes another component keeps its own
  * layout grids and loses their variables (measured 23 December 2026, 0.20.0 and 0.21.0), so those are written again too.
+ * So is the place of a layer that is turned, which FigCraft does about its middle, and of a text, which grows from the
+ * side it is aligned to (measured the same day).
  */
 function figcraftResets(layer: Layer, fields: Set<string>, kept: readonly string[]): Set<string> {
   for (const whole of WHOLES) {
     if (whole.some((name) => fields.has(name))) for (const name of whole) if (name in layer.fields) fields.add(name);
   }
   if (fields.has('component') && 'layoutGrids' in layer.fields) fields.add('layoutGrids');
+  if (fields.has('rotation') || layer.kind === 'TEXT') for (const name of ['x', 'y']) if (name in layer.fields) fields.add(name);
   for (const name of kept) fields.delete(name);
   return fields;
 }
@@ -868,7 +871,8 @@ const AXES = { width: 'layoutSizingHorizontal', height: 'layoutSizingVertical' }
 /**
  * Writes back the fields a person changed (`kept`) that these commands take with them: a size written fixes its axis,
  * and an instance's other variant brings its own of each field the two variants hold differently, and its size to an
- * axis that is fixed (measured 23 December 2026, 0.20.0 and 0.21.0).
+ * axis that is fixed (measured 23 December 2026, 0.20.0 and 0.21.0). Its place comes last, since a turn or a text's other
+ * words move a layer.
  * ponytail: effects, layout grids and constraints changed by hand on an instance still go with its variant; `held` has
  * them as FigCraft takes them, should one be missed.
  */
@@ -885,10 +889,12 @@ function giveBack(batch: Batch, ref: Ref, layer: Layer, only: ReadonlySet<string
     if (sizing === 'FIXED' && (kept.includes(size) || kept.includes(axis))) write(size);
     if (kept.includes(axis)) write(axis);
   }
-  if (layer.kind !== 'INSTANCE') return;
   const wired = held.componentPropertyReferences?.visible !== undefined;
-  for (const name of kept)
-    if ((name in PLAIN || name in DIMENSION) && !Object.entries(AXES).flat().includes(name) && !(name === 'visible' && wired)) write(name);
+  if (layer.kind === 'INSTANCE')
+    for (const name of kept)
+      if ((name in PLAIN || name in DIMENSION) && !Object.entries(AXES).flat().includes(name) && !(name === 'visible' && wired))
+        write(name);
+  for (const name of ['x', 'y']) if (kept.includes(name)) write(name);
 }
 
 /**
@@ -1144,11 +1150,13 @@ export function figcraftWriter(to: Target) {
           if (Object.keys(edit).length > 0) batch.add('component.editProperty', { id: Number(rootId), name: property.name, ...edit });
           if (property.type === 'SLOT' && (step.changes.includes('description') || step.changes.includes('slotSettings')))
             slotRecord(batch, Number(rootId), spec);
-          // The instances that follow it take the new component at once, and lose the variables of their own layout grids.
-          if (edit.default !== undefined && property.type === 'INSTANCE_SWAP')
+          // The layers that follow it change at once: a text grows from the side it is aligned to, and gets its place back; an
+          // instance that takes the new component loses the variables of its own layout grids.
+          if (edit.default !== undefined && property.type !== 'BOOLEAN')
             for (const child of (root as unknown as ComponentSetNode).children)
               for (const [address, id] of await layersOf(child.id)) {
-                const { propertyReferences, boundVariables = {} } = reportedBy(scene.byId(String(id))!);
+                const { propertyReferences, boundVariables = {}, x, y } = reportedBy(scene.byId(String(id))!);
+                if (propertyReferences?.characters === property.name) batch.add('node.set', { ids: [id], props: { x, y } });
                 if (propertyReferences?.mainComponent !== property.name) continue;
                 if (!layerAt(stampOn(child)?.is.member ?? '', address)?.fields.layoutGrids) continue;
                 for (const [field, variable] of Object.entries(boundVariables))

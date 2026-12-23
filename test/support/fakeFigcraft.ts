@@ -548,6 +548,26 @@ function onCanvas(f: File, node: Layer): { x: number; y: number; turn: number } 
   return { x: on.x + cos * x + sin * y, y: on.y + cos * y - sin * x, turn: on.turn + (node.rotation ?? 0) };
 }
 
+/** A layer turns about its middle, so its corner goes elsewhere (measured 23 December 2026, 0.20.0 and 0.21.0). */
+function turnFrom(node: Layer, before: number): void {
+  const reach = (turn: number): [number, number] => {
+    const [sin, cos] = [Math.sin((turn * Math.PI) / 180) / 2, Math.cos((turn * Math.PI) / 180) / 2];
+    return [cos * (node.width ?? 0) + sin * (node.height ?? 0), cos * (node.height ?? 0) - sin * (node.width ?? 0)];
+  };
+  const [was, is] = [reach(before), reach(node.rotation ?? 0)];
+  node.x = (node.x ?? 0) + was[0] - is[0];
+  node.y = (node.y ?? 0) + was[1] - is[1];
+}
+
+/** A text that hugs its width is as wide as its words, and grows from the side it is aligned to (measured the same day). */
+function growFrom(node: Layer, before: Layer): void {
+  if (node.sizing?.horizontal !== 'hug') return;
+  const widthOf = ({ characters, fontSize }: Layer): number => (String(characters).length * Number(fontSize)) / 2;
+  const more = widthOf(node) - widthOf(before);
+  node.width = widthOf(node);
+  node.x = (node.x ?? 0) - (node.textAlign === 'right' ? more : node.textAlign === 'center' ? more / 2 : 0);
+}
+
 /** `node.set`'s names into `node.get`'s shapes. An edit of a bound field lets its variable go (FigCraft's docs), but for `unmoved`. */
 function setProps(node: Layer, props: Record<string, any>): void {
   const unbind = (field: string): void => {
@@ -556,7 +576,9 @@ function setProps(node: Layer, props: Record<string, any>): void {
   const layout = (): Record<string, any> =>
     (node.layout ??= { mode: undefined, gap: 0, crossGap: 0, padding: [0, 0, 0, 0], mainAlign: 'min', crossAlign: 'min', wrap: false });
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
-  for (const [key, value] of Object.entries(props)) {
+  // A place given beside other fields is where the layer ends (measured 23 December 2026, 0.20.0 and 0.21.0).
+  const { x, y, ...others } = props;
+  for (const [key, value] of Object.entries({ ...others, ...(x === undefined ? {} : { x }), ...(y === undefined ? {} : { y }) })) {
     if (WORDS[key]?.includes(value) === false) throw new Error(`invalid parameters for \`node.set\`: ${key}: ${WORDS[key].join('|')}`);
     if (node.type === 'TEXT' && ['sizingH', 'sizingV', 'width', 'height', 'textAutoResize'].includes(key)) sizeText(node, key, value);
     if (key === 'pluginData') node.pluginData = { ...node.pluginData, ...(value as object) };
@@ -627,7 +649,10 @@ function setProps(node: Layer, props: Record<string, any>): void {
       if (value === 'normal' || value === 'pass through') delete node.blend;
       else node.blend = value;
     } else {
+      const from = { ...node };
       node[key] = value;
+      if (key === 'rotation') turnFrom(node, from.rotation ?? 0);
+      if (node.type === 'TEXT' && (key === 'characters' || key === 'fontSize')) growFrom(node, from);
       unbind(key);
       // A size written fixes its axis, the other's sizing as it was (measured 23 December 2026, 0.20.0 and 0.21.0).
       if (node.sizing && node.type !== 'TEXT' && (key === 'width' || key === 'height'))
@@ -1019,6 +1044,9 @@ export async function startFakeFigcraft(
           if (params.default !== undefined && definitions[name]?.type === 'instanceSwap')
             for (const { node } of walk(member.children ?? []))
               if (node.propertyReferences?.mainComponent === name) showComponent(f, node, usualOf(layer(f, params.default)));
+          if (params.default !== undefined && definitions[name]?.type === 'text')
+            for (const { node } of walk(member.children ?? []))
+              if (node.propertyReferences?.characters === name) setProps(node, { characters: params.default });
           if (params.preferred !== undefined && definitions[name]) definitions[name].preferred = params.preferred;
           member.componentPropertyDefinitions = definitions;
         }

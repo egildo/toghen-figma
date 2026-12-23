@@ -742,3 +742,54 @@ describe('an instance that takes another component', () => {
       }
     });
 });
+
+// FigCraft turns a layer about its middle, and a text that hugs grows from the side it is aligned to (measured 23 December
+// 2026, 0.20.0 and 0.21.0).
+describe('a layer placed by its x and y that is turned, or whose words change', () => {
+  const text = (words: string, more = ''): string =>
+    `    TEXT Box characters=${words} textAlignHorizontal=CENTER${more} layoutPositioning=ABSOLUTE x=(literal)120 y=(literal)30`;
+  const frame = (more = ''): string =>
+    `    FRAME Box width=(literal)50 height=(literal)20${more} layoutPositioning=ABSOLUTE x=(literal)120 y=(literal)30`;
+  const title = (words: string): string => `    TEXT Title default="${words}"\n`;
+  const changes: Array<[what: string, target: Target, from: [string, string?], to: [string, string?]]> = [
+    ['is turned', 'artboard', [frame()], [frame(' rotation=15')]],
+    ['has other words', 'artboard', [text('"One"')], [text('"One and two"')]],
+    ['has larger ones', 'artboard', [text('"One"')], [text('"One"', ' fontSize=(literal)30')]],
+    [
+      'follows a property with other words',
+      'set',
+      [text('(property)Title'), title('One')],
+      [text('(property)Title'), title('One and two')],
+    ],
+  ];
+  for (const [what, target, from, to] of changes)
+    it(`stays in FigCraft where the file puts it, and a second run plans nothing: ${what}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        for (const [layers, properties] of [from, to]) {
+          await send(fake, target, layers, properties);
+          const { x, y } = heldRoot(fake).children![0];
+          assert.deepEqual([x, y], [120, 30]);
+          assert.match(await send(fake, target, layers, properties), /Card: 0 steps/);
+        }
+      } finally {
+        await fake.close();
+      }
+    });
+
+  for (const [what, before, after] of [
+    ['it is turned', frame(), frame(' rotation=15')],
+    ['its words change', text('"One"'), text('"One and two"')],
+  ])
+    it(`stays in FigCraft where a person put it: ${what}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        await send(fake, 'artboard', before);
+        heldRoot(fake).children![0].x = 60;
+        assert.match(await send(fake, 'artboard', after), /"x" was changed in Figma .* left as it is/);
+        assert.equal(heldRoot(fake).children![0].x, 60);
+      } finally {
+        await fake.close();
+      }
+    });
+});
