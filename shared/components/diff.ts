@@ -265,8 +265,9 @@ function diffProperties(component: SetSpec, set: SetSnapshot, receipts?: Receipt
         changes.push('preferredValues');
       }
       if (property.type === 'SLOT') {
-        if (definition.description !== property.description) changes.push('description');
-        if (!same(definition.slotSettings, property.slotSettings)) changes.push('slotSettings');
+        // Dropped from the file, they are written as `''` and `{}`, which the set then holds.
+        if ((definition.description ?? '') !== (property.description ?? '')) changes.push('description');
+        if (!same(definition.slotSettings ?? {}, property.slotSettings ?? {})) changes.push('slotSettings');
       }
       if (changes.length > 0) steps.push({ kind: 'EDIT_PROPERTY', property, changes });
     }
