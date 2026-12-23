@@ -207,15 +207,15 @@ export function refuses(desired: Desired, steps: Step[], _resolved: Resolved): s
   const where = (layer: Layer): string => `"${desired.component.name}" ${layer.address}`;
   const visit = (layer: Layer, fields: readonly string[] = Object.keys(layer.fields), deep = true): void => {
     for (const field of fields) {
-      if (!BUILT.has(field) && !field.startsWith('set ')) out.add(`${where(layer)}: the field ${field} is not built in FigCraft yet`);
-      if (field === 'strokeCap' && (layer.fields.strokeCap as { value?: unknown }).value === 'TRIANGLE_FILLED')
-        out.add(`${where(layer)}: the line cap TRIANGLE_FILLED has no match in FigCraft, whose one triangle is ARROW_EQUILATERAL`);
-      if (field === 'textCase' && (layer.fields.textCase as { value?: unknown }).value === 'SMALL_CAPS_FORCED')
-        out.add(`${where(layer)}: the text case SMALL_CAPS_FORCED has no match in FigCraft, whose one small caps is SMALL_CAPS`);
       if (field === 'textTruncation')
         out.add(
           `${where(layer)}: textTruncation is not built in FigCraft, whose truncation is a text's sizing (textAutoResize "truncate"), not Figma's ending`,
         );
+      else if (!BUILT.has(field) && !field.startsWith('set ')) out.add(`${where(layer)}: the field ${field} is not built in FigCraft yet`);
+      if (field === 'strokeCap' && (layer.fields.strokeCap as { value?: unknown }).value === 'TRIANGLE_FILLED')
+        out.add(`${where(layer)}: the line cap TRIANGLE_FILLED has no match in FigCraft, whose one triangle is ARROW_EQUILATERAL`);
+      if (field === 'textCase' && (layer.fields.textCase as { value?: unknown }).value === 'SMALL_CAPS_FORCED')
+        out.add(`${where(layer)}: the text case SMALL_CAPS_FORCED has no match in FigCraft, whose one small caps is SMALL_CAPS`);
       const named = layer.fields.component as Value;
       if (field === 'component' && named.kind === 'key' && !splitKey(named.key))
         out.add(

@@ -319,6 +319,11 @@ describe('the board: across= is refused with the value named', () => {
       ),
       ['component: across="a," has an empty name; write the axes\' names separated by commas'],
     );
+    // One place, one line, however many times it is so.
+    assert.deepEqual(problems(component([['a', 2]], ' across="a,,"')), [
+      'component: across="a,," has an empty name; write the axes\' names separated by commas',
+    ]);
+    assert.deepEqual(problems(component([['a', 2]], ' across="a,a,a"')), ['component: across="a,a,a" names "a" twice']);
   });
 
   it('refuses what is not a string, or is tagged', () => {

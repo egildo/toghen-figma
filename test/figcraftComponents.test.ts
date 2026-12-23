@@ -1263,6 +1263,7 @@ FRAME Nest layoutMode=VERTICAL {
           const result = await sync(fake, flags, { [path]: file.replace(caption, `${caption} ${field}`) });
           assert.equal(result.code, 1);
           assert.match(result.stderr, why);
+          assert.equal(result.stderr.match(/"Button" Caption: /g)?.length, 1, 'one field, one line');
         }
       assert.ok(!fake.labels.slice(labels).some((label) => label.includes('Caption')), 'nothing of Button was written');
     } finally {

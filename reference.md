@@ -1654,10 +1654,10 @@ Read back, `style.list` gives a text style's value under `style` as `{font_famil
 
 | The file writes | The line |
 |---|---|
-| a field the writer has not | `the field <name> is not built in FigCraft yet` |
+| any other field the writer has not | `the field <name> is not built in FigCraft yet` |
 | `strokeCap=TRIANGLE_FILLED` | `the line cap TRIANGLE_FILLED has no match in FigCraft, whose one triangle is ARROW_EQUILATERAL` |
 | `textCase=SMALL_CAPS_FORCED` | `the text case SMALL_CAPS_FORCED has no match in FigCraft, whose one small caps is SMALL_CAPS` |
-| `textTruncation` | the line above, then `textTruncation is not built in FigCraft, whose truncation is a text's sizing (textAutoResize "truncate"), not Figma's ending` |
+| `textTruncation` | `textTruncation is not built in FigCraft, whose truncation is a text's sizing (textAutoResize "truncate"), not Figma's ending` |
 | `component=(key)"…"` with a Figma key | `a component named by a Figma key is not built in FigCraft, whose keys are <library id>:<asset id>; name the component, and declare its library with --use` |
 | `preferred … key="…"` | `the preferred values of "<property>" name Figma's published keys, which FigCraft does not hold; name the components with name=` |
 | a `TEXT` or `BOOLEAN` property whose default is a token | `the default of "<property>" is a token, which FigCraft does not bind to a property yet` |
