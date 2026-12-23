@@ -591,7 +591,7 @@ Naming a component's tokens by CSS property is Toghen's own component model, not
 | `number` | `CORNER_RADIUS`, `WIDTH_HEIGHT`, `GAP`, `STROKE_FLOAT`, `EFFECT_FLOAT`, `FONT_WEIGHT`, `FONT_SIZE`, `LINE_HEIGHT`, `LETTER_SPACING`, `PARAGRAPH_SPACING`, `PARAGRAPH_INDENT` |
 | any other | `ALL_SCOPES` |
 
-The type never makes a token an opacity. A bare `number` is written as it is, so it is never offered to `OPACITY` or `COLOR_OPACITY`, where Figma would read `1` as 1%; Figma has no "all but" scope, so the list names the rest. The `letterSpacing` rule above (*Values Figma cannot hold as written*) is this row.
+The type never makes a token an opacity. A bare `number` is written as it is, so it is never offered to `OPACITY` or `COLOR_OPACITY`, where Figma would read `1` as 1%; Figma has no "all but" scope, so the list names the rest, but for `TEXT_CONTENT`: Figma's documentation gives it to a `FLOAT` too (not measured), and a number a text shows says so with a declaration. The `letterSpacing` rule above (*Values Figma cannot hold as written*) is this row.
 
 **What stays at `ALL_SCOPES` is said.** The plan carries one `NOTE` (a new operation kind: shown by the dry run and in the run report beside the warnings, not counted as one) listing those variables: `12 variables are offered to every field: ds.z.raised, …; declare figma.scopes to narrow them.` Nothing else about scopes is reported for a variable that got them by 1 to 4.
 

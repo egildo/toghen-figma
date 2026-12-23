@@ -46,11 +46,12 @@ export const modeCapMessage = (cap: number) => `in addMode: Limited to ${cap} mo
 
 const FILL_SCOPES: VariableScope[] = ['FRAME_FILL', 'SHAPE_FILL', 'TEXT_FILL'];
 
-/** The scopes each kind of variable takes: measured for FLOAT and COLOR on 2026-10-16 (a fill on a FLOAT, OPACITY on a COLOR, are refused; COLOR_OPACITY is taken by a FLOAT). */
+/** The scopes each kind of variable takes: measured for FLOAT and COLOR on 2026-10-16 (a fill on a FLOAT, OPACITY on a COLOR, are refused; COLOR_OPACITY is taken by a FLOAT). TEXT_CONTENT on a FLOAT is documented, not measured. */
 const SCOPES_OF_TYPE: Partial<Record<VariableResolvedDataType, VariableScope[]>> = {
   COLOR: ['ALL_SCOPES', 'ALL_FILLS', ...FILL_SCOPES, 'STROKE_COLOR', 'EFFECT_COLOR'],
   FLOAT: [
     'ALL_SCOPES',
+    'TEXT_CONTENT',
     'CORNER_RADIUS',
     'WIDTH_HEIGHT',
     'GAP',
