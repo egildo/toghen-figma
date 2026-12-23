@@ -8,7 +8,8 @@
 
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { draw, fire, make, screen, sent, words } from './support/screen.js';
+import { draw, fire, make, mount, screen, sent, words } from './support/screen.js';
+import type { StepSummary } from '../shared/components/steps.js';
 
 let state: any;
 let sync: any;
@@ -55,7 +56,51 @@ const lookedAt = (time: string, drifted: number) => ({
   tokens: Array.from({ length: drifted }, (_, n) => report(`ds.color.c${n}`, 'drifted')),
 });
 const planOf = (planType: string, drifted: number) => ({ planType, operations: [], summary: { drifted } });
+/** A message from the main thread, as the window hears it. */
+const receive = (type: string, payload: object = {}) =>
+  (globalThis as any).window.onmessage({ data: { pluginMessage: { type, payload } } });
 const syncLineOf = (html: string) => words(html).match(/In this Figma file.*?(?= Sync Variables)/)?.[0] ?? '';
+
+describe('a letter being composed, by a dead key or an input method, is left alone', () => {
+  /** A field whose markup holds what the state says was typed. */
+  const fieldOf = async () => {
+    const { TgElement } = await screen('components/base.js');
+    // The class itself: `make` replaces `patch`, which is what is tested here.
+    class Field extends TgElement {
+      update(typed: string) {
+        this.patch(`<input value="${typed}">`);
+      }
+    }
+    const field: any = new Field();
+    field.isConnected = true;
+    field.connectedCallback();
+    field.state = '';
+    return field;
+  };
+
+  it('redraws nothing until the composition ends, then what the state says', async () => {
+    const field = await fieldOf();
+    fire(field, 'compositionstart', 'input');
+    field.state = '\u00b4';
+    assert.equal(field.innerHTML, '<input value="">', 'the input the letter is being composed into stays');
+    field.state = '\u00e9';
+    fire(field, 'compositionend', 'input');
+    await new Promise((drawn) => setTimeout(drawn));
+    assert.equal(field.innerHTML, '<input value="\u00e9">');
+    field.state = '\u00e9t';
+    assert.equal(field.innerHTML, '<input value="\u00e9t">');
+  });
+
+  it('keeps the letter where the browser types it after the end, as Firefox does', async () => {
+    const field = await fieldOf();
+    fire(field, 'compositionstart', 'input');
+    field.state = '\u00b4';
+    fire(field, 'compositionend', 'input');
+    assert.equal(field.innerHTML, '<input value="">', 'the input still to hear of the letter stays');
+    field.state = '\u00e9';
+    assert.equal(field.innerHTML, '<input value="\u00e9">');
+  });
+});
 
 describe('text in an attribute is escaped for an attribute', () => {
   const hostile = 'a" onmouseover="alert(1)" x="';
@@ -142,6 +187,38 @@ describe("a collection's dot reads every state the Tokens pane reads, the same w
   });
 });
 
+describe('drift upstream is found whatever order the document lists its tokens in', () => {
+  // `a` points at `b` in one context and at `c` in another, and `b` at `a` in a third: no context holds a cycle, the graph does.
+  const references: Record<string, string[]> = { a: ['b', 'c'], b: ['a'], c: [] };
+  const upstreamIn = (order: string[]) => {
+    const graph = {
+      modes: ['light'],
+      tokens: order.map((name) => ({
+        path: `ds.${name}`,
+        type: 'color',
+        valueByMode: { light: '#111111' },
+        references: references[name].map((to) => `ds.${to}`),
+        referencedBy: order.filter((from) => references[from].includes(name)).map((from) => `ds.${from}`),
+      })),
+    };
+    const reports = order.map((name) => report(`ds.${name}`, name === 'c' ? 'drifted' : 'current'));
+    const { byPath } = tokens.tokenModel({ tokenGraph: graph, inspection: { tokens: reports } });
+    return ['a', 'b', 'c'].map((name) => [byPath.get(`ds.${name}`).dot, byPath.get(`ds.${name}`).upstreamOf]);
+  };
+
+  for (const order of [
+    ['a', 'b', 'c'],
+    ['b', 'a', 'c'],
+  ])
+    it(`${order.join(', ')}: each names the token on the way to the drift`, () => {
+      assert.deepEqual(upstreamIn(order), [
+        ['upstream', 'ds.c'],
+        ['upstream', 'ds.a'],
+        ['drifted', undefined],
+      ]);
+    });
+});
+
 describe('Cancel leaves the screen busy until the run says it is over', () => {
   it('stays running, with Execute off, until OPERATION_COMPLETE', () => {
     const surface = make('tg-results');
@@ -162,10 +239,491 @@ describe('Cancel leaves the screen busy until the run says it is over', () => {
     assert.equal(results.resultView(state.getState()).footer.execute.disabled, true);
     assert.match(draw('tg-pane-sync', state.getState()), /data-action="execute-variables" disabled/);
 
-    (globalThis as any).window.onmessage({
-      data: { pluginMessage: { type: 'OPERATION_COMPLETE', payload: { applied: 1, skipped: 0, failed: 0, cancelled: 3, results: [] } } },
-    });
+    receive('OPERATION_COMPLETE', { applied: 1, skipped: 0, failed: 0, cancelled: 3, results: [] });
     assert.equal(state.getState().status, 'complete');
+  });
+});
+
+describe('the status bar says "error" only while there is one to say (R11)', () => {
+  it('a command that clears the message clears the status', () => {
+    state.setState({ ...loaded({}), activePanel: 'tokens' });
+    receive('ERROR', { message: 'The page could not be read', commandType: 'COUNT_BOUND_LAYERS' });
+    assert.equal(state.getState().status, 'error');
+    receive('CORRESPONDENCE', lookedAt('10:00', 0));
+    assert.equal(state.getState().errorMessage, null);
+    assert.equal(state.getState().status, 'idle');
+  });
+
+  it('and a command that is running stays running', () => {
+    state.setState({ status: 'running', errorMessage: null });
+    state.setState({ errorMessage: null });
+    assert.equal(state.getState().status, 'running');
+  });
+});
+
+describe('what was counted or opened on the file as it was goes when the file moves (R11)', () => {
+  const counted = { variableName: 'color/c0', ids: ['1:1', '1:2'], pageName: 'First' };
+  const drifted = () => {
+    const look = lookedAt('10:00', 1);
+    return { ...look, tokens: [{ ...look.tokens[0], variableName: 'color/c0' }] };
+  };
+  /** The screen on `activePanel`, a drifted token's popover open and its layers counted. */
+  const stage = (activePanel: string, patch = {}) => {
+    state.setState({
+      ...loaded({ inspection: drifted() }),
+      status: 'idle',
+      activePanel,
+      pageId: '0:1',
+      selectionReading: false,
+      boundLayers: { 'color/c0': counted },
+      popover: { path: 'ds.color.c0', x: 0, y: 0, panel: activePanel },
+      ...patch,
+    });
+    sent.length = 0;
+  };
+  const asked = (type: string) => sent.filter((command) => command.type === type).length;
+  const run = (dryRun: boolean) => ({
+    component: 'Badge',
+    report: { dryRun, steps: [], created: [], updated: [], deleted: [], notes: [], breaking: [], warnings: [], pending: [] },
+  });
+  const done = { applied: 1, skipped: 0, failed: 0, cancelled: 0, results: [] };
+
+  const moves: [string, string, () => object][] = [
+    ['another document', 'DOCUMENT_LOADED', () => ({ name: 'other', tokenCount: 1, modifiers: {}, modes: ['default'] })],
+    ['a new look', 'CORRESPONDENCE', drifted],
+    ['a run', 'OPERATION_COMPLETE', () => done],
+    ['a component run that wrote', 'COMPONENT_RUN', () => run(false)],
+    ['a change of page', 'SELECTION_CHANGED', () => ({ ids: [], names: [], count: 0, pageId: '0:2' })],
+  ];
+  for (const [what, type, payload] of moves)
+    it(`${what} closes the popover`, () => {
+      stage('sync');
+      receive(type, payload());
+      assert.equal(state.getState().popover, null);
+    });
+
+  for (const [what, type, payload] of moves.slice(1))
+    it(`${what} clears the layer counts`, () => {
+      stage('sync');
+      receive(type, payload());
+      assert.deepEqual(state.getState().boundLayers, {});
+    });
+
+  it('a dry run and a selection on the same page leave both', () => {
+    stage('sync');
+    receive('COMPONENT_RUN', run(true));
+    receive('SELECTION_CHANGED', { ids: ['1:1'], names: ['Card'], count: 1, pageId: '0:1' });
+    assert.deepEqual(state.getState().boundLayers, { 'color/c0': counted });
+    assert.notEqual(state.getState().popover, null);
+  });
+
+  it('a build from the screen that wrote has the Apply pane read its layers again', () => {
+    stage('apply');
+    receive('COMPONENT_RUN', run(true));
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 0);
+    receive('COMPONENT_RUN', run(false));
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 1);
+  });
+
+  it('a run of files from the command line has it read once, at the end, which clears the counts if it removed any', async () => {
+    const { sendFromCommandLine } = await screen('commandBus.js');
+    stage('apply');
+    // Each file waits for the answer to the one before, so a read asked between two of them would be answered between them.
+    for (const _file of ['badge', 'tag']) {
+      sendFromCommandLine({ type: 'RUN_COMPONENT', payload: {} });
+      receive('COMPONENT_RUN', run(false));
+      state.setState({ selectionReading: false });
+    }
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 0);
+    state.setState({ boundLayers: { 'color/c0': counted } });
+    sendFromCommandLine({ type: 'FINISH_COMPONENTS', payload: {} });
+    receive('COMPONENTS_FINISHED', { removed: ['removed "kind=loud" (1:1)'], moved: [], notes: [] });
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 1);
+    assert.deepEqual(state.getState().boundLayers, {});
+  });
+
+  it('a change of page has the Apply pane read the page again, when that is its scope', () => {
+    stage('apply', { selectionScope: 'page' });
+    receive('SELECTION_CHANGED', { ids: ['1:1'], names: ['Card'], count: 1, pageId: '0:1' });
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 0);
+    receive('SELECTION_CHANGED', { ids: [], names: [], count: 0, pageId: '0:2' });
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 1);
+    state.setState({ selectionScope: 'selection' });
+  });
+
+  it('a count that failed says so, and is not asked again until the next look', () => {
+    stage('tokens', { boundLayers: { 'color/c0': null }, inspectOpenPath: 'ds.color.c0', tokensTrail: ['ds', 'ds.color'] });
+    receive('ERROR', { message: 'The page could not be read', commandType: 'COUNT_BOUND_LAYERS' });
+    assert.match(words(draw('tg-pane-tokens', state.getState())), /bound to could not count/);
+    assert.match(words(draw('tg-popover', state.getState())), /could not count/);
+    assert.notEqual(state.getState().boundLayers['color/c0'], undefined);
+    receive('CORRESPONDENCE', drifted());
+    assert.deepEqual(state.getState().boundLayers, {});
+  });
+});
+
+describe('a link into Tokens shows what it names, whatever was searched there', () => {
+  /** In front on `activePanel`, with a search standing in Tokens that hides every colour. */
+  const stage = (activePanel: string, patch = {}) => {
+    state.setState({
+      ...loaded({ inspection: lookedAt('10:00', 2) }),
+      activePanel,
+      inspecting: false,
+      tokenGraph: { modes: ['light'], tokens: [] },
+      tokensQuery: 'space',
+      inspectOnlyDifferences: false,
+      inspectOpenPath: null,
+      boundLayers: {},
+      popover: null,
+      ...patch,
+    });
+    sent.length = 0;
+  };
+  const drawn = () => draw('tg-pane-tokens', state.getState());
+
+  it("Apply's link, which also has the pane look", () => {
+    stage('apply', { inspection: null });
+    fire(mount('tg-pane-apply'), 'click', '[data-goto]', { dataset: { goto: 'ds.color.c0' } });
+    assert.deepEqual(
+      sent.map((command) => command.type),
+      ['INSPECT_CORRESPONDENCE'],
+    );
+    receive('CORRESPONDENCE', lookedAt('10:00', 2));
+    assert.match(drawn(), /data-open-token="ds\.color\.c0" aria-selected="true"/);
+  });
+
+  it("the popover's Open in Tokens", () => {
+    stage('sync', { popover: { path: 'ds.color.c0', x: 0, y: 0, panel: 'sync' } });
+    fire(mount('tg-popover'), 'click', '[data-action="open-in-tokens"]');
+    assert.equal(state.getState().popover, null);
+    assert.match(drawn(), /data-open-token="ds\.color\.c0" aria-selected="true"/);
+  });
+
+  it('a link in Tokens, which leaves a search that shows its token', () => {
+    stage('tokens', { tokensQuery: 'color' });
+    fire(mount('tg-pane-tokens'), 'click', '[data-goto]', { dataset: { goto: 'ds.color.c1' } });
+    assert.equal(state.getState().tokensQuery, 'color');
+    assert.match(drawn(), /data-open-token="ds\.color\.c1" aria-selected="true"/);
+  });
+
+  it("the Sync pane's count of drifted tokens", () => {
+    stage('sync');
+    fire(mount('tg-pane-sync'), 'click', '[data-action="open-drift"]');
+    assert.match(drawn(), /data-open-token="ds\.color\.c0"/);
+  });
+
+  it('and an empty browser says which of the two filters emptied it (R11)', () => {
+    const emptied = (patch: object) => {
+      stage('tokens', patch);
+      return words(drawn().match(/<p class="empty-line">.*?<\/p>/)?.[0] ?? '');
+    };
+    assert.equal(emptied({ inspectOnlyDifferences: true }), 'No token matches.');
+    assert.equal(emptied({ inspectOnlyDifferences: true, inspection: lookedAt('10:00', 0), tokensQuery: '' }), 'Nothing differs.');
+    assert.match(emptied({ inspectOnlyDifferences: true, inspection: null }), /^Nothing has been compared yet\./);
+  });
+});
+
+describe("Export's context pickers show the context the export takes (R10)", () => {
+  const document = (contexts: string[], preset: string) => ({
+    name: 'ds',
+    tokenCount: 1,
+    modes: contexts,
+    modifiers: { theme: contexts },
+    modifierDefaults: { theme: preset },
+  });
+  /** What the picker holds as drawn: `data-controlled` keeps a redraw from putting back what the last document's held. */
+  const picked = () => {
+    const picker =
+      draw('tg-pane-sync', state.getState()).match(/<select id="export-theme"[^>]* data-controlled[^>]*>.*?<\/select>/)?.[0] ?? '';
+    return picker.match(/<option value="([^"]*)" selected>/)?.[1];
+  };
+
+  it("starts at the default, keeps a pick, and starts again at the next document's default", () => {
+    receive('DOCUMENT_LOADED', document(['light', 'dark'], 'light'));
+    assert.equal(picked(), 'light');
+    fire(mount('tg-pane-sync'), 'change', '[data-export-modifier]', { dataset: { exportModifier: 'theme' }, value: 'dark' });
+    assert.equal(picked(), 'dark');
+
+    receive('DOCUMENT_LOADED', document(['day', 'night'], 'day'));
+    assert.equal(picked(), 'day');
+    receive('DOCUMENT_LOADED', document(['day', 'night'], 'night'));
+    assert.equal(picked(), 'night');
+  });
+});
+
+describe("Apply's Execute runs the plan the settings on screen would ask for, and no other (R10)", () => {
+  const on = (action: string) => {
+    const button = draw('tg-pane-apply', state.getState()).match(new RegExp(`<button[^>]* data-action="${action}"[^>]*>`))?.[0];
+    assert.ok(button, `no button ${action}`);
+    return !button.includes(' disabled');
+  };
+  /** Presses Plan as a person does, and answers it. */
+  const plan = (action: string, planType: string) => {
+    fire(mount('tg-pane-apply'), 'click', `[data-action="${action}"]`);
+    receive('PLAN_READY', planOf(planType, 0));
+  };
+  const settings = {
+    activePanel: 'apply',
+    status: 'idle',
+    plan: null,
+    planAsked: null,
+    pendingBind: null,
+    selectionScope: 'selection',
+    applyTokens: 'space.sm',
+    applyField: '',
+    applyKinds: ['frames', 'instances', 'components'],
+    conventionsLoaded: true,
+    tokenGraph: {
+      modes: ['light'],
+      tokens: ['ds.space.sm', 'ds.space.md'].map((path) => ({
+        path,
+        type: 'dimension',
+        valueByMode: { light: '4px' },
+        references: [],
+        referencedBy: [],
+      })),
+    },
+  };
+
+  const before = (change: object) => Object.fromEntries(Object.keys(change).map((key) => [key, (settings as any)[key]]));
+  for (const [what, change] of Object.entries({
+    token: { applyTokens: 'space.md' },
+    field: { applyField: 'width' },
+    scope: { selectionScope: 'file' },
+    kinds: { applyKinds: ['frames'] },
+  }))
+    it(`the ${what} changed since Plan turns it off, and changed back turns it on`, () => {
+      state.setState({ ...loaded({}), ...settings });
+      plan('plan-apply', 'apply');
+      assert.equal(on('execute-apply'), true);
+      state.setState(change);
+      assert.equal(on('execute-apply'), false);
+      state.setState(before(change));
+      assert.equal(on('execute-apply'), true);
+    });
+
+  for (const [planAction, executeAction, planType] of [
+    ['plan-bind', 'execute-bind', 'apply_bindings'],
+    ['plan-scaffold', 'execute-scaffold', 'scaffold'],
+  ])
+    it(`${executeAction}: another scope, or other conventions, turns it off`, () => {
+      state.setState({ ...loaded({}), ...settings });
+      plan(planAction, planType);
+      assert.equal(on(executeAction), true);
+      state.setState({ selectionScope: 'page' });
+      assert.equal(on(executeAction), false);
+      state.setState({ selectionScope: 'selection' });
+      assert.equal(on(executeAction), true);
+      receive('CONVENTIONS_LOADED', { count: 2 });
+      assert.equal(on(executeAction), false);
+    });
+
+  it("Apply's own plan asks nothing of the conventions, so another file of them leaves its Execute on", () => {
+    state.setState({ ...loaded({}), ...settings });
+    plan('plan-apply', 'apply');
+    receive('CONVENTIONS_LOADED', { count: 2 });
+    assert.equal(on('execute-apply'), true);
+  });
+
+  it('a Plan that fails leaves Execute off, and not on for the plan before it', () => {
+    state.setState({ ...loaded({}), ...settings });
+    plan('plan-apply', 'apply');
+    state.setState({ applyTokens: 'space.md' });
+    fire(mount('tg-pane-apply'), 'click', '[data-action="plan-apply"]');
+    receive('ERROR', { message: 'The page could not be read', commandType: 'PLAN_APPLY' });
+    assert.equal(on('execute-apply'), false);
+  });
+
+  it("a one-click Bind's plan, of one layer, is not the one the conventions' Execute runs", () => {
+    state.setState({ ...loaded({}), ...settings });
+    fire(mount('tg-pane-apply'), 'click', '[data-bind-node]', { dataset: { bindNode: '1:1', bindProperty: 'paddingLeft' } });
+    receive('PLAN_READY', planOf('apply_bindings', 0));
+    receive('ERROR', { message: 'The layer is gone', commandType: 'EXECUTE_APPLY_BINDINGS' });
+    assert.equal(on('execute-bind'), false);
+  });
+
+  it('a conventions file that does not load leaves its name off the one still loaded (R11)', () => {
+    state.setState({ ...loaded({}), ...settings });
+    const pane = mount('tg-pane-apply');
+    const pick = (name: string) => {
+      const input = pane.querySelector('#conventions-file');
+      input.files = [{ name, text: '[]' }];
+      fire(input, 'change', 'input');
+    };
+    pick('good.json');
+    receive('CONVENTIONS_LOADED', { count: 12 });
+    pick('bad.json');
+    receive('ERROR', { message: 'Conventions file must be a JSON array.', commandType: 'LOAD_CONVENTIONS' });
+    assert.match(words(draw('tg-pane-apply', state.getState())), /good\.json 12 patterns/);
+  });
+});
+
+describe('a skip says the whole of why it was skipped (R4)', () => {
+  const rowOf = (op: object) =>
+    results.resultView({ resultsSource: 'variable_sync', plan: { planType: 'variable_sync', operations: [{ kind: 'SKIP', ...op }] } })
+      .rows[0];
+
+  it('a token that cannot be written is a problem, its sentence on the second line', () => {
+    const reason = '"motion.enter" cannot be written in light: a variable holds one number, and this is a list of four';
+    const row = rowOf({ path: 'motion.enter', reason, cause: 'cannot-write' });
+    assert.deepEqual([row.message, row.detail, row.problem], [reason, '', 'warn']);
+  });
+
+  it('a layer Apply has no field for is not one, its sentence on the second line all the same', () => {
+    const reason = 'a TEXT has no field radius';
+    const row = rowOf({ path: 'Label · radius', reason });
+    assert.deepEqual([row.message, row.detail, row.problem], [reason, '', undefined]);
+  });
+
+  it('what is unchanged stays one quiet line', () => {
+    const row = rowOf({ path: 'color.ink', reason: 'unchanged', cause: 'unchanged' });
+    assert.deepEqual([row.message, row.detail, row.quiet], [undefined, 'unchanged', true]);
+  });
+});
+
+describe("a component run's rows and counts say all it did, once (R14)", () => {
+  const STEPS: Record<StepSummary['kind'], Omit<StepSummary, 'kind'>> = {
+    CREATE_SET: { members: 4 },
+    CREATE_ARTBOARD: { member: 'Overview', layers: 7 },
+    REFUSE_FOREIGN: { message: 'a set named "Badge" is not one Toghen made' },
+    ADD_PROPERTY: { property: 'label' },
+    EDIT_PROPERTY: { property: 'label', changes: ['defaultValue'] },
+    DELETE_PROPERTY: { property: 'icon' },
+    RENAME_AXIS: { from: 'kind', to: 'tone' },
+    CREATE_MEMBER: { member: 'size=lg' },
+    DELETE_MEMBER: { member: 'size=xs', breaks: 'the member "size=xs" is gone' },
+    CREATE_LAYER: { member: 'size=sm', address: 'root/icon' },
+    REPLACE_LAYER: { member: 'size=sm', address: 'root/icon', breaks: 'overrides on it are lost' },
+    MOVE_LAYER: { member: 'size=sm', address: 'root/icon' },
+    PATCH_LAYER: { member: 'size=sm', address: 'root', changes: ['fills'] },
+    SWAP_COMPONENT: { member: 'size=sm', address: 'root/icon', message: 'swaps' },
+    DELETE_LAYER: { member: 'size=sm', address: 'root/dot' },
+    OVERWRITE: { member: 'size=sm', address: 'root', message: 'the fill set by hand is written over' },
+    REMOVE_STRAY: { breaks: 'a member outside any set' },
+    LEAVE: { message: 'a layer of yours, left alone' },
+    RELAYOUT: {},
+  };
+  const steps = Object.entries(STEPS).map(([kind, step]) => ({ kind, ...step }) as StepSummary);
+  const viewOf = (report: object) =>
+    results.resultView({
+      resultsSource: 'component',
+      componentResult: {
+        name: 'Badge',
+        report: {
+          dryRun: false,
+          steps: [],
+          created: [],
+          updated: [],
+          deleted: [],
+          notes: [],
+          breaking: [],
+          warnings: [],
+          pending: [],
+          ...report,
+        },
+      },
+    });
+
+  it('every step gives one row, but the two the report tells as a note or a warning', () => {
+    for (const step of steps)
+      assert.equal(viewOf({ steps: [step] }).rows.length, ['LEAVE', 'OVERWRITE'].includes(step.kind) ? 0 : 1, step.kind);
+  });
+
+  it("and the chips' counts add up to the rows", () => {
+    const view = viewOf({ steps, notes: ['left alone'], warnings: ['written over'], pending: ['{space.xl}'] });
+    const counted = view.chips.filter(Boolean).reduce((sum: number, chip: { n: number }) => sum + chip.n, 0);
+    assert.equal(counted, view.rows.length);
+  });
+
+  it("an artboard's new frame is counted with its layers", () => {
+    const [row] = viewOf({ steps: [{ kind: 'CREATE_ARTBOARD', member: 'Overview', layers: 7 }] }).rows;
+    assert.deepEqual([row.kind, row.path, row.detail], ['CREATE', 'Overview', 'artboard · 7 layers']);
+  });
+
+  it('a layer removed with what a person put in it is a breaking row that says so', () => {
+    const breaks = 'artboard "Overview", layer "root/dot" is no longer in the file: it is removed, with whatever it holds';
+    const [row] = viewOf({ steps: [{ kind: 'DELETE_LAYER', member: 'Overview', address: 'root/dot', breaks }] }).rows;
+    assert.deepEqual([row.kind, row.filter, row.problem, row.message], ['BREAK', 'breaking', 'err', breaks]);
+  });
+
+  it('a build that wrote nothing says nothing was written (R11)', () => {
+    const noteOf = (...kinds: string[]) => viewOf({ steps: steps.filter((step) => kinds.includes(step.kind)) }).note;
+    assert.equal(noteOf(), 'nothing written');
+    assert.equal(noteOf('LEAVE', 'OVERWRITE'), 'nothing written');
+    assert.equal(noteOf('LEAVE', 'PATCH_LAYER'), 'written');
+  });
+});
+
+describe("Build's overrides map keeps every edit, however soon the next one comes", () => {
+  const lock = { libraries: {}, overrides: { a: '1', b: '2', c: '3' } };
+  const stage = (held: object | null) => {
+    state.setState({
+      ...loaded({}),
+      activePanel: 'build',
+      status: 'idle',
+      templates: { templates: [], lookedAt: at('10:00') },
+      lock: held,
+      overridesWaiting: 0,
+    });
+    sent.length = 0;
+  };
+  const maps = () => sent.filter((command) => command.type === 'SET_BUILD_OVERRIDES').map((command: any) => command.payload.overrides);
+  /** Presses Add with the two fields holding `from` and `to`. */
+  const add = (from: string, to: string) => {
+    const pane = mount('tg-pane-build');
+    pane.querySelector('#ov-from').value = from;
+    pane.querySelector('#ov-to').value = to;
+    fire(pane, 'click', '[data-action="override-add"]');
+  };
+
+  it('two removals with no answer between them, and an addition after', () => {
+    stage(lock);
+    const pane = mount('tg-pane-build');
+    fire(pane, 'click', '[data-action="override-remove"]', { dataset: { key: 'a' } });
+    fire(pane, 'click', '[data-action="override-remove"]', { dataset: { key: 'b' } });
+    add('d', '4');
+    assert.deepEqual(maps(), [{ b: '2', c: '3' }, { c: '3' }, { c: '3', d: '4' }]);
+  });
+
+  it('a third edit before the second answer, which starts from the second and not from the first', () => {
+    stage(lock);
+    const pane = mount('tg-pane-build');
+    const remove = (key: string) => fire(pane, 'click', '[data-action="override-remove"]', { dataset: { key } });
+    const answer = (overrides?: object) => receive('LOCK', { libraries: {}, ...(overrides ? { overrides } : {}) });
+    const shown = () => state.getState().lock.overrides;
+    remove('a');
+    remove('b');
+    answer({ b: '2', c: '3' });
+    assert.deepEqual(shown(), { c: '3' });
+    remove('c');
+    assert.deepEqual(maps().at(-1), {});
+    answer({ c: '3' });
+    assert.deepEqual(shown(), {});
+    // An emptied map is no map in the lock. Once the last edit is answered, the lock is what any answer says.
+    answer();
+    answer({ d: '4' });
+    assert.deepEqual(shown(), { d: '4' });
+  });
+
+  it('nothing is added before the lock is read, which would send a map without what it holds', () => {
+    stage(null);
+    add('d', '4');
+    assert.deepEqual(maps(), []);
+    assert.match(draw('tg-pane-build', state.getState()), /data-action="override-add" disabled/);
+    receive('LOCK', lock);
+    assert.doesNotMatch(draw('tg-pane-build', state.getState()), /data-action="override-add" disabled/);
+  });
+
+  it('a map that could not be saved is read again', () => {
+    stage(lock);
+    add('d', '4');
+    receive('ERROR', { message: 'The lock is too large to keep', commandType: 'SET_BUILD_OVERRIDES' });
+    assert.deepEqual(
+      sent.map((command) => command.type),
+      ['SET_BUILD_OVERRIDES', 'GET_LOCK'],
+    );
+    receive('LOCK', lock);
+    assert.deepEqual(state.getState().lock, lock);
   });
 });
 

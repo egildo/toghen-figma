@@ -29,15 +29,19 @@ export async function COUNT_BOUND_LAYERS(payload: Payload<'COUNT_BOUND_LAYERS'>)
   postToUi({ type: 'BOUND_LAYERS', payload: { variableName: payload.variableName, ids, pageName: figma.currentPage.name } });
 }
 
-/** Selects the layers with these ids that are on the current page, and brings them into view. */
+/**
+ * Selects the layers with these ids that are on the current page, and brings them into view. With none left, deleted or
+ * on another page, what the person has selected stays, and the answer is an error.
+ */
 export async function SELECT_NODES(payload: Payload<'SELECT_NODES'>): Promise<void> {
   const nodes: SceneNode[] = [];
   for (const id of payload.ids) {
     const node = await figma.getNodeByIdAsync(id);
     if (node && 'visible' in node && onCurrentPage(node)) nodes.push(node as SceneNode);
   }
+  if (nodes.length === 0) throw new Error('None of these layers is on this page now; look again to count them.');
   figma.currentPage.selection = nodes;
-  if (nodes.length > 0) figma.viewport.scrollAndZoomIntoView(nodes);
+  figma.viewport.scrollAndZoomIntoView(nodes);
 }
 
 function onCurrentPage(node: BaseNode): boolean {

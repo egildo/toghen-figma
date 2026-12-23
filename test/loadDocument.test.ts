@@ -372,6 +372,43 @@ describe('LOAD_DOCUMENT: through the core', () => {
     assert.match(row.message, /^color\.bg is given the same value by "a\.tokens\.json", "b\.tokens\.json"/);
   });
 
+  it('refuses two different files of one path, which a drop from two folders gives, and names it', async () => {
+    const messages = setupFigmaMock();
+    const path = 'color.tokens.json';
+
+    await LOAD_DOCUMENT({
+      files: [
+        { path, text: base },
+        { path, text: brand },
+      ],
+      entry: [path, path],
+      name: 'color',
+    });
+
+    const message = String(posted(messages, 'ERROR')?.payload?.message);
+    assert.match(message, /"color\.tokens\.json"/);
+    assert.match(message, /2 different files .* choose the folder that holds them/i);
+    assert.equal(getState().resolver, null);
+  });
+
+  it('loads where files of one path hold the same text, or where nothing reads them', async () => {
+    const messages = setupFigmaMock();
+
+    await LOAD_DOCUMENT({
+      files: [
+        { path: 'system.resolver.json', text: system('base.tokens.json') },
+        { path: 'base.tokens.json', text: base },
+        { path: 'base.tokens.json', text: base },
+        { path: 'notes.json', text: '{}' },
+        { path: 'notes.json', text: '[]' },
+      ],
+      entry: 'system.resolver.json',
+    });
+
+    assert.equal(posted(messages, 'ERROR'), undefined);
+    assert.equal(value(messages, 'System.color.bg'), '#ffffff');
+  });
+
   it('reads the file an overrides map names instead, says so in reads, and reports a key that matched nothing', async () => {
     const messages = setupFigmaMock();
     const overrides = { 'base.tokens.json': 'brand.tokens.json', './unused.tokens.json': 'base.tokens.json' };

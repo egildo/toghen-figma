@@ -9,6 +9,7 @@ import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from './support/f
 import { READ_SELECTION_BINDINGS } from '../main/handlers/readSelectionBindings.js';
 import { COUNT_BOUND_LAYERS, SELECT_NODES } from '../main/handlers/boundLayers.js';
 import { PLAN_APPLY_BINDINGS } from '../main/handlers/planApplyBindings.js';
+import { setupDispatcher } from '../main/dispatcher.js';
 import { LOAD_CONVENTIONS } from '../main/handlers/loadConventions.js';
 import { stampWritten } from '../main/utils/tokenStamps.js';
 import { resetState } from '../main/runtimeState.js';
@@ -173,6 +174,26 @@ describe('COUNT_BOUND_LAYERS and SELECT_NODES', () => {
       [other.id],
     );
     assert.deepEqual(mock.calls('viewport.scrollAndZoomIntoView').at(-1)?.args[0], [other.id]);
+  });
+
+  it('leaves the selection alone, and says so, when none of the layers is on the page in view', async () => {
+    const mock = createFigmaMock().withPage('First').withPage('Second').install();
+    setupDispatcher();
+    const counted = figma.createFrame();
+    await figma.setCurrentPageAsync(figma.root.children[1]);
+    const mine = figma.createFrame();
+    figma.currentPage.selection = [mine];
+
+    await figma.ui.onmessage?.({ type: 'SELECT_NODES', payload: { ids: [counted.id, 'no-such-node'] } }, {} as OnMessageProperties);
+
+    assert.deepEqual(
+      figma.currentPage.selection.map((node) => node.id),
+      [mine.id],
+    );
+    const answer = posted(mock).at(-1)!;
+    assert.ok(answer.type === 'ERROR');
+    assert.equal(answer.payload.commandType, 'SELECT_NODES');
+    assert.match(answer.payload.message, /^None of these layers is on this page now/);
   });
 });
 

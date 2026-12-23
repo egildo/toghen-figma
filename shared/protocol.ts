@@ -275,6 +275,8 @@ export interface SelectionPayload {
   ids: string[];
   names: string[];
   count: number;
+  /** The page in view: a change of page arrives as a change of selection. */
+  pageId: string;
 }
 
 export interface AuditResultPayload {

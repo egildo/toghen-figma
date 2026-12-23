@@ -47,6 +47,14 @@ export class TgElement extends HTMLElement {
   connectedCallback() {
     if (!this._bound) {
       this._bound = true;
+      this.addEventListener('compositionstart', () => {
+        this._composing = true;
+      });
+      this.addEventListener('compositionend', () => {
+        this._composing = false;
+        // Not at once: Firefox tells of the last letter after the end, and a redraw before it would lose that letter.
+        setTimeout(() => this.update(this._state));
+      });
       this.setup?.();
     }
     if (this._state) this.update(this._state);
@@ -61,9 +69,13 @@ export class TgElement extends HTMLElement {
    * What a person typed or ticked is not in the state, so it is carried across
    * by id; so are focus and the caret. An input whose value the state owns says
    * so with `data-controlled`, and keeps the value the markup gives it.
+   *
+   * Nothing is replaced while a dead key or an input method is composing: the
+   * browser would write its letters into the new input beside those it holds.
+   * The end of the composition draws what waited.
    */
   patch(html, target = this) {
-    if (target._html === html) return;
+    if (this._composing || target._html === html) return;
     target._html = html;
 
     const kept = new Map();

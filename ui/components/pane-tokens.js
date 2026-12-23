@@ -21,7 +21,7 @@ import { TgElement, define } from './base.js';
 import { callout, chip, dot, icon } from '../markup.js';
 import { countOf, escAttr, escHtml, formatClock } from '../format.js';
 import { getState, setState } from '../state.js';
-import { inspect } from '../inspect.js';
+import { inspect, inspectIfShowing } from '../inspect.js';
 import { send } from '../commandBus.js';
 
 const COLUMN = 200;
@@ -69,23 +69,22 @@ export function tokenModel(state) {
   const base = new Map();
   for (const token of byPath.values()) base.set(token.path, dotOfReport(token.report));
 
-  // Upstream: it agrees, and something it points to, at any distance, has drifted.
+  // Upstream: it agrees, and something it points to, at any distance, has drifted. Walked from the drifted tokens to
+  // those that refer to them, each met once, since contexts together may point both ways. Each keeps the token it was
+  // met from: the one it points to on the way to the drift.
   const upstream = new Map();
-  const driftsUpstream = (path, seen = new Set()) => {
-    if (upstream.has(path)) return upstream.get(path);
-    if (seen.has(path)) return false;
-    seen.add(path);
-    const refs = byPath.get(path)?.graph?.references ?? [];
-    const answer = refs.some((ref) => base.get(ref) === 'drifted' || driftsUpstream(ref, seen));
-    upstream.set(path, answer);
-    return answer;
-  };
+  const met = [...byPath.keys()].filter((path) => base.get(path) === 'drifted');
+  for (const path of met) {
+    for (const from of byPath.get(path)?.graph?.referencedBy ?? []) {
+      if (upstream.has(from)) continue;
+      upstream.set(from, path);
+      met.push(from);
+    }
+  }
   for (const token of byPath.values()) {
     const own = base.get(token.path);
-    token.dot = own === 'none' && driftsUpstream(token.path) ? 'upstream' : own;
-    if (token.dot === 'upstream') {
-      token.upstreamOf = (token.graph?.references ?? []).find((ref) => base.get(ref) === 'drifted' || upstream.get(ref));
-    }
+    token.dot = own === 'none' && upstream.has(token.path) ? 'upstream' : own;
+    if (token.dot === 'upstream') token.upstreamOf = upstream.get(token.path);
   }
 
   const counts = { total: byPath.size, drifted: 0, absent: 0, unread: 0 };
@@ -313,7 +312,9 @@ function edges(token, boundLayers) {
       ? '<span class="faint">no variable to be bound to</span>'
       : !bound
         ? '<span class="faint">counting…</span>'
-        : `<span class="inline">${icon('layer', 'sm')}${countOf(bound.ids.length, 'layer')} on this page</span>`,
+        : bound.failed
+          ? '<span class="faint">could not count</span>'
+          : `<span class="inline">${icon('layer', 'sm')}${countOf(bound.ids.length, 'layer')} on this page</span>`,
   ]);
   return `<table class="tg-table edges" data-density="dense"><tbody>${rows.map(([label, value]) => `<tr><th scope="row">${label}</th><td>${value}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -385,6 +386,35 @@ function column(node, label, trail, index, model, open, inPlace, width, boundLay
   );
 }
 
+/** The tokens the search and the Differences filter leave. */
+function visibleTokens(state, model) {
+  const query = state.tokensQuery.trim().toLowerCase();
+  let visible = [...model.byPath.values()];
+  if (query)
+    visible = visible.filter(
+      (token) => token.path.toLowerCase().includes(query) || String(defaultValue(token, model)).toLowerCase().includes(query),
+    );
+  if (state.inspectOnlyDifferences) visible = visible.filter((token) => token.report && ATTENTION.has(token.report.state));
+  return visible;
+}
+
+/**
+ * Opens the pane on one token, wherever it is and whichever pane asks: a filter that hides it is cleared, and the pane
+ * looks if it holds no picture.
+ */
+export function goToToken(path) {
+  const state = getState();
+  const shown = visibleTokens(state, tokenModel(state)).some((token) => token.path === path);
+  setState({
+    popover: null,
+    tokensTrail: ancestorsOf(path),
+    inspectOpenPath: path,
+    ...(shown ? {} : { tokensQuery: '', inspectOnlyDifferences: false }),
+    activePanel: 'tokens',
+  });
+  inspectIfShowing();
+}
+
 /* ── The element ──────────────────────────────────────────────────────── */
 
 class TgPaneTokens extends TgElement {
@@ -411,7 +441,7 @@ class TgPaneTokens extends TgElement {
       const open = getState().inspectOpenPath;
       setState({ tokensTrail: trail, inspectOpenPath: open && ancestorsOf(open).join() === trail.join() ? open : null });
     });
-    this.on('click', '[data-goto]', (link) => this.goTo(link.dataset.goto));
+    this.on('click', '[data-goto]', (link) => goToToken(link.dataset.goto));
     this.on('click', '[data-action="copy-path"]', () => copyText(relative(getState().inspectOpenPath ?? '')));
     this.on('click', '[data-select-ids]', (button) =>
       send({ type: 'SELECT_NODES', payload: { ids: JSON.parse(button.dataset.selectIds) } }),
@@ -439,17 +469,6 @@ class TgPaneTokens extends TgElement {
         inspectOpenPath: activated && getState().inspectOpenPath === path ? null : path,
       });
     }
-  }
-
-  /** Opens the browser on one token, wherever it is, clearing a filter that hides it. */
-  goTo(path) {
-    const shown = this.visible?.some((token) => token.path === path);
-    setState({
-      tokensTrail: ancestorsOf(path),
-      inspectOpenPath: path,
-      ...(shown ? {} : { tokensQuery: '', inspectOnlyDifferences: false }),
-      activePanel: 'tokens',
-    });
   }
 
   update(state) {
@@ -481,14 +500,7 @@ class TgPaneTokens extends TgElement {
       : `<header class="tokens-head"><div class="controls">${controls}${lookAgain}</div><div class="counts">${counts}<span class="looked">${looked}</span></div></header>`;
 
     // What is shown: the query and the Differences filter narrow the tokens first.
-    const query = state.tokensQuery.trim().toLowerCase();
-    let visible = [...model.byPath.values()];
-    if (query)
-      visible = visible.filter(
-        (token) => token.path.toLowerCase().includes(query) || String(defaultValue(token, model)).toLowerCase().includes(query),
-      );
-    if (state.inspectOnlyDifferences) visible = visible.filter((token) => token.report && ATTENTION.has(token.report.state));
-    this.visible = visible;
+    const visible = visibleTokens(state, model);
 
     if (!state.tokenGraph && !state.inspection) {
       this.trail = [];
@@ -498,9 +510,11 @@ class TgPaneTokens extends TgElement {
     if (visible.length === 0) {
       this.trail = [];
       const why = state.inspectOnlyDifferences
-        ? state.inspection
-          ? 'Nothing differs.'
-          : 'Nothing has been compared yet. Look again to compare the document with Figma.'
+        ? !state.inspection
+          ? 'Nothing has been compared yet. Look again to compare the document with Figma.'
+          : state.tokensQuery.trim()
+            ? 'No token matches.'
+            : 'Nothing differs.'
         : 'No token matches.';
       this.patch(`${head}<p class="empty-line">${why}</p>`);
       return;

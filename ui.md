@@ -130,6 +130,9 @@ because the command line is how a document may also arrive.
   files are there for its references. With none, every picked file is a token
   file, and the list in pick order is the entry: one collection, a later file
   winning. The card says which, and numbers the token files.
+- **Two files of one name**, dropped or chosen from different folders, keep no
+  path to tell them apart. When their texts differ and the load reads that name,
+  it is refused, naming it, and says to choose the folder that holds them.
 - **The collection's name**, for token files only: an editable field, starting
   at the folder's name for a folder pick, or the first file's name without its
   extensions for a flat one (`brand.tokens.json` gives `brand`). The plugin
@@ -155,7 +158,7 @@ can be changed and Load pressed again.
   (`components/overrides-table.js`), *ref as written* and *file read*, one row
   per reference the map sent elsewhere, then one row per key that matched
   nothing, marked as a problem with the map's target in its words (R4). The
-  Build pane will draw its map, of Figma objects, with the same table.
+  Build pane draws its map, of Figma objects, with the same table.
 - **Collections it makes:** names and modes, a modifier's and a part axis's
   named as such. Not compared with Figma: that is Sync's.
 - **Source:** the files the document came from with **Replace…**, which opens
@@ -196,9 +199,9 @@ down:
   collections were read.
 - **Sync:** Variables and Styles, Plan and Execute each; Export with one
   context picker per modifier that has more than one context, each starting at
-  the modifier's default and on screen before Export runs (R10), and
-  `$extensions`. The pickers come from the document's modifiers; a part axis has
-  no picker. Export has not been checked against part collections.
+  the modifier's default, again with each document loaded, and on screen before
+  Export runs (R10), and `$extensions`. The pickers come from the document's
+  modifiers; a part axis has no picker. Export has not been checked against part collections.
 
 ### Tokens
 
@@ -210,6 +213,9 @@ looks when the pane is opened, not on load.
 
 The header holds the search (path or value), the **Differences** filter and
 the look-again button, then the counts: total, drifted, absent, not inspected.
+A link to a token, from Apply, the drift popover or another token, clears a
+search or a filter that would hide it, and Sync's count of drifted tokens clears
+the search as it turns **Differences** on.
 
 The body is a **browser of columns**, Finder-style. The first column is the
 document under its own name, listing the top groups; opening a group opens its
@@ -231,7 +237,9 @@ holds a one-sentence callout when the token is not current, the table
 of modes (document beside Figma, swatches, the drifted value in amber), and
 the edges: the variable it lives in, what it points to and what points to it
 (each a link that moves the browser there), its CSS name,
-and how many layers on this page are bound to it. Then **Select bound layers**,
+and how many layers on this page are bound to it (*could not count* when the
+count failed, until the next look). The count is asked again after a run, a
+component build and a change of page. Then **Select bound layers**,
 **Copy path**, and the words "revert needs a pin", since putting a value back
 needs the pin model, which is not built (R8: no dead button). Narrow, when the
 parent column has become a spine, the groups beside the open one are listed
@@ -264,7 +272,8 @@ the one binding and executes it, and both reports go to the result surface (R2).
 The pane acts from a standing picture only through the surface, which R15
 allows. A property the conventions read that has no field row keeps a row of its
 own, so its Bind is not lost. After any run, the pane in front reads its layers
-again.
+again, a command line's run of files once, at its end; and with the scope on
+Page, after a change of page.
 
 Below the rows, Apply's command group (R3): **Tokens**, a field with every
 token's and group's path as suggestions, and under it what the query names (*a
@@ -277,11 +286,16 @@ and that Apply writes no stamp, so on a component a file built what it wrote
 reads as drift at the next build; then Plan and Execute on the scope.
 **Plan** sends `PLAN_APPLY`; the plan, named `apply plan`, goes to the result
 surface, one row per layer and field, each value written in place of a binding
-naming its context before Execute.
+naming its context before Execute. **Execute** is on only while the settings on
+screen are the ones the plan was made with (R10): another token, field, scope or
+kind turns it off, and putting it back turns it on. A change of Figma's selection
+does not: the plan names its layers.
 
 At the foot, the conventions card: the file and its patterns with **Audit**
 and **Replace…** (or **Load…**), then *Bind what the patterns match* and
 *Scaffold missing variables, then bind*, each Plan and Execute, on the scope.
+Their Execute follows the scope the same way, and another conventions file turns
+it off. A file that does not load leaves the last one's name and patterns.
 
 ### Build
 
@@ -351,8 +365,11 @@ is published and its update accepted here, which the plugin cannot see. Headed
 **The overrides map** for Build, drawn with the table Load's map uses, *name as
 written* beside *used instead*, and held in the lock's record. Its editing is
 deliberately small: **Remove** at the end of each row, and one row of two fields
-and **Add** below. To change an entry, remove it and add it again; the map is
-sent whole on each change (`SET_BUILD_OVERRIDES`).
+and **Add** below, off until the lock has been read. To change an entry, remove
+it and add it again; the map is sent whole on each change
+(`SET_BUILD_OVERRIDES`), and drawn as it is sent, so the next change starts from
+it, and the answer to an earlier one does not undo it. If it cannot be saved, the
+lock is read again.
 
 **Add a .kdl file** takes a picked or dropped component file or blueprint; one
 that does not read is refused, with every problem in the result surface (R13).
@@ -366,8 +383,11 @@ below them.
 One row function for every plan type, the audit, and the component report
 (R14): a kind column 44px wide (9px mono: `CREATE` green, `UPDATE` and
 `PATCH` quiet, `SKIP` amber or grey when the reason is `unchanged`, `BREAK`
-and `FAIL` red, `WARN` amber, `NOTE` grey), the path, and the reason on the
-right. A path keeps its right end, the leaf: its cell is laid out right to left
+and `FAIL` red, `WARN` amber, `NOTE` grey), the path, and a short reason on
+the right. A `SKIP`'s reason is a sentence, unless it is `unchanged` or
+`drifted`, so it goes whole on the second line; it is a problem in a sync plan,
+and routine in the others, which skip a row for each layer and field a token
+does not reach. A path keeps its right end, the leaf: its cell is laid out right to left
 so the ellipsis falls at the start (R12). A row reporting a problem has a 2px
 gutter, a ground of its tone, and its message whole on a second line (R4).
 
@@ -376,6 +396,13 @@ the token and `bound`, or `value in` the context it is written in; where a field
 or part of it, is written as its value, the plan's line saying so is the row's
 message, and the row counts under the *written as a value* chip rather than
 *update*.
+
+A component run draws one row for each of its steps (R14), a new artboard's
+saying how many layers it makes. Two kinds have no row of their own, since the
+report already says them: a `LEAVE` is a `NOTE`, and an `OVERWRITE` a `WARN`. A
+layer removed from an artboard goes with whatever a person put in it, so it is a
+`BREAK` row; one removed from a member is an `UPDATE` row, counted as *delete*.
+The header says `written` only when a step wrote something (R11).
 
 A person's copy of something Toghen wrote is one row: a variable's or a
 style's is a `SKIP` whose reason says whose copy it is and that it was left
@@ -415,7 +442,10 @@ to does not agree), and three actions at most: **Open in Tokens**, **Select the
 n layers** (bound on this page), and *Put the document's value back*, disabled
 until the pin model exists. It takes focus as it opens. It closes on Escape, on
 a click outside, and when the pane in front changes; closed by Escape or its own
-button, it gives focus back to the dot that opened it.
+button, it gives focus back to the dot that opened it. It also closes when what
+it says may no longer be so (R11): when a document loads, a new look answers, a
+run or a component build has written, or Figma's page changes. Nothing gives
+focus back then.
 
 ---
 
@@ -542,8 +572,9 @@ text, `escAttr` for an attribute). A container replaces its markup only when the
 string changed, and carries across what a person typed, ticked and where the
 caret was, by id, and which control had focus, by what names it
 (`TgElement.patch`); an input whose value the state owns says so with
-`data-controlled`. Listeners are delegated, because rows are replaced on every
-change that matters.
+`data-controlled`. While a dead key or an input method is composing a letter,
+nothing is replaced; the end of the composition draws what waited. Listeners are
+delegated, because rows are replaced on every change that matters.
 
 | Element or helper | File | What it draws |
 |---|---|---|
@@ -561,6 +592,8 @@ change that matters.
 
 `ui/state.js` keeps one object; `setState(patch)` merges and renders,
 `showResults(source, patch)` replaces what the surface shows and opens it.
+A patch that clears `errorMessage` and names no `status` takes `error` back to
+`idle`, so the bar never says "error" with nothing to say (R11).
 `null` is never "fine": `syncState: null` is "not asked yet", `inspection:
 null` is "nobody has looked", `templates: null` is "not read yet", and each is
 drawn as such.
@@ -570,6 +603,7 @@ drawn as such.
   // The document, from DOCUMENT_LOADED / DOCUMENT_STATE
   documentLoaded, documentName, documentDescription, documentVersion,
   tokenCount, styleCount, modifiers, modes, modifierDefaults, defaultMode,
+  exportContexts,          // modifier → the context picked for Export; none is its default
   docCollections,          // what a variable sync would build
   fileName, loadedAt,      // loadedAt only when this window saw the load
   composition,             // what the load read and how; the Load pane's picture
@@ -582,28 +616,30 @@ drawn as such.
   inspection, inspecting,  // CORRESPONDENCE: where each token stands
   tokensTrail,             // the open columns; null follows attention
   tokensQuery, inspectOpenPath, inspectOnlyDifferences,
-  boundLayers,             // variable name → BOUND_LAYERS; null while asked
+  boundLayers,             // variable name → BOUND_LAYERS; null while asked, `failed` when the count was not made
 
   // Apply
   selectionScope, selectionBindings, selectionReading, pendingBind,
   applyTokens, applyField, applyKinds,  // the token query, the field for one token, the kinds
-  conventionsLoaded, conventionCount, conventionsFileName, auditResult,
+  conventionsLoaded, conventionCount, conventionsFileName, conventionsPicked, auditResult,
 
   // Build
   templates, templatesOpen, pendingBuild,
   lock,                    // LOCK: the libraries and Build's overrides map
+  overridesWaiting,        // how many edits of that map wait for an answer; it stays as edited until none does
   needs, needsLooking,     // NEEDS by blueprint name; no entry is "not looked"
 
 
   // Commands and the result surface
   status, plan, planAt, progress, lastResult, componentResult,
+  planAsked,               // what the Apply pane asked its plan with; its Execute compares it with the settings
   resultsSource, resultsOrigin, resultsAt, resultsCollapsed,
   resultsFilter, resultsShowAll, resultsExecute, allowBreaking,
 
   commandLine,             // { phase, at }: an observed event
   popover,                 // { path, x, y, panel } or null
   windowMode,              // 'narrow' | 'wide', from WINDOW_MODE
-  activePanel, errorMessage, selection,
+  activePanel, errorMessage, selection, pageId,
 }
 ```
 

@@ -43,7 +43,7 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 | `PLAN_APPLY` | `{ tokens, field?, scope, kinds }` | Plan Apply: a token or a group's tokens on the layers of `kinds` (`'frames' \| 'instances' \| 'components'`) in `scope`. Answered by `PLAN_READY`, `planType: 'apply'`. See [Apply a token to layers](#apply-a-token-to-layers) |
 | `EXECUTE_APPLY` | — | Execute the apply plan, through the field writer; no stamp is written |
 | `READ_SELECTION_BINDINGS` | `{ scope }` | Read what the selected layers (or the page, or the file) are bound to, property by property |
-| `SELECT_NODES` | `{ ids }` | Select these layers on the current page and bring them into view. Answered by the `SELECTION_CHANGED` the new selection raises |
+| `SELECT_NODES` | `{ ids }` | Select these layers on the current page and bring them into view. Answered by the `SELECTION_CHANGED` the new selection raises; when none of them is on that page, by an `ERROR`, and the selection stays as it was |
 | `COUNT_BOUND_LAYERS` | `{ variableName }` | Find the layers on the **current page** bound to the variables of that name |
 | `GET_TEMPLATES` | — | Ask which component files are kept in this file |
 | `KEEP_TEMPLATE` | `{ fileName, text, replaces? }` | Keep a component file in this file, under its component's name. A file that does not read is refused with its problems. `replaces` names a kept template the file takes the place of, when its component's name differs |
@@ -91,7 +91,7 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 | `LOCK` | `Lock` | The lock, as stored. Answers `GET_LOCK`, and follows every discovery, pick, forget, write and change of the overrides map |
 | `NEEDS` | `NeedsPayload` | What a look found of one blueprint's needs, dated. Answers `LOOK_UP_NEEDS` |
 | `LIBRARY_KEYS_READ` | `LibraryKeys` | What a library file says of its own keys. Answers `LIBRARY_KEYS` |
-| `SELECTION_CHANGED` | `{ ids, names, count }` | Selection changed, or answered by `GET_SELECTION` |
+| `SELECTION_CHANGED` | `{ ids, names, count, pageId }` | Selection changed, or answered by `GET_SELECTION`. A change of page raises it too, and `pageId`, the page in view, says so |
 | `COMPONENTS_FINISHED` | `{ removed: string[], moved: string[], notes: string[] }` | Answer to `FINISH_COMPONENTS`: the strays removed (`removed "x" (id)`, and `; its copy "x" (id) keeps no stamp` where a person had copied one), the sets and artboards with no source removed (`removed the set "Gone" (12:3) from page "Old"`), the sets moved (`moved "Dot" to 0, 7381`), and notes (a set moved by hand that overlaps something; a dry run's restack lines, `page "Components": a run would restack "B", "C"` naming the sets that would move at today's sizes, with no positions, and `page "Components": "H" was moved by hand and would be left where it is`; or `page "Old" holds nothing now; it is left as it is`) |
 | `COMPONENTS_CHECKED` | `{ files: number, strays?: string[], orphans?: string[] }` | Answer to `CHECK_COMPONENTS` when no file has a problem; otherwise it is an `ERROR` with `problems`. `files` is how many were checked. `strays`, the members outside any set, one breaking line each, and `orphans`, the sets and artboards no file declares (with `prune` only), are present when there are some; unless the check was for a dry run or `allowBreaking`, they are `problems` instead |
 | `COMPONENT_RUN` | `{ component: string, report: CompactReport }` | Answer to `RUN_COMPONENT`: the engine's `Report` with each step summarised (`CompactReport`, described under *The engine, stored in the file*). A run the engine stopped arrives as `ERROR` with `problems` |
@@ -163,7 +163,7 @@ would build beside what the file holds. `loaded: false` says "there is no docume
 
 ### The load
 
-`LOAD_DOCUMENT` calls `load(entry, { read, name, overrides })` from `@toghen/lib` ([its reference](https://codeberg.org/Toghen/lib/src/branch/main/reference.md)), with `read` a lookup among `files` by `path`. The plugin reads no file itself: a file that is not among them is the core's error, naming the reference and the document that holds it. The document `load` returns is built into a `Resolver` as before. Every failure, the core's or the resolver's, is an `ERROR` with `INVALID_DOCUMENT` and the message as thrown: a file that is neither a resolver document nor a token file is named in the core's words (`… points to no group of tokens in "list.json"`, `… is not JSON`).
+`LOAD_DOCUMENT` calls `load(entry, { read, name, overrides })` from `@toghen/lib` ([its reference](https://codeberg.org/Toghen/lib/src/branch/main/reference.md)), with `read` a lookup among `files` by `path`. The plugin reads no file itself: a file that is not among them is the core's error, naming the reference and the document that holds it. So is a file that is there more than once, under one `path` with different texts; copies with one text are one file. The document `load` returns is built into a `Resolver` as before. Every failure, the core's or the resolver's, is an `ERROR` with `INVALID_DOCUMENT` and the message as thrown: a file that is neither a resolver document nor a token file is named in the core's words (`… points to no group of tokens in "list.json"`, `… is not JSON`).
 
 ```typescript
 interface Composition {
@@ -945,6 +945,8 @@ The export carries the system's declared version at its root:
 - Pixels → `{ value, unit }` object
 - `VariableAlias` → `→ <target name>`, resolved through the optional third
   argument, which the caller supplies because only it holds the variable index
+- A composed colour, `{ color, opacity }` → each part read the same way, the opacity
+  as a percentage to two decimals: `→ ink at 60%`, `#ffffff at → fade`
 
 The alias case is checked **before** the type, and that ordering matters: an alias is an object with no `r`/`g`/`b`, so a COLOR variable pointed at another variable used to fall through to `clamp01(undefined ?? 0)` and read back as a confident `#000000`. It went unnoticed because the function had no production callers until the Tokens pane, which is also the one place in the plugin where a Figma value is shown to a person rather than compared, and therefore the one place a silently wrong value would be believed.
 
