@@ -545,8 +545,9 @@ text, `escAttr` for an attribute). A container replaces its markup only when the
 string changed, and carries across what a person typed, ticked and where the
 caret was, by id, and which control had focus, by what names it
 (`TgElement.patch`); an input whose value the state owns says so with
-`data-controlled`. Listeners are delegated, because rows are replaced on every
-change that matters.
+`data-controlled`. While a dead key or an input method is composing a letter,
+nothing is replaced; the end of the composition draws what waited. Listeners are
+delegated, because rows are replaced on every change that matters.
 
 | Element or helper | File | What it draws |
 |---|---|---|

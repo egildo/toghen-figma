@@ -57,6 +57,31 @@ const lookedAt = (time: string, drifted: number) => ({
 const planOf = (planType: string, drifted: number) => ({ planType, operations: [], summary: { drifted } });
 const syncLineOf = (html: string) => words(html).match(/In this Figma file.*?(?= Sync Variables)/)?.[0] ?? '';
 
+describe('a letter being composed, by a dead key or an input method, is left alone', () => {
+  it('redraws nothing until the composition ends, then what the state says', async () => {
+    const { TgElement } = await screen('components/base.js');
+    // The class itself: `make` replaces `patch`, which is what is tested here.
+    class Field extends TgElement {
+      update(typed: string) {
+        this.patch(`<input value="${typed}">`);
+      }
+    }
+    const field: any = new Field();
+    field.isConnected = true;
+    field.connectedCallback();
+    field.state = '';
+
+    fire(field, 'compositionstart', 'input');
+    field.state = '\u00b4';
+    assert.equal(field.innerHTML, '<input value="">', 'the input the letter is being composed into stays');
+    field.state = '\u00e9';
+    fire(field, 'compositionend', 'input');
+    assert.equal(field.innerHTML, '<input value="\u00e9">');
+    field.state = '\u00e9t';
+    assert.equal(field.innerHTML, '<input value="\u00e9t">');
+  });
+});
+
 describe('text in an attribute is escaped for an attribute', () => {
   const hostile = 'a" onmouseover="alert(1)" x="';
 
