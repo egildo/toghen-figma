@@ -17,7 +17,7 @@ import { card, chip, dot, icon, row } from '../markup.js';
 import { countOf, escAttr, escHtml, formatClock, formatDay } from '../format.js';
 import { send } from '../commandBus.js';
 import { getState, setState } from '../state.js';
-import { driftDot, tokenModel } from './pane-tokens.js';
+import { driftDot, goToToken, tokenModel } from './pane-tokens.js';
 import { applyFieldsFor } from '../../shared/components/fields.ts';
 
 const HEX = /^#[0-9a-f]{3,8}$/i;
@@ -303,12 +303,7 @@ class TgPaneApply extends TgElement {
       },
       true,
     );
-    this.on('click', '[data-goto]', (link) => {
-      const path = link.dataset.goto;
-      const segments = path.split('.');
-      segments.pop();
-      setState({ activePanel: 'tokens', tokensTrail: segments.map((_, i) => segments.slice(0, i + 1).join('.')), inspectOpenPath: path });
-    });
+    this.on('click', '[data-goto]', (link) => goToToken(link.dataset.goto));
     this.on('click', '[data-bind-node]', (button) => {
       setState({
         status: 'planning',

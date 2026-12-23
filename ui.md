@@ -213,6 +213,9 @@ looks when the pane is opened, not on load.
 
 The header holds the search (path or value), the **Differences** filter and
 the look-again button, then the counts: total, drifted, absent, not inspected.
+A link to a token, from Apply, the drift popover or another token, clears a
+search or a filter that would hide it, and Sync's count of drifted tokens clears
+the search as it turns **Differences** on.
 
 The body is a **browser of columns**, Finder-style. The first column is the
 document under its own name, listing the top groups; opening a group opens its

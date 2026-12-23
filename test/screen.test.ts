@@ -8,7 +8,7 @@
 
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { draw, fire, make, screen, sent, words } from './support/screen.js';
+import { draw, fire, make, mount, screen, sent, words } from './support/screen.js';
 
 let state: any;
 let sync: any;
@@ -326,6 +326,67 @@ describe('what was counted or opened on the file as it was goes when the file mo
     assert.notEqual(state.getState().boundLayers['color/c0'], undefined);
     receive('CORRESPONDENCE', drifted());
     assert.deepEqual(state.getState().boundLayers, {});
+  });
+});
+
+describe('a link into Tokens shows what it names, whatever was searched there', () => {
+  /** In front on `activePanel`, with a search standing in Tokens that hides every colour. */
+  const stage = (activePanel: string, patch = {}) => {
+    state.setState({
+      ...loaded({ inspection: lookedAt('10:00', 2) }),
+      activePanel,
+      inspecting: false,
+      tokenGraph: { modes: ['light'], tokens: [] },
+      tokensQuery: 'space',
+      inspectOnlyDifferences: false,
+      inspectOpenPath: null,
+      boundLayers: {},
+      popover: null,
+      ...patch,
+    });
+    sent.length = 0;
+  };
+  const drawn = () => draw('tg-pane-tokens', state.getState());
+
+  it("Apply's link, which also has the pane look", () => {
+    stage('apply', { inspection: null });
+    fire(mount('tg-pane-apply'), 'click', '[data-goto]', { dataset: { goto: 'ds.color.c0' } });
+    assert.deepEqual(
+      sent.map((command) => command.type),
+      ['INSPECT_CORRESPONDENCE'],
+    );
+    receive('CORRESPONDENCE', lookedAt('10:00', 2));
+    assert.match(drawn(), /data-open-token="ds\.color\.c0" aria-selected="true"/);
+  });
+
+  it("the popover's Open in Tokens", () => {
+    stage('sync', { popover: { path: 'ds.color.c0', x: 0, y: 0, panel: 'sync' } });
+    fire(mount('tg-popover'), 'click', '[data-action="open-in-tokens"]');
+    assert.equal(state.getState().popover, null);
+    assert.match(drawn(), /data-open-token="ds\.color\.c0" aria-selected="true"/);
+  });
+
+  it('a link in Tokens, which leaves a search that shows its token', () => {
+    stage('tokens', { tokensQuery: 'color' });
+    fire(mount('tg-pane-tokens'), 'click', '[data-goto]', { dataset: { goto: 'ds.color.c1' } });
+    assert.equal(state.getState().tokensQuery, 'color');
+    assert.match(drawn(), /data-open-token="ds\.color\.c1" aria-selected="true"/);
+  });
+
+  it("the Sync pane's count of drifted tokens", () => {
+    stage('sync');
+    fire(mount('tg-pane-sync'), 'click', '[data-action="open-drift"]');
+    assert.match(drawn(), /data-open-token="ds\.color\.c0"/);
+  });
+
+  it('and an empty browser says which of the two filters emptied it (R11)', () => {
+    const emptied = (patch: object) => {
+      stage('tokens', patch);
+      return words(drawn().match(/<p class="empty-line">.*?<\/p>/)?.[0] ?? '');
+    };
+    assert.equal(emptied({ inspectOnlyDifferences: true }), 'No token matches.');
+    assert.equal(emptied({ inspectOnlyDifferences: true, inspection: lookedAt('10:00', 0), tokensQuery: '' }), 'Nothing differs.');
+    assert.match(emptied({ inspectOnlyDifferences: true, inspection: null }), /^Nothing has been compared yet\./);
   });
 });
 

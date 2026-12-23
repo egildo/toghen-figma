@@ -60,6 +60,9 @@ Object.assign(globalThis, {
     activeElement: null,
   },
   CSS: { escape: (text: string) => text },
+  ResizeObserver: class {
+    observe() {}
+  },
 });
 
 /** A module of the screen, by its path under `ui/`. */
@@ -74,6 +77,15 @@ export function make(tag: string): any {
   return element;
 }
 
+/** One element with its `setup()` run. A part its own markup would hold is a blank element, the same one each time it is asked for. */
+export function mount(tag: string): any {
+  const element = make(tag);
+  const parts = new Map<string, Element>();
+  element.querySelector = (selector: string) => parts.get(selector) ?? parts.set(selector, new Element()).get(selector);
+  element.setup();
+  return element;
+}
+
 /** Draws one element from `state`, and returns its markup. */
 export function draw(tag: string, state: unknown): string {
   const element = make(tag);
@@ -81,9 +93,9 @@ export function draw(tag: string, state: unknown): string {
   return element.html;
 }
 
-/** An event of `type` on a node that matches `selector` and nothing else, as the element's delegated listeners see it. */
-export function fire(element: any, type: string, selector: string) {
-  const target = { closest: (asked: string) => (asked === selector ? target : null), dataset: {} };
+/** An event of `type` on a node that matches `selector` and nothing else, as the element's delegated listeners see it; `node` is what else the node holds. */
+export function fire(element: any, type: string, selector: string, node: object = {}) {
+  const target = { closest: (asked: string) => (asked === selector ? target : null), dataset: {}, ...node };
   for (const [listening, fn] of element.listeners) if (listening === type) fn({ type, target, preventDefault() {} });
 }
 

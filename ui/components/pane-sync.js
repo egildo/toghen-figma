@@ -230,7 +230,7 @@ class TgPaneSync extends TgElement {
         openPopover(drifted[0].path, link);
         return;
       }
-      setState({ activePanel: 'tokens', inspectOnlyDifferences: true });
+      setState({ activePanel: 'tokens', inspectOnlyDifferences: true, tokensQuery: '' });
       inspectIfShowing();
     });
   }

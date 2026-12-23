@@ -15,17 +15,11 @@ import { dot, icon } from '../markup.js';
 import { countOf, escAttr, escHtml } from '../format.js';
 import { send } from '../commandBus.js';
 import { getState, setState } from '../state.js';
-import { inspectIfShowing } from '../inspect.js';
-import { tokenModel } from './pane-tokens.js';
+import { goToToken, tokenModel } from './pane-tokens.js';
 
 const WIDTH = 316;
 const HEX = /^#[0-9a-f]{3,8}$/i;
 const relative = (path) => path.slice(path.indexOf('.') + 1);
-const ancestorsOf = (path) => {
-  const segments = path.split('.');
-  segments.pop();
-  return segments.map((_, index) => segments.slice(0, index + 1).join('.'));
-};
 
 /** What opened the popover, which takes focus back when it closes. */
 let opener = null;
@@ -83,11 +77,7 @@ class TgPopover extends TgElement {
     });
 
     this.on('click', '[data-action="close"]', () => close(true));
-    this.on('click', '[data-action="open-in-tokens"]', () => {
-      const path = getState().popover.path;
-      setState({ popover: null, activePanel: 'tokens', tokensTrail: ancestorsOf(path), inspectOpenPath: path });
-      inspectIfShowing();
-    });
+    this.on('click', '[data-action="open-in-tokens"]', () => goToToken(getState().popover.path));
     this.on('click', '[data-action="select-layers"]', (button) => {
       send({ type: 'SELECT_NODES', payload: { ids: JSON.parse(button.dataset.ids) } });
       close(true);
