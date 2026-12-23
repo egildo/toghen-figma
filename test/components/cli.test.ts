@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,6 +81,29 @@ describe('the command', () => {
     assert.equal(run.status, 1);
     assert.match(run.stderr, /^missing\.component\.kdl cannot be read: /m);
     assert.equal(run.stdout, '');
+  });
+
+  it('goes on to its end, in silence, when what reads its output has closed', { timeout: 60_000 }, async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'toghen-pipe-'));
+    writeFileSync(join(dir, 'space.tokens.json'), JSON.stringify({ space: { $type: 'dimension', $value: { value: 8, unit: 'px' } } }));
+    // A property wired in one member of two is a warning, on standard error, and the exit code stays 0.
+    writeFileSync(
+      join(dir, 'tag.component.kdl'),
+      'component Tag\nproperties {\n    VARIANT Size small large\n    TEXT Label default="x"\n}\nguard small { is (input)Size small }\n' +
+        'FRAME Tag layoutMode=VERTICAL itemSpacing="{space}" {\n    when small {\n        TEXT Text characters=(property)Label\n    }\n}\n',
+    );
+    const args = [fileURLToPath(new URL('../../cli/bin.mjs', import.meta.url)), 'check', 'space.tokens.json', 'tag.component.kdl'];
+    // `| head`, and `2>&1 | head`, which closes both.
+    for (const both of [false, true]) {
+      const child = spawn(process.execPath, args, { cwd: dir });
+      t.after(() => child.kill());
+      child.stdout.destroy();
+      let said = '';
+      if (both) child.stderr.destroy();
+      else child.stderr.on('data', (chunk) => (said += chunk));
+      assert.deepEqual(await once(child, 'close'), [0, null], said);
+      assert.match(said, both ? /^$/ : /^tag\.component\.kdl:4:5 warning: .*is wired to nothing in this member\n$/);
+    }
   });
 
   it('reads paths from the directory it runs in, not the one a package manager was started in', () => {

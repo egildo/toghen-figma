@@ -2067,6 +2067,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A `.figcraft` file may be reached through a link.** The session is given the folder the file is in, beside the folder of the link. A library that is the target through a link is named as the target. *Rejected:* following links in every path, which would rename a library in the lock and point an enabled one somewhere else.
 - **FigCraft 0.21.0's own UI kit is a library.** What a file copied from it was read as the file's own. An `easing` variable, new in 0.21.0, has its type's name in what the run says of it.
 - **A headless FigCraft ended by a signal says which**, `mcp ended (SIGKILL)`, where it said `exit null`.
+- **A reader that closes early, `… | head`, stops nothing.** The command ended with a stack trace, `write EPIPE`, and a real run stopped where it was. It now goes on to its end, and its exit code is the run's.
 - **A command named `toString`** is an unknown command, not a stack trace.
 - **`ws` is 8.23.0 or later**, for an advisory on pings, and Figma's typings are 1.143.0.
 - **The build ships its notices.** `dist/THIRD-PARTY-LICENSES.txt` holds the licence of every package esbuild lists in the bundles, and the build stops on one with none. The build keeps the `/*! … */` comments of the design system's stylesheet, where its fonts will carry theirs. The leak check fails when either is missing.
