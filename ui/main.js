@@ -107,7 +107,15 @@ function initResponses() {
         setState({ figmaCollections: response.payload, collectionsAt: new Date().toISOString() });
         break;
       case 'CONVENTIONS_LOADED':
-        setState({ conventionsLoaded: true, conventionCount: response.payload.count, status: 'idle', errorMessage: null });
+        setState({
+          conventionsLoaded: true,
+          conventionCount: response.payload.count,
+          conventionsFileName: getState().conventionsPicked,
+          // A plan made from the patterns before is not one these would make.
+          planAsked: null,
+          status: 'idle',
+          errorMessage: null,
+        });
         break;
       case 'PLAN_READY': {
         // The Apply pane's one-click Bind: its plan is on the surface, and its Execute follows.
@@ -236,6 +244,7 @@ function initResponses() {
         // `inspecting` is cleared whatever failed: a latch only one path can
         // release is a latch that eventually sticks on "looking…". A count that failed is
         // marked rather than dropped, or the Tokens pane would ask for it again at once, for ever.
+        const { commandType } = response.payload;
         const counts = Object.entries(getState().boundLayers).map(([name, bound]) => [name, bound ?? { ids: [], failed: true }]);
         setState({
           status: 'error',
@@ -245,7 +254,9 @@ function initResponses() {
           pendingBind: null,
           pendingBuild: null,
           needsLooking: null,
-          ...(response.payload.commandType === 'COUNT_BOUND_LAYERS' ? { boundLayers: Object.fromEntries(counts) } : {}),
+          ...(commandType === 'COUNT_BOUND_LAYERS' ? { boundLayers: Object.fromEntries(counts) } : {}),
+          // The plan before a Plan that failed is still held, and it is not what was asked.
+          ...(commandType.startsWith('PLAN_') ? { planAsked: null } : {}),
         });
         break;
       }

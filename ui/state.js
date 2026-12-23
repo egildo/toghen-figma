@@ -75,10 +75,14 @@ const initialState = {
   conventionsLoaded: false,
   conventionCount: 0,
   conventionsFileName: null,
+  /** The conventions file picked last, which gives the one above its name once it has loaded. */
+  conventionsPicked: null,
   auditResult: null,
 
   status: 'idle',
   plan: null,
+  /** What the Apply pane asked its last plan with, as JSON: its Execute is on only while its settings would ask the same. */
+  planAsked: null,
   /** When `plan` was made, so the drift note can pick the more recent check. */
   planAt: null,
   progress: { completed: 0, total: 0, label: '' },

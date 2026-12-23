@@ -418,6 +418,106 @@ describe("Export's context pickers show the context the export takes (R10)", () 
   });
 });
 
+describe("Apply's Execute runs the plan the settings on screen would ask for, and no other (R10)", () => {
+  const on = (action: string) => {
+    const button = draw('tg-pane-apply', state.getState()).match(new RegExp(`<button[^>]* data-action="${action}"[^>]*>`))?.[0];
+    assert.ok(button, `no button ${action}`);
+    return !button.includes(' disabled');
+  };
+  /** Presses Plan as a person does, and answers it. */
+  const plan = (action: string, planType: string) => {
+    fire(mount('tg-pane-apply'), 'click', `[data-action="${action}"]`);
+    receive('PLAN_READY', planOf(planType, 0));
+  };
+  const settings = {
+    activePanel: 'apply',
+    status: 'idle',
+    plan: null,
+    planAsked: null,
+    pendingBind: null,
+    selectionScope: 'selection',
+    applyTokens: 'space.sm',
+    applyField: '',
+    applyKinds: ['frames', 'instances', 'components'],
+    conventionsLoaded: true,
+    tokenGraph: {
+      modes: ['light'],
+      tokens: ['ds.space.sm', 'ds.space.md'].map((path) => ({
+        path,
+        type: 'dimension',
+        valueByMode: { light: '4px' },
+        references: [],
+        referencedBy: [],
+      })),
+    },
+  };
+
+  const before = (change: object) => Object.fromEntries(Object.keys(change).map((key) => [key, (settings as any)[key]]));
+  for (const [what, change] of Object.entries({
+    token: { applyTokens: 'space.md' },
+    field: { applyField: 'width' },
+    scope: { selectionScope: 'file' },
+    kinds: { applyKinds: ['frames'] },
+  }))
+    it(`the ${what} changed since Plan turns it off, and changed back turns it on`, () => {
+      state.setState({ ...loaded({}), ...settings });
+      plan('plan-apply', 'apply');
+      assert.equal(on('execute-apply'), true);
+      state.setState(change);
+      assert.equal(on('execute-apply'), false);
+      state.setState(before(change));
+      assert.equal(on('execute-apply'), true);
+    });
+
+  for (const [planAction, executeAction, planType] of [
+    ['plan-bind', 'execute-bind', 'apply_bindings'],
+    ['plan-scaffold', 'execute-scaffold', 'scaffold'],
+  ])
+    it(`${executeAction}: another scope, or other conventions, turns it off`, () => {
+      state.setState({ ...loaded({}), ...settings });
+      plan(planAction, planType);
+      assert.equal(on(executeAction), true);
+      state.setState({ selectionScope: 'page' });
+      assert.equal(on(executeAction), false);
+      state.setState({ selectionScope: 'selection' });
+      assert.equal(on(executeAction), true);
+      receive('CONVENTIONS_LOADED', { count: 2 });
+      assert.equal(on(executeAction), false);
+    });
+
+  it('a Plan that fails leaves Execute off, and not on for the plan before it', () => {
+    state.setState({ ...loaded({}), ...settings });
+    plan('plan-apply', 'apply');
+    state.setState({ applyTokens: 'space.md' });
+    fire(mount('tg-pane-apply'), 'click', '[data-action="plan-apply"]');
+    receive('ERROR', { message: 'The page could not be read', commandType: 'PLAN_APPLY' });
+    assert.equal(on('execute-apply'), false);
+  });
+
+  it("a one-click Bind's plan, of one layer, is not the one the conventions' Execute runs", () => {
+    state.setState({ ...loaded({}), ...settings });
+    fire(mount('tg-pane-apply'), 'click', '[data-bind-node]', { dataset: { bindNode: '1:1', bindProperty: 'paddingLeft' } });
+    receive('PLAN_READY', planOf('apply_bindings', 0));
+    receive('ERROR', { message: 'The layer is gone', commandType: 'EXECUTE_APPLY_BINDINGS' });
+    assert.equal(on('execute-bind'), false);
+  });
+
+  it('a conventions file that does not load leaves its name off the one still loaded (R11)', () => {
+    state.setState({ ...loaded({}), ...settings });
+    const pane = mount('tg-pane-apply');
+    const pick = (name: string) => {
+      const input = pane.querySelector('#conventions-file');
+      input.files = [{ name, text: '[]' }];
+      fire(input, 'change', 'input');
+    };
+    pick('good.json');
+    receive('CONVENTIONS_LOADED', { count: 12 });
+    pick('bad.json');
+    receive('ERROR', { message: 'Conventions file must be a JSON array.', commandType: 'LOAD_CONVENTIONS' });
+    assert.match(words(draw('tg-pane-apply', state.getState())), /good\.json 12 patterns/);
+  });
+});
+
 describe('the popover takes focus when it opens and gives it back when it closes', () => {
   it('to the dot that opened it', async () => {
     const { openPopover } = await screen('components/popover.js');

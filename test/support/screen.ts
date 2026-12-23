@@ -63,6 +63,15 @@ Object.assign(globalThis, {
   ResizeObserver: class {
     observe() {}
   },
+  /** Reads a file given as `{ name, text }`, at once. */
+  FileReader: class {
+    result = '';
+    onload() {}
+    readAsText(file: { text: string }) {
+      this.result = file.text;
+      this.onload();
+    }
+  },
 });
 
 /** A module of the screen, by its path under `ui/`. */

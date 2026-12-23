@@ -285,11 +285,16 @@ and that Apply writes no stamp, so on a component a file built what it wrote
 reads as drift at the next build; then Plan and Execute on the scope.
 **Plan** sends `PLAN_APPLY`; the plan, named `apply plan`, goes to the result
 surface, one row per layer and field, each value written in place of a binding
-naming its context before Execute.
+naming its context before Execute. **Execute** is on only while the settings on
+screen are the ones the plan was made with (R10): another token, field, scope or
+kind turns it off, and putting it back turns it on. A change of Figma's selection
+does not: the plan names its layers.
 
 At the foot, the conventions card: the file and its patterns with **Audit**
 and **Replace…** (or **Load…**), then *Bind what the patterns match* and
 *Scaffold missing variables, then bind*, each Plan and Execute, on the scope.
+Their Execute follows the scope the same way, and another conventions file turns
+it off. A file that does not load leaves the last one's name and patterns.
 
 ### Build
 
@@ -602,7 +607,7 @@ drawn as such.
   // Apply
   selectionScope, selectionBindings, selectionReading, pendingBind,
   applyTokens, applyField, applyKinds,  // the token query, the field for one token, the kinds
-  conventionsLoaded, conventionCount, conventionsFileName, auditResult,
+  conventionsLoaded, conventionCount, conventionsFileName, conventionsPicked, auditResult,
 
   // Build
   templates, templatesOpen, pendingBuild,
@@ -612,6 +617,7 @@ drawn as such.
 
   // Commands and the result surface
   status, plan, planAt, progress, lastResult, componentResult,
+  planAsked,               // what the Apply pane asked its plan with; its Execute compares it with the settings
   resultsSource, resultsOrigin, resultsAt, resultsCollapsed,
   resultsFilter, resultsShowAll, resultsExecute, allowBreaking,
 
