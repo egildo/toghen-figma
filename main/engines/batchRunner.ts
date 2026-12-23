@@ -148,14 +148,13 @@ export async function runOperations(ops: Operation[], options: BatchRunOptions):
     const opStart = Date.now();
     try {
       const figmaId = await executeOperation(resolvedOperation);
+      await registerSymbolicOutputs(operation, figmaId, registry);
       results.push({
         operation: resolvedOperation,
         status: 'applied',
         figmaId,
         durationMs: Date.now() - opStart,
       });
-
-      await registerSymbolicOutputs(operation, figmaId, registry);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       results.push({
