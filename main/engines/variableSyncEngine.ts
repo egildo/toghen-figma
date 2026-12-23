@@ -264,11 +264,16 @@ export class VariableSyncEngine {
     // removed and a new one made (Figma has no move for a variable): the new variable is linked as a first one, and
     // every value is written. An alias to the old one is written again, since the document's alias names the new one.
     const moves = movesOf(sum, standing, figmaIndex);
+    const tokens = sum.tokens.map((token) => compareToken({ token, sum, standing, figmaIndex }));
+    // One that another token takes, by the name a person gave it, is that token's from here on: nothing removes it.
+    const adopted = new Set<string>();
+    for (const { variables } of tokens) {
+      for (const { link } of variables) if (link.action === 'use' && link.adopted) adopted.add(link.variableId);
+    }
 
-    for (const token of sum.tokens) {
-      const compared = compareToken({ token, sum, standing, figmaIndex });
+    for (const [at, compared] of tokens.entries()) {
       const { routing, variables } = compared;
-      const path = token.path;
+      const path = sum.tokens[at].path;
 
       if (routing.kind === 'type-conflict') {
         operations.push({
@@ -372,6 +377,7 @@ export class VariableSyncEngine {
       // breaking, after every value (and every alias to the old variable) is written.
       for (const variable of variables) {
         for (const move of moves.get(variable.key) ?? []) {
+          if (adopted.has(move.variableId)) continue;
           // A person's copy of the old variable loses its stamp with it, so it is never taken for the original moved.
           const copies = figmaIndex.copies.filter(({ of }) => of.id === move.variableId).map(({ copy }) => copy);
           operations.push({
