@@ -76,10 +76,11 @@ function sumCollections(resolver: Resolver, conversionMap: TokenTypeConversionMa
   }
 }
 
-export function buildSelectionPayload(selection: readonly SceneNode[]): SelectionPayload {
+export function buildSelectionPayload({ id, selection }: PageNode): SelectionPayload {
   return {
     ids: selection.map((node) => node.id),
     names: selection.map((node) => node.name),
     count: selection.length,
+    pageId: id,
   };
 }

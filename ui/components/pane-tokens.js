@@ -312,7 +312,9 @@ function edges(token, boundLayers) {
       ? '<span class="faint">no variable to be bound to</span>'
       : !bound
         ? '<span class="faint">counting…</span>'
-        : `<span class="inline">${icon('layer', 'sm')}${countOf(bound.ids.length, 'layer')} on this page</span>`,
+        : bound.failed
+          ? '<span class="faint">could not count</span>'
+          : `<span class="inline">${icon('layer', 'sm')}${countOf(bound.ids.length, 'layer')} on this page</span>`,
   ]);
   return `<table class="tg-table edges" data-density="dense"><tbody>${rows.map(([label, value]) => `<tr><th scope="row">${label}</th><td>${value}</td></tr>`).join('')}</tbody></table>`;
 }

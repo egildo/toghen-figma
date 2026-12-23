@@ -113,6 +113,8 @@ const initialState = {
   commandLine: { phase: 'off', at: null },
 
   selection: [],
+  /** The page in view, as the last selection message named it; null before the first. */
+  pageId: null,
 
   /* ── The Apply pane ── */
   /** Selection, page or file: the layers the pane reads, and its commands write. */
@@ -129,7 +131,9 @@ const initialState = {
 
   /**
    * Bound layers on the current page, by variable name, as last counted; `null`
-   * while a count is asked. Cleared whenever the file may have moved under it.
+   * while a count is asked, and marked `failed` when it could not be made. Cleared
+   * whenever the file, or the page in view, may have moved under it, and the
+   * popover with it: it asks for its count only as it opens.
    */
   boundLayers: {},
 

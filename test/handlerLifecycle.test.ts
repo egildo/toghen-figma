@@ -53,6 +53,7 @@ describe('GET_SELECTION', () => {
     assert.equal(message.type, 'SELECTION_CHANGED');
     assert.deepEqual(message.payload.names, ['Card', 'Badge']);
     assert.equal(message.payload.count, 2);
+    assert.equal(message.payload.pageId, figma.currentPage.id);
   });
 });
 

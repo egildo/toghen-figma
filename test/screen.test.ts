@@ -244,6 +244,91 @@ describe('the status bar says "error" only while there is one to say (R11)', () 
   });
 });
 
+describe('what was counted or opened on the file as it was goes when the file moves (R11)', () => {
+  const counted = { variableName: 'color/c0', ids: ['1:1', '1:2'], pageName: 'First' };
+  const drifted = () => {
+    const look = lookedAt('10:00', 1);
+    return { ...look, tokens: [{ ...look.tokens[0], variableName: 'color/c0' }] };
+  };
+  /** The screen on `activePanel`, a drifted token's popover open and its layers counted. */
+  const stage = (activePanel: string, patch = {}) => {
+    state.setState({
+      ...loaded({ inspection: drifted() }),
+      status: 'idle',
+      activePanel,
+      pageId: '0:1',
+      selectionReading: false,
+      boundLayers: { 'color/c0': counted },
+      popover: { path: 'ds.color.c0', x: 0, y: 0, panel: activePanel },
+      ...patch,
+    });
+    sent.length = 0;
+  };
+  const asked = (type: string) => sent.filter((command) => command.type === type).length;
+  const run = (dryRun: boolean) => ({
+    component: 'Badge',
+    report: { dryRun, steps: [], created: [], updated: [], deleted: [], notes: [], breaking: [], warnings: [], pending: [] },
+  });
+  const done = { applied: 1, skipped: 0, failed: 0, cancelled: 0, results: [] };
+
+  const moves: [string, string, () => object][] = [
+    ['another document', 'DOCUMENT_LOADED', () => ({ name: 'other', tokenCount: 1, modifiers: {}, modes: ['default'] })],
+    ['a new look', 'CORRESPONDENCE', drifted],
+    ['a run', 'OPERATION_COMPLETE', () => done],
+    ['a component run that wrote', 'COMPONENT_RUN', () => run(false)],
+    ['a change of page', 'SELECTION_CHANGED', () => ({ ids: [], names: [], count: 0, pageId: '0:2' })],
+  ];
+  for (const [what, type, payload] of moves)
+    it(`${what} closes the popover`, () => {
+      stage('sync');
+      receive(type, payload());
+      assert.equal(state.getState().popover, null);
+    });
+
+  for (const [what, type, payload] of moves.slice(1))
+    it(`${what} clears the layer counts`, () => {
+      stage('sync');
+      receive(type, payload());
+      assert.deepEqual(state.getState().boundLayers, {});
+    });
+
+  it('a dry run and a selection on the same page leave both', () => {
+    stage('sync');
+    receive('COMPONENT_RUN', run(true));
+    receive('SELECTION_CHANGED', { ids: ['1:1'], names: ['Card'], count: 1, pageId: '0:1' });
+    assert.deepEqual(state.getState().boundLayers, { 'color/c0': counted });
+    assert.notEqual(state.getState().popover, null);
+  });
+
+  it('a component run that wrote has the Apply pane read its layers again, once however many files a run builds', () => {
+    stage('apply');
+    receive('COMPONENT_RUN', run(true));
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 0);
+    receive('COMPONENT_RUN', run(false));
+    receive('COMPONENT_RUN', run(false));
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 1);
+  });
+
+  it('a change of page has the Apply pane read the page again, when that is its scope', () => {
+    stage('apply', { selectionScope: 'page' });
+    receive('SELECTION_CHANGED', { ids: ['1:1'], names: ['Card'], count: 1, pageId: '0:1' });
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 0);
+    receive('SELECTION_CHANGED', { ids: [], names: [], count: 0, pageId: '0:2' });
+    assert.equal(asked('READ_SELECTION_BINDINGS'), 1);
+    state.setState({ selectionScope: 'selection' });
+  });
+
+  it('a count that failed says so, and is not asked again until the next look', () => {
+    stage('tokens', { boundLayers: { 'color/c0': null }, inspectOpenPath: 'ds.color.c0', tokensTrail: ['ds', 'ds.color'] });
+    receive('ERROR', { message: 'The page could not be read', commandType: 'COUNT_BOUND_LAYERS' });
+    assert.match(words(draw('tg-pane-tokens', state.getState())), /bound to could not count/);
+    assert.match(words(draw('tg-popover', state.getState())), /could not count/);
+    assert.notEqual(state.getState().boundLayers['color/c0'], undefined);
+    receive('CORRESPONDENCE', drifted());
+    assert.deepEqual(state.getState().boundLayers, {});
+  });
+});
+
 describe('the popover takes focus when it opens and gives it back when it closes', () => {
   it('to the dot that opened it', async () => {
     const { openPopover } = await screen('components/popover.js');

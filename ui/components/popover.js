@@ -6,7 +6,8 @@
  * a change in the document, and offers at most three actions: open the token in
  * the Tokens pane, select the layers bound to it on this page, and, disabled
  * until the pin model exists, put the document's value back. It closes on
- * Escape, on a click outside it, and when the pane in front changes.
+ * Escape, on a click outside it, when the pane in front changes, and when a
+ * message makes what it says untrue (`main.js`).
  */
 
 import { TgElement, define } from './base.js';
@@ -140,9 +141,11 @@ class TgPopover extends TgElement {
       ? ''
       : !bound
         ? `<button type="button" class="tg-button" data-size="sm" disabled>Counting layers…</button>`
-        : bound.ids.length
-          ? `<button type="button" class="tg-button" data-size="sm" data-action="select-layers" data-ids="${escAttr(JSON.stringify(bound.ids))}">Select the ${countOf(bound.ids.length, 'layer')}</button>`
-          : `<span class="faint">no layer on this page uses it</span>`;
+        : bound.failed
+          ? `<span class="faint">could not count its layers</span>`
+          : bound.ids.length
+            ? `<button type="button" class="tg-button" data-size="sm" data-action="select-layers" data-ids="${escAttr(JSON.stringify(bound.ids))}">Select the ${countOf(bound.ids.length, 'layer')}</button>`
+            : `<span class="faint">no layer on this page uses it</span>`;
 
     const left = Math.max(8, Math.min(popover.x - 40, window.innerWidth - WIDTH - 8));
     const top = Math.min(popover.y + 6, window.innerHeight - 220);

@@ -234,7 +234,9 @@ holds a one-sentence callout when the token is not current, the table
 of modes (document beside Figma, swatches, the drifted value in amber), and
 the edges: the variable it lives in, what it points to and what points to it
 (each a link that moves the browser there), its CSS name,
-and how many layers on this page are bound to it. Then **Select bound layers**,
+and how many layers on this page are bound to it (*could not count* when the
+count failed, until the next look). The count is asked again after a run, a
+component build and a change of page. Then **Select bound layers**,
 **Copy path**, and the words "revert needs a pin", since putting a value back
 needs the pin model, which is not built (R8: no dead button). Narrow, when the
 parent column has become a spine, the groups beside the open one are listed
@@ -267,7 +269,7 @@ the one binding and executes it, and both reports go to the result surface (R2).
 The pane acts from a standing picture only through the surface, which R15
 allows. A property the conventions read that has no field row keeps a row of its
 own, so its Bind is not lost. After any run, the pane in front reads its layers
-again.
+again, and with the scope on Page, after a change of page.
 
 Below the rows, Apply's command group (R3): **Tokens**, a field with every
 token's and group's path as suggestions, and under it what the query names (*a
@@ -418,7 +420,10 @@ to does not agree), and three actions at most: **Open in Tokens**, **Select the
 n layers** (bound on this page), and *Put the document's value back*, disabled
 until the pin model exists. It takes focus as it opens. It closes on Escape, on
 a click outside, and when the pane in front changes; closed by Escape or its own
-button, it gives focus back to the dot that opened it.
+button, it gives focus back to the dot that opened it. It also closes when what
+it says may no longer be so (R11): when a document loads, a new look answers, a
+run or a component build has written, or Figma's page changes. Nothing gives
+focus back then.
 
 ---
 
@@ -588,7 +593,7 @@ drawn as such.
   inspection, inspecting,  // CORRESPONDENCE: where each token stands
   tokensTrail,             // the open columns; null follows attention
   tokensQuery, inspectOpenPath, inspectOnlyDifferences,
-  boundLayers,             // variable name → BOUND_LAYERS; null while asked
+  boundLayers,             // variable name → BOUND_LAYERS; null while asked, `failed` when the count was not made
 
   // Apply
   selectionScope, selectionBindings, selectionReading, pendingBind,
@@ -609,7 +614,7 @@ drawn as such.
   commandLine,             // { phase, at }: an observed event
   popover,                 // { path, x, y, panel } or null
   windowMode,              // 'narrow' | 'wide', from WINDOW_MODE
-  activePanel, errorMessage, selection,
+  activePanel, errorMessage, selection, pageId,
 }
 ```
 
