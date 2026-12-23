@@ -35,7 +35,7 @@ export interface Pending {
   modes?: { collection: string; mode: string }[];
   /** Variables a plan would remove because their token moved to another collection, by collection and full name: counted as gone. */
   removed?: { collection: string; name: string }[];
-  /** Component sets a file earlier in the same dry run would create, by name: counted as present, their instances' properties and slots unchecked. */
+  /** Component sets a file earlier in the same dry run would create or change, by name: counted as present, their instances' properties and slots unchecked. */
   components?: string[];
 }
 

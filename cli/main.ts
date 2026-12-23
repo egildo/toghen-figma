@@ -98,7 +98,7 @@ export async function main(argv: string[], io: RunIo): Promise<number> {
     io.stdout(USAGE);
     return 0;
   }
-  if (command === undefined || !(command in FLAGS)) {
+  if (command === undefined || !Object.hasOwn(FLAGS, command)) {
     io.stderr(`${command === undefined ? 'no command given' : `unknown command ${command}`}\n${USAGE}`);
     return 1;
   }

@@ -1,6 +1,6 @@
 # Figma node properties — roster
 
-> **What this is.** Every property of a scene node that a person sets in Figma's design panel, with what the Plugin API lets a script do with it: bind it to a variable, set it, or neither. It exists so that component files (`toghen-figma/component-files.md`) can later cover every property Figma can manage. Export settings and prototyping are left out.
+> **What this is.** Every property of a scene node that a person sets in Figma's design panel, with what the Plugin API lets a script do with it: bind it to a variable, set it, or neither. It exists so that component files (`component-files.md`) can later cover every property Figma can manage. Export settings and prototyping are left out.
 >
 > | | |
 > |---|---|
@@ -8,7 +8,7 @@
 > | **Typings** | `@figma/plugin-typings@1.139.0` (`plugin-api.d.ts`) |
 > | **Docs** | the vendored `.reference/figma/*.md`, chiefly `api_node_properties.md`, `types_variables.md`, `working_with_variables_section.md` |
 > | **Measured** | `.reference/figma/measured_behaviour.md`; §14 holds the probes run for this roster |
-> | **Toghen's vocabulary** | `toghen-figma/shared/components/fields.ts` (the `FIELDS` table) |
+> | **Toghen's vocabulary** | `shared/components/fields.ts` (the `FIELDS` table) |
 
 ## How to read a row
 

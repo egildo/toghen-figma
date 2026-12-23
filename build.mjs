@@ -1,5 +1,5 @@
 import * as esbuild from 'esbuild';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -22,8 +22,28 @@ const designSystemCss = () => readFileSync(fileURLToPath(import.meta.resolve('@t
  * values (`0.06em` as `.06em`) and selectors (`& > .x` as `>.x`), to save 47 bytes more.
  * In every build, not only in production: `pnpm check` and the publish job build
  * without `NODE_ENV`, and what ships is what the preview and the leak check read.
+ * A `/*! … *\/` comment between rules stays: it is where a sheet carries the notice of
+ * what it embeds, a font's licence for one.
  */
-const minifiedCss = async (css) => (await esbuild.transform(css, { loader: 'css', minifyWhitespace: true, target: 'chrome152' })).code;
+const minifiedCss = async (css) =>
+  (await esbuild.transform(css, { loader: 'css', minifyWhitespace: true, target: 'chrome152', legalComments: 'inline' })).code;
+
+/**
+ * The licence of every package the bundles hold, as each ships it: a licence asks that its notice go with every copy.
+ * The packages are read from esbuild's own list of what it bundled. Toghen's are left out: theirs is this one's.
+ */
+function licences(...metafiles) {
+  const inputs = metafiles.flatMap((metafile) => Object.keys(metafile.inputs));
+  const roots = new Set(inputs.flatMap((path) => path.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/) ?? []));
+  const others = [...roots].filter((root) => !/\/@toghen\/[^/]+$/.test(root));
+  const texts = others.map((root) => {
+    const { name, version } = JSON.parse(readFileSync(`${root}/package.json`, 'utf8'));
+    const file = readdirSync(root).find((entry) => /^licen[cs]e/i.test(entry));
+    if (file === undefined) throw new Error(`${name} is bundled and has no licence file in ${root}`);
+    return `${name} ${version}\n\n${readFileSync(`${root}/${file}`, 'utf8').trim()}\n`;
+  });
+  return `The plugin holds code of these packages, each under its own licence.\n\n${texts.sort().join('\n---\n\n')}`;
+}
 
 async function buildOnce() {
   const uiResult = await esbuild.build({
@@ -33,6 +53,7 @@ async function buildOnce() {
     format: 'iife',
     target: 'es2017',
     minify: isProduction,
+    metafile: true,
   });
 
   const uiJs = uiResult.outputFiles[0].text;
@@ -63,7 +84,7 @@ async function buildOnce() {
     'utf8',
   );
 
-  await esbuild.build({
+  const codeResult = await esbuild.build({
     entryPoints: ['main/code.ts'],
     bundle: true,
     outfile: 'dist/code.js',
@@ -72,10 +93,13 @@ async function buildOnce() {
     platform: 'neutral',
     sourcemap: false,
     minify: isProduction,
+    metafile: true,
     define: {
       __html__: JSON.stringify(finalHtml),
     },
   });
+
+  writeFileSync('dist/THIRD-PARTY-LICENSES.txt', licences(uiResult.metafile, codeResult.metafile), 'utf8');
 }
 
 await buildOnce();

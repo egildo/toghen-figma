@@ -1,7 +1,7 @@
 # @toghen/figma — User guide
 
 > How to install, configure and use the Toghen Figma plugin, the component files it builds sets from, and the `toghen-figma` command line that drives it from a repository.
-> For the API surface, see [reference.md](./reference.md). For the format of a component file, [component-files.md](./component-files.md). For why it is built this way, [specs.md](./specs.md). For the component model that parts follow, see [the model](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
+> For the API surface, see [reference.md](./reference.md). For the format of a component file, [component-files.md](./component-files.md). For why it is built this way, [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md). For the component model that parts follow, see [the model](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
 
 ---
 
@@ -28,11 +28,11 @@ pnpm install
 pnpm build
 ```
 
-Put a current Node first on `PATH` before this (the repository is developed on 25; a shell that resolves `node` to an old version fails without saying why). The build writes `dist/`, which is not tracked: `code.js` (the main thread, with the component engine and kdlet's evaluator bundled in), `ui.html` (the screen, with its CSS and JavaScript inlined) and `manifest.json` (the root manifest with `main` and `ui` pointed at the two files beside it). `build:watch` rebuilds on every change; after a rebuild, close and reopen the plugin in Figma, or re-import the manifest if it was renamed.
+Put a current Node first on `PATH` before this (the repository is developed on 24; a shell that resolves `node` to an old version fails without saying why). The build writes `dist/`, which is not tracked: `code.js` (the main thread, with the component engine and kdlet's evaluator bundled in), `ui.html` (the screen, with its CSS and JavaScript inlined), `manifest.json` (the root manifest with `main` and `ui` pointed at the two files beside it) and `THIRD-PARTY-LICENSES.txt` (the licences of the packages bundled in them). `build:watch` rebuilds on every change; after a rebuild, close and reopen the plugin in Figma, or re-import the manifest if it was renamed.
 
 ### 2. Import it into Figma
 
-In the Figma desktop app: **Plugins → Development → Import plugin from manifest…**, and pick `toghen-figma/dist/manifest.json`. The plugin appears under Development as **Toghen**. The command line was measured in the desktop app only; whether the browser app allows the socket is not known.
+In the Figma desktop app: **Plugins → Development → Import plugin from manifest…**, and pick `dist/manifest.json`. The plugin appears under Development as **Toghen**. The command line was measured in the desktop app only; whether the browser app allows the socket is not known.
 
 ### 3. Put the runs in the repository's scripts
 
@@ -71,7 +71,7 @@ The pairing lasts until the plugin is closed, so the real run finds the plugin b
 
 ## Find your way around the screen
 
-The plugin runs in a resizable window with five panes on a tab strip, one shared **result surface** below them where every command's plan, progress and outcome appear, and a one-line status bar. What each area is for, and the rules that hold it, are in [ux-map.md](./ux-map.md) and [ux-rulebook.md](./ux-rulebook.md); the screen itself is described in [ui.md](./ui.md).
+The plugin runs in a resizable window with five panes on a tab strip, one shared **result surface** below them where every command's plan, progress and outcome appear, and a one-line status bar. What each area is for, and the rules that hold it, are in [ux-map.md](https://codeberg.org/Toghen/figma/src/branch/main/ux-map.md) and [ux-rulebook.md](https://codeberg.org/Toghen/figma/src/branch/main/ux-rulebook.md); the screen itself is described in [ui.md](https://codeberg.org/Toghen/figma/src/branch/main/ui.md).
 
 | Pane | What it is for |
 |---|---|
@@ -638,7 +638,7 @@ A text layer takes `color` as its fill and `font` as its text style, and skips t
 
 A file that takes anything from the tokens is read against a resolver document: `components` takes `--resolver <file>`, and `sync` reads its own. Without one, it stops and says so.
 
-A worked example that uses all of these, a layout with four slots, a grid and a region in a different parent, is the design note in [specs.md](./specs.md#worked-example-a-layout-with-slots-a-grid-and-a-region-that-changes-parent).
+A worked example that uses all of these, a layout with four slots, a grid and a region in a different parent, is the design note in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#worked-example-a-layout-with-slots-a-grid-and-a-region-that-changes-parent).
 
 ### Move a component file off state modifiers
 
@@ -797,7 +797,7 @@ The Build pane, which will carry these as buttons, is not built yet; the plugin'
 3. **Pair, the first time.** The command prints a code. In the plugin, in the **Source** card at the foot of the Load pane, type it and press **Connect**; the status bar then shows a green dot and the time. The pairing lasts until the plugin is closed: the next run finds the plugin by itself. After closing the plugin, run it again and type the new code.
 4. **Watch it work.** The command prints the plan for the variables, applies it, does the same for the styles, and then runs each component file. The plugin's Results shows the same plans and outcomes, its header says `from the command line`, and the document the run loaded is now the one on the Load and Sync panes.
 
-- **`--dry-run`** goes through every step and writes nothing. A name a component uses that the sync would create, a variable, a text style or a mode, or a set a file earlier in the run builds, counts as present and is listed as `pending`, so `figma:check` passes where the real run would. A name that nothing would create still stops it. A set's dry run says how many members the real run would create, write to and delete: `Badge (dry run): 2 steps · 1 would create · 0 would update · 1 would delete`. An artboard's says how many layers the real run would create, update and delete, so a dry run is a freshness check for artboards too. A dry run imports nothing from a library; a library's variable or style an earlier run imported is found in the file and taken, as the real run takes it, so a field bound to it is compared, not planned again.
+- **`--dry-run`** goes through every step and writes nothing. A name a component uses that the sync would create, a variable, a text style or a mode, or a set a file earlier in the run builds, counts as present and is listed as `pending`, so `figma:check` passes where the real run would. So does a value, a property or a slot that an earlier file adds to a set already there; the `pending` line says that the instances of that set are checked when it is built, since the real run stops on one that uses what the set no longer has. A name that nothing would create still stops it. A set's dry run says how many members the real run would create, write to and delete: `Badge (dry run): 2 steps · 1 would create · 0 would update · 1 would delete`. An artboard's says how many layers the real run would create, update and delete, so a dry run is a freshness check for artboards too. A dry run imports nothing from a library; a library's variable or style an earlier run imported is found in the file and taken, as the real run takes it, so a field bound to it is compared, not planned again.
 - **The skips.** A plan prints its skips counted by cause, `Variable plan: 3 creates · 0 updates · 239 skips (180 unchanged · 40 cannot be written · 19 unsupported type)`, then the rows of every cause but `unchanged`, ten per cause and then how many more. **`--verbose`** (`variables`, `components` and `sync`) lists every skip, the unchanged ones too, every style a plan creates or updates with the fields that differ, and every patch of a set with the fields it writes.
 - **`--allow-breaking`** lets a run take steps that break instances elsewhere, and lets the variable sync delete a removed context's mode. Without it a run that would take one stops before writing and lists them; read them in a dry run first.
 - **`--overwrite-drift`** (`variables`, `components` and `sync`) writes the document's value and scopes over every value, every scope list and every style edited in Figma since the last sync, and the file's value over every component or artboard field edited there, instead of leaving them; see [Drift](#drift).
@@ -838,7 +838,7 @@ The Build pane, which will carry these as buttons, is not built yet; the plugin'
 "figma:app": "toghen-figma components screens/*.artboard.kdl --resolver tokens/ds.resolver.json --use \"Example Library\""
 ```
 
-This path has run end to end in a real file: a dry run, a real run, a reconcile, a breaking change refused and then taken, and a removed context's mode deleted behind the same gate ([measured behaviour §11](.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)).
+This path has run end to end in a real file: a dry run, a real run, a reconcile, a breaking change refused and then taken, and a removed context's mode deleted behind the same gate ([measured behaviour §11](https://codeberg.org/Toghen/figma/src/branch/main/.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)).
 
 ### Syncing into FigCraft
 
@@ -851,7 +851,7 @@ This path has run end to end in a real file: a dry run, a real run, a reconcile,
 }
 ```
 
-1. **Start FigCraft with a control port**: `open -a FigCraft --args --control 7979` on macOS, or `figcraft --control 7979`. The port listens on this machine only.
+1. **Start FigCraft with a control port**: `open -a FigCraft --args --control 7979` on macOS, or `figcraft --control 7979`. The port listens on this machine only. From 0.19.0 FigCraft also asks for a token, which it makes at each launch and writes to a file only you can read; the run finds it there, so there is nothing to type (see [Troubleshoot](#troubleshoot) if it does not).
 2. **Show the target file** in FigCraft's front window. The run writes into the file shown when it starts, and keeps writing there if you look at another tab meanwhile: each step shows the target again.
 3. **Run the script**, the dry run first. The plans, warnings and counts are the same as a run through the plugin. Each step is one entry in FigCraft's undo history, named after what it did.
 
@@ -859,7 +859,7 @@ What differs from Figma:
 
 - **A divider named *-toghen*.** FigCraft's variables and styles cannot hold the stamp Toghen keeps of what it wrote, so the first run that writes adds a divider to the pages list, *-toghen*, and keeps every stamp in its data. A divider is a line, never opened, and holds no layers. Rename it or move it as you like: it is found by what it holds. With it, [drift](#drift) works as in Figma: a value or a style you changed in FigCraft is kept and reported, `--overwrite-drift` writes over it, and an unchanged one is not written again. Delete the page, or undo the run's last step, *Toghen stamps*, and the next run starts over as a first run: it adopts what is there by name.
 - **A font weight is bound where the family has its face.** A typography whose weight refers to a token follows that token's variable in FigCraft, shown under FigCraft's own name for the weight, such as `Semi Bold`. With no face of that weight, or with a `fontStyle` member, the style's face is written and not bound. FigCraft binds weights from 0.19.0, so a live run needs that version of the app too.
-- **A collection's name is taken once.** Where the file uses a library whose collection has the same name, `sync` and `variables` stop before writing, a dry run included. Name the library with `--library` to write the variables there.
+- **A collection's name is taken once.** Where the file uses a library whose collection has the same name, `sync` and `variables` stop before writing, a dry run included. Name the library with `--library` to write the variables there, or sync under another collection name: the UI kit FigCraft comes with cannot be named.
 - **Components and artboards are kept in step as in Figma.** A second run changes only what moved, a field you changed in FigCraft is kept and reported, and `--overwrite-drift` writes over it. Each layer Toghen made carries its stamp in its own data.
 - **Some things are trusted, not read.** FigCraft does not report a layer's wiring to a property, a frame's pinned mode, blend mode normal against pass-through, corner smoothing, a line's cap, a text's maximum lines, paragraph spacing and indent, an exposed instance, or a slot's description and settings. If you change one of them by hand, the next run does not notice. Change them in the component file instead.
 - **Figma's keys are refused.** A component named by a Figma key, and preferred values written `key=`, stop the run before it writes anything, the dry run included. Name components instead: preferred values take `name=` (see [component-files.md](component-files.md)). So do `textTruncation`, since FigCraft's truncation is a sizing mode rather than Figma's ending, and the line cap `TRIANGLE_FILLED`, which FigCraft has no match for.
@@ -960,7 +960,7 @@ The package's test fixtures include a synthetic design system to try the plugin 
 | `test/fixtures/sample.resolver.json` | **Load** pane → drop it, or **Choose…**, then **Load** |
 | `test/fixtures/sample.conventions.json` | **Apply** pane → Conventions card → **Load…** |
 
-The plugin's own design system, in `toghen-ui/tokens/`, is a second one; its token files are referenced by path, so load it through the command line, which bundles them.
+The plugin's own design system, in `tokens/` of `@toghen/ui`, is a second one; its token files are referenced by path, so load it through the command line, which bundles them.
 
 ---
 
@@ -968,6 +968,7 @@ The plugin's own design system, in `toghen-ui/tokens/`, is a second one; its tok
 
 - **The document will not load.** The file must be a resolver document, with `"version": "2025-11-01"` and a well-formed `resolutionOrder`, or a token file, a JSON object of groups and tokens. The message is the core's: it names the file, the reference and the document that holds it, and what the file is not. A resolver document whose `$ref`s name other files loads from the command line, or bundled first (see [Load a token document](#load-a-token-document)).
 - **Variables do not sync.** Check that a document is loaded (the Sync pane's header) and read the plan's warnings before executing. A warning that the base collection was built by an earlier sync stops the plan: rename or remove that collection.
+- **`FigCraft closed the connection: this FigCraft control channel needs its token`.** The run found no token for the port, or an old one. It looks for `control/<port>.token` in FigCraft's settings folder: `~/Library/Application Support/FigCraft` on macOS, `%APPDATA%\FigCraft` on Windows, `~/.config/FigCraft` elsewhere. If your FigCraft keeps its settings elsewhere, set `FIGCRAFT_CONFIG_DIR` for the run to that folder (for a portable copy, `config` beside the app), or `FIGCRAFT_CONTROL_DIR` to the folder that holds the tokens. Where the run cannot read that file, as in a sandbox, start FigCraft with a `FIGCRAFT_CONTROL_TOKEN` of your own, 32 characters or more, and give the run the same one.
 - **The conventions file is refused.** The root value must be a JSON array, and every item needs `id`, `pattern`, `property`, `nodeTypes` and `variableType`, non-empty.
 - **Audit shows `missing_variable`.** Run variable sync first, then audit again.
 - **The export has more in it than expected.** Untick **$extensions**.
@@ -988,5 +989,5 @@ The plugin's own design system, in `toghen-ui/tokens/`, is a second one; its tok
 - [Model](https://codeberg.org/Toghen/lib/src/branch/main/model.md): components, parts, modifiers and the glossary.
 - [Component files](./component-files.md): the format of a component file.
 - [Reference](./reference.md): the API and the plugin's protocol.
-- [Specs](./specs.md): why the package is built this way.
-- [The screen](./ui.md): what the plugin's screen shows and how it behaves.
+- [Specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md): why the package is built this way.
+- [The screen](https://codeberg.org/Toghen/figma/src/branch/main/ui.md): what the plugin's screen shows and how it behaves.

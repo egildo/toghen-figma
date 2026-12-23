@@ -1,7 +1,7 @@
 # Component files — the format
 
 > What a `.component.kdl` file may say, node by node, for whoever writes one.
-> How to write one, with a worked example, is in [guide.md](./guide.md#write-a-component-file); why the format is shaped this way is in [specs.md](./specs.md#components-from-files); the reader's API, the engine and the command line are in [reference.md](./reference.md#component-files).
+> How to write one, with a worked example, is in [guide.md](./guide.md#write-a-component-file); why the format is shaped this way is in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files); the reader's API, the engine and the command line are in [reference.md](./reference.md#component-files).
 
 ---
 
@@ -578,13 +578,13 @@ FRAME Stepper layoutMode=HORIZONTAL layoutSizingHorizontal=HUG layoutSizingVerti
 }
 ```
 
-**A layout with slots, a grid and a region that changes parent** is the worked example in [specs.md](./specs.md#worked-example-a-layout-with-slots-a-grid-and-a-region-that-changes-parent): four `SLOT` properties with descriptions, a `GRID` frame whose tracks a `when` rewrites, `grid row= column=` on its children, a `#null` clearing a minimum width, and a `define` called under opposite guards in two parents.
+**A layout with slots, a grid and a region that changes parent** is the worked example in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#worked-example-a-layout-with-slots-a-grid-and-a-region-that-changes-parent): four `SLOT` properties with descriptions, a `GRID` frame whose tracks a `when` rewrites, `grid row= column=` on its children, a `#null` clearing a minimum width, and a `define` called under opposite guards in two parents.
 
 **Axes and bindings from the tokens** are the button above; its layers bind the group's keys as the table under [Bindings from a group](#bindings-from-a-group) says.
 
 ## Artboard files
 
-A page that documents a system is a frame of instances, not a component. An **artboard file**, `<name>.artboard.kdl`, builds one. It shares this format's layers, fields, values and `when`, `define` and `+call`, and differs in five ways. The reasons are in [specs.md](./specs.md#artboard-files).
+A page that documents a system is a frame of instances, not a component. An **artboard file**, `<name>.artboard.kdl`, builds one. It shares this format's layers, fields, values and `when`, `define` and `+call`, and differs in five ways. The reasons are in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#artboard-files).
 
 ```kdl
 artboard Reference
@@ -614,7 +614,7 @@ FRAME Page layoutMode=VERTICAL itemSpacing=(literal)16 {
 
 ## Blueprints
 
-A page is often several components and the artboard that shows them. A **blueprint**, `<page>.blueprint.kdl`, folds their files into one document and says what the page needs. Component files and artboard files stay readable on their own; a blueprint is a way to keep a page together, not a requirement. The reasons are in [specs.md](./specs.md#blueprints).
+A page is often several components and the artboard that shows them. A **blueprint**, `<page>.blueprint.kdl`, folds their files into one document and says what the page needs. Component files and artboard files stay readable on their own; a blueprint is a way to keep a page together, not a requirement. The reasons are in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#blueprints).
 
 ```kdl
 page Buttons

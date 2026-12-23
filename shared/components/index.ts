@@ -126,7 +126,7 @@ function skippedPartWarnings(evaluated: Evaluated[], component: Component, sourc
  * `inputs` given; a component file ignores them.
  */
 export function readComponentFile(text: string, source?: DesignSource, inputs?: Record<string, unknown>): ComponentFile {
-  if (isArtboardText(text)) return readArtboardFile(text, inputs);
+  if (isArtboardText(text)) return readArtboardFile(text, inputs, source);
   const read = readFile(text);
   if (!read.component) return { members: [], problems: read.problems };
   const { component, document } = read;

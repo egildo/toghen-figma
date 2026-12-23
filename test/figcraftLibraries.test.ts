@@ -7,7 +7,7 @@
 
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -550,6 +550,42 @@ describe('a library run headless', () => {
     const result = await command(['sync', 'fixtures/sample.resolver.json', ...COMPONENTS, '--figcraft-file', target, '--library', target]);
     assert.equal(result.code, 1);
     assert.match(result.stderr, /The target is the library .*app\.figcraft itself/);
+  });
+
+  it('refuses a target that is the library itself, reached through a link to it or to its folder', async () => {
+    mkdirSync(join(folder, 'links'));
+    symlinkSync(target, join(folder, 'links', 'kit.figcraft'));
+    symlinkSync(folder, join(folder, 'links', 'folder'));
+    for (const library of [join(folder, 'links', 'kit.figcraft'), join(folder, 'links', 'folder', 'app.figcraft')]) {
+      const result = await command([
+        'sync',
+        'fixtures/sample.resolver.json',
+        ...COMPONENTS,
+        '--figcraft-file',
+        target,
+        '--library',
+        library,
+      ]);
+      assert.equal(result.code, 1);
+      assert.equal(result.stderr, `The target is the library ${library} itself: show, or name, the file that uses it.\n`);
+    }
+  });
+
+  it('opens a library that is a link to a file in another folder', async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'toghen-elsewhere-'));
+    const library = join(folder, 'linked-ds.figcraft');
+    writeFileSync(join(elsewhere, 'ds.figcraft'), '');
+    symlinkSync(join(elsewhere, 'ds.figcraft'), library);
+    fake.disk.set(library, { ...JSON.parse(JSON.stringify(fake.tabs[0])), name: 'linked-ds', path: library });
+    try {
+      const flags = ['--figcraft-file', target, '--library', library];
+      const result = await command(['sync', 'fixtures/sample.resolver.json', ...COMPONENTS, ...flags]);
+      assert.equal(result.code, 0, result.stderr);
+      // The lock names it as it was typed, not as the file it leads to.
+      assert.match(result.stdout, /The lock in "app" holds "linked-ds"/);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
   });
 
   it('builds a file that uses the library headless, saves it, and plans nothing on a second run', async () => {

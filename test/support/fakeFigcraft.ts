@@ -7,11 +7,25 @@
  * copy of its main's layer data, an edit of a bound field lets its variable go, and a property's wiring and a frame's
  * modes are kept but not reported. The shapes are the ones FigCraft 0.7.0 answered with, measured (decisions.md, *A FigCraft target*), and
  * `style.list` the one 0.9.0 answers with (`listedStyle`). As 0.18.1 does, it refuses a parameter a command does not take
- * (`PARAMETERS`), and lists each open file with an id, and with its path only to a call that names no agent.
+ * (`PARAMETERS`), and lists each open file with an id, and with its path only to a call that names no agent. As 0.19.0
+ * does, it writes a token for its port and asks a connection's first request for it.
  */
 
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { libraryCommand, type LibraryFile } from './fakeLibraries.js';
+
+/** The folder of the token files, named to both sides, so that no test looks in the person's own. */
+const controlFolder = mkdtempSync(join(tmpdir(), 'toghen-control-'));
+process.env.FIGCRAFT_CONTROL_DIR = controlFolder;
+delete process.env.FIGCRAFT_CONTROL_TOKEN;
+process.on('exit', () => rmSync(controlFolder, { recursive: true, force: true }));
+
+/** How long a connection may stay silent before its first request, in milliseconds (`control_server.rs`, 0.21.0). */
+const TOKEN_WAIT = 5000;
 
 interface File {
   /** The open file's id, as `doc.list` gives it: a file opened again is given another. */
@@ -53,6 +67,8 @@ const CELL_KEYS: Record<string, string> = {
 
 export interface FakeFigcraft {
   port: number;
+  /** The file that holds the token of this launch, as FigCraft writes it. */
+  tokenFile: string;
   tabs: File[];
   active: number;
   /** Each batch's label, in order: one undo step each. */
@@ -493,6 +509,7 @@ export async function startFakeFigcraft(
   let agent: string | undefined;
   const fake: FakeFigcraft = {
     port: 0,
+    tokenFile: '',
     tabs: names.map((name) => ({ ...file(name), id: documents++ })),
     active: 0,
     labels: [],
@@ -1029,14 +1046,27 @@ export async function startFakeFigcraft(
     }
   };
 
+  const token = randomBytes(32).toString('hex');
   const server: Server = createServer((socket: Socket) => {
     let buffer = '';
+    let shown = false;
+    const silent = setTimeout(() => socket.destroy(), TOKEN_WAIT);
+    socket.on('close', () => clearTimeout(silent));
     socket.setEncoding('utf8');
     socket.on('data', (chunk: string) => {
+      // Refused: nothing after the first request is read.
+      if (!socket.writable) return;
       buffer += chunk;
       for (let end = buffer.indexOf('\n'); end >= 0; end = buffer.indexOf('\n')) {
-        const request = JSON.parse(buffer.slice(0, end)) as { id: number; method: string; params: Record<string, any> };
+        const request = JSON.parse(buffer.slice(0, end)) as { id: number; method: string; params: Record<string, any>; token?: string };
         buffer = buffer.slice(end + 1);
+        if (!shown && request.token !== token) {
+          const error =
+            'this FigCraft control channel needs its token: send `"token"` with the first request, read from the token file the app wrote (docs/control-protocol.md)';
+          return void socket.end(`${JSON.stringify({ id: request.id, ok: false, error })}\n`);
+        }
+        shown = true;
+        clearTimeout(silent);
         let reply: Record<string, unknown>;
         try {
           if (request.method === 'window.list')
@@ -1066,6 +1096,8 @@ export async function startFakeFigcraft(
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   fake.port = (server.address() as { port: number }).port;
+  fake.tokenFile = join(controlFolder, `${fake.port}.token`);
+  writeFileSync(fake.tokenFile, token);
   fake.close = () => new Promise((resolve) => server.close(() => resolve()));
   return fake;
 }

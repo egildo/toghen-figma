@@ -1763,6 +1763,38 @@ FRAME Stage layoutMode=VERTICAL itemSpacing="{space.sm}" {
     assert.deepEqual(told, [undefined, ['Chip']]);
   });
 
+  it('a dry run passes where an earlier file changes a set that exists, as the real run does', async () => {
+    const mock = fileMock();
+    const first = start(argv, files(nested, false));
+    await pair(first, mock);
+    assert.equal((await first.done).code, 0);
+    // Chip gains `bold`, and Stage uses it.
+    const bolder = {
+      'ui/stage.component.kdl': stage.replace('Tone=hot', 'Tone=bold'),
+      'ui/chip.component.kdl': chip.replace('hot cold', 'hot cold bold'),
+    };
+    const again = async (...flags: string[]) => {
+      const run = start([...argv, ...flags], files(bolder, false), { pairingFile: first.pairingFile, pairedWaitMs: 5000 });
+      const port = Number((await run.waitFor(/ws:\/\/localhost:(\d+)/))[1]);
+      connectFakePlugin(port, readFileSync(first.pairingFile, 'utf8').trim(), mock);
+      return run.done;
+    };
+
+    const planned = await again('--dry-run');
+    assert.equal(planned.code, 0, `${planned.stdout}\n${planned.stderr}`);
+    assert.deepEqual(planned.stdout.match(/pending: component .*/g), [
+      'pending: component "Chip" (line 3): a file earlier in this run would change it; the properties and slots of instances of "Chip" are checked when it is built',
+    ]);
+    assert.match(planned.stdout, /^Stage \(dry run\): \d+ steps? · 0 would create · 1 would update · 0 would delete/m);
+
+    const real = await again();
+    assert.equal(real.code, 0, `${real.stdout}\n${real.stderr}`);
+    // Nothing changes Chip any more, so nothing is pending.
+    const after = await again('--dry-run');
+    assert.equal(after.code, 0, `${after.stdout}\n${after.stderr}`);
+    assert.doesNotMatch(after.stdout, /pending: component/);
+  });
+
   it('a real run of the same typed order builds the nested set first, then the set that nests it', async () => {
     const mock = fileMock();
     const run = start(argv, files(nested, false));

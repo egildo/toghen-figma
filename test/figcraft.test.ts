@@ -8,7 +8,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main, type Io } from '../cli/main.js';
@@ -182,18 +182,24 @@ describe('the FigCraft target, end to end', () => {
   });
 
   it("stops, a dry run included, where a library's copy has a collection's name", async () => {
-    const fake = await startFakeFigcraft();
-    try {
-      fake.tabs[0].collections.push({ id: '294b4f2d88c18a6e:VariableCollectionId:1', name: 'theme', modes: [{ id: 'm1', name: 'light' }] });
-      for (const flags of [['--dry-run'], []]) {
-        const result = await sync(fake.port, ...flags);
-        assert.equal(result.code, 1);
-        assert.match(result.stdout, /uses a library that has a collection named "theme", .* name it with --library\./);
-        assert.match(result.stderr, /nothing was written/);
+    // A published library's id, and that of the library FigCraft 0.21.0 carries itself.
+    for (const library of ['294b4f2d88c18a6e', 'figcraft-ui-kit']) {
+      const fake = await startFakeFigcraft();
+      try {
+        fake.tabs[0].collections.push({ id: `${library}:VariableCollectionId:1`, name: 'theme', modes: [{ id: 'm1', name: 'light' }] });
+        for (const flags of [['--dry-run'], []]) {
+          const result = await sync(fake.port, ...flags);
+          assert.equal(result.code, 1);
+          assert.match(
+            result.stdout,
+            /uses a library that has a collection named "theme", .* name it with --library; or sync under another collection name\./,
+          );
+          assert.match(result.stderr, /nothing was written/);
+        }
+        assert.equal(fake.tabs[0].collections.length, 1);
+      } finally {
+        await fake.close();
       }
-      assert.equal(fake.tabs[0].collections.length, 1);
-    } finally {
-      await fake.close();
     }
   });
 
@@ -236,7 +242,9 @@ describe('the FigCraft target, end to end', () => {
     try {
       const result = await sync(fake.port);
       assert.equal(result.code, 1);
-      assert.match(result.stderr, /no longer has "Target" at the tab it was in/);
+      // Every step after it fails for that one reason, which is said once.
+      assert.deepEqual(result.stderr.match(/no longer has "Target" at the tab it was in.*/g)?.length, 1);
+      assert.match(result.stderr, /^ {2}failed: .*no longer has "Target" at the tab it was in.* \(\d+ operations\)$/m);
       // Only the one step that went before the check could tell: every later one was refused unsent.
       assert.ok(fake.tabs[1].variables.length + fake.tabs[1].collections.length <= 2, JSON.stringify(fake.tabs[1].collections));
     } finally {
@@ -251,6 +259,23 @@ describe('the FigCraft target, end to end', () => {
     const result = await sync(port);
     assert.equal(result.code, 1);
     assert.match(result.stderr, new RegExp(`Nothing answered on 127\\.0\\.0\\.1:${port}.*--control ${port}`));
+  });
+
+  it("prints FigCraft's reason when the token is missing or wrong, and never the token", async () => {
+    const fake = await startFakeFigcraft();
+    const wrong = 'f'.repeat(64);
+    try {
+      for (const prepare of [() => writeFileSync(fake.tokenFile, wrong), () => rmSync(fake.tokenFile)]) {
+        prepare();
+        const result = await sync(fake.port);
+        assert.equal(result.code, 1);
+        assert.match(result.stderr, /FigCraft closed the connection: this FigCraft control channel needs its token: /);
+        assert.ok(!`${result.stdout}${result.stderr}`.includes(wrong));
+      }
+      assert.deepEqual(fake.tabs[0].collections, []);
+    } finally {
+      await fake.close();
+    }
   });
 
   it('refuses a port that is not one', async () => {
@@ -513,6 +538,33 @@ describe("FigCraft's listing in Figma's shapes", () => {
       ['FLOAT', ['GAP'], { WEB: 'var(--gap)' }],
     );
     assert.deepEqual(view.styles, [{ id: 'S:1', name: 'body', type: 'TEXT' }]);
+  });
+
+  it("keeps a library's copies apart from the file's own, FigCraft's own UI kit included", () => {
+    const idsIn = (library: string) => ['VariableCollectionId:1', 'VariableID:1', 'S:2'].map((id) => `${library}${id}`);
+    const [own, published, kit] = ['', '294b4f2d88c18a6e:', 'figcraft-ui-kit:'].map(idsIn);
+    const all = [own, published, kit];
+    const view = figmaView({
+      collections: all.map(([id]) => ({ id, name: 'theme', modes: [{ id: 'm1', name: 'light' }] })),
+      variables: all.map(([collection, id]) => ({ id, name: 'gap', collection, resolvedType: 'number', values: {} })),
+      styles: all.map(([, , id]) => ({ id, name: 'body', type: 'text' })),
+    });
+    const listed = ({ collections, variables, styles }: Pick<typeof view, 'collections' | 'variables' | 'styles'>) =>
+      [collections, variables, styles].map((objects) => objects.map(({ id }) => id));
+    assert.deepEqual(
+      listed(view),
+      own.map((id) => [id]),
+    );
+    assert.deepEqual(
+      listed(view.copies!),
+      published.map((id, i) => [id, kit[i]]),
+    );
+  });
+
+  it('gives an easing variable, which FigCraft 0.21.0 has, the type Figma names it by', () => {
+    const easing = { id: 'V:3', name: 'settle', collection: 'C:1', resolvedType: 'easing' as const, values: {} };
+    const view = figmaView({ ...listing, variables: [easing] });
+    assert.equal(view.variables[0].resolvedType, 'EASING');
   });
 
   /** A style as Toghen writes it, then as FigCraft lists it back, then as the plans read it: what Figma would report. */

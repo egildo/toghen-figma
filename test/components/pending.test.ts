@@ -208,6 +208,29 @@ describe('a dry run across files: pending components (ruling 7a)', () => {
     assert.equal(mock.writes().length, writes);
   });
 
+  it('does not hold an instance against a set an earlier file would change, and says so, whether or not it matches now', async () => {
+    const mock = fileMock().install();
+    await run(desiredFrom('component Chip\nproperties {\n    VARIANT Tone warm cold\n}\nFRAME Chip layoutMode=VERTICAL\n'));
+    const writes = mock.writes().length;
+    const changing = { dryRun: true, pending: { ...NOTHING, components: ['Chip'] } };
+    const said = [
+      'component "Chip" (line 3): a file earlier in this run would change it; the properties and slots of instances of "Chip" are checked when it is built',
+    ];
+
+    // `hot` is no value of Tone yet, and `warm` may be none once the set has changed.
+    await assert.rejects(run(desiredFrom(stage()), { dryRun: true }), /"hot" is not a value of component "Chip" property "Tone"/);
+    for (const file of [stage(), stage().replace('hot', 'warm')]) {
+      const report = await run(desiredFrom(file), changing);
+      assert.deepEqual([report.steps.map((step) => step.kind), report.pending], [['CREATE_SET'], said]);
+    }
+    // A component neither there nor pending is still a problem beside it.
+    await assert.rejects(
+      run(desiredFrom(stage().replace('component=Chip {', 'component=Missing {')), changing),
+      /component "Missing" \(line 3\) is not in this file/,
+    );
+    assert.equal(mock.writes().length, writes);
+  });
+
   it('still stops for a component that is neither in the file nor pending, as before', async () => {
     fileMock().install();
     await assert.rejects(run(desiredFrom(stage()), { dryRun: true }), /component "Chip" \(line 3\) is not in this file/);
