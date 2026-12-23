@@ -7,7 +7,8 @@ import { LOAD_DOCUMENT } from '../../main/handlers/loadDocument.js';
 import { resetState } from '../../main/runtimeState.js';
 import { fieldNames, hashOf } from '../../shared/components/diff.js';
 import type { Step } from '../../shared/components/steps.js';
-import { byAddress, desiredFromText, runFile, stampOf, walk } from './support.js';
+import { startFakeFigcraft } from '../support/fakeFigcraft.js';
+import { byAddress, desiredFromText, runFile, sendFiles, stampOf, walk } from './support.js';
 
 // The nodes a test reads are the mock's, through the API the engine used.
 type Node = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -79,7 +80,7 @@ describe('a receipt: what Figma reported, compared exactly', () => {
 
     const moved = await run(desiredFromText(SWATCH().replace('cornerRadius=(literal)4', 'cornerRadius=(literal)6')));
     assert.deepEqual(patches(moved.steps)[0], ['Tone=calm', 'Chip', ['cornerRadius']]);
-    assert.deepEqual([chip.cornerRadius, chip.topLeftRadius, chip.topRightRadius], [6, 8, 6]);
+    assert.deepEqual([chip.topLeftRadius, chip.topRightRadius, chip.bottomLeftRadius, chip.bottomRightRadius], [8, 6, 6, 6]);
     assert.deepEqual(
       patches((await run(desiredFromText(SWATCH().replace('cornerRadius=(literal)4', 'cornerRadius=(literal)6')))).steps),
       [],
@@ -140,6 +141,108 @@ describe('a receipt of a field Figma binds by its parts', () => {
 
     const after = await run(desiredFromText(BADGE));
     assert.ok(after.steps.some((step) => step.kind === 'LEAVE' && step.what === 'drift' && /cornerRadius/.test(step.message)));
+  });
+
+  // Each field and one of its parts beside it, the part a value or a token.
+  for (const [field, part, other] of [
+    ['cornerRadius', 'topLeftRadius', 'bottomRightRadius'],
+    ['strokeWeight', 'strokeTopWeight', 'strokeBottomWeight'],
+  ])
+    for (const [own, next] of [
+      ['(literal)2', '(literal)3'],
+      ['"{radius.md}"', '"{stroke.thin}"'],
+    ]) {
+      const box = (whole: string | undefined, corner: string | undefined): string =>
+        `artboard Badge\nFRAME Badge {\n    FRAME Box ${whole ? `${field}=${whole}` : ''} ${corner ? `${part}=${corner}` : ''}\n}\n`;
+      const start = async () => {
+        const mock = badgeMock();
+        const go = (whole: string | undefined, corner: string | undefined) =>
+          runFile(mock, box(whole, corner), {}, 'badge.artboard.kdl') as unknown as Promise<{
+            steps: Node[];
+            notes: string[];
+            setId: string;
+          }>;
+        const node = (mock.node((await go('(literal)8', own)).setId) as Node).children[0];
+        const settles = async (whole: string | undefined, corner: string | undefined): Promise<void> => {
+          const { steps, notes } = await go(whole, corner);
+          assert.deepEqual([steps, notes], [[], []]);
+        };
+        return { go, node, settles };
+      };
+
+      it(`writes ${field} beside a ${part} of ${own} when it changes, and reads both as unchanged after`, async () => {
+        const { go, node, settles } = await start();
+        await settles('(literal)8', own);
+        await go('(literal)10', own);
+        assert.deepEqual([node[part], node[other]], [own === '(literal)2' ? 2 : 7, 10]);
+        await settles('(literal)10', own);
+        await go('(literal)10', next);
+        assert.deepEqual([node[part], node[other]], [next === '(literal)3' ? 3 : 1, 10]);
+        await settles('(literal)10', next);
+      });
+
+      it(`gives the ${part} of ${own} the file drops the ${field} beside it, and one a person changed what it has`, async () => {
+        const { go, node, settles } = await start();
+        await go('(literal)8', undefined);
+        assert.equal(node[part], 8);
+        await settles('(literal)8', undefined);
+        await go('(literal)8', own);
+        node.setBoundVariable(part, null);
+        node[part] = 5;
+        assert.match(
+          (await go('(literal)8', undefined)).notes.join('\n'),
+          new RegExp(`no longer declares "${part}", so its value was left`),
+        );
+        assert.equal(node[part], 5);
+      });
+
+      it(`says a hand edit of ${field} beside a ${part} of ${own}, and none of it when only the ${part} is changed`, async () => {
+        const { go, node } = await start();
+        node[other] = 5;
+        assert.match((await go('(literal)8', own)).notes.join('\n'), new RegExp(`"${field}" was changed in Figma`));
+        node[other] = 8;
+        node.setBoundVariable(part, null);
+        node[part] = 5;
+        const { notes } = await go('(literal)8', own);
+        assert.deepEqual(notes.length, 1);
+        assert.match(notes[0], new RegExp(`"${part}" was changed in Figma`));
+      });
+    }
+
+  it('reads a radius and a stroke weight beside a part of their own as unchanged in FigCraft too', async () => {
+    const fake = await startFakeFigcraft();
+    const send = (value: number): Promise<string> =>
+      sendFiles(fake, {
+        'badge.artboard.kdl': `artboard Badge\nFRAME Badge cornerRadius=(literal)${value} topLeftRadius=(literal)2 strokeWeight=(literal)${value} strokeTopWeight=(literal)3\n`,
+      });
+    try {
+      await send(8);
+      assert.match(await send(8), /Badge: 0 steps/);
+      assert.match(await send(10), /Badge: 1 step/);
+      const { cornerRadius, strokeSides } = fake.tabs[0].pages[0].children![0];
+      assert.deepEqual(
+        [cornerRadius, strokeSides],
+        [
+          [2, 10, 10, 10],
+          [3, 10, 10, 10],
+        ],
+      );
+      assert.match(await send(10), /Badge: 0 steps/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('writes a radius an older build recorded as bound apart, whose value it could not tell', async () => {
+    const mock = badgeMock();
+    const file = (radius: number): string => `artboard Badge\nFRAME Badge cornerRadius=(literal)${radius} topLeftRadius="{radius.md}"\n`;
+    const frame = mock.node((await runFile(mock, file(8), {}, 'badge.artboard.kdl')).setId!) as Node;
+    const stamp = stampOf(frame)!;
+    stamp.receipt.cornerRadius = hashOf({ variable: null });
+    frame.setSharedPluginData('toghen', 'stamp', JSON.stringify(stamp));
+    const { notes } = await runFile(mock, file(10), {}, 'badge.artboard.kdl');
+    assert.deepEqual(notes, []);
+    assert.deepEqual([frame.bottomRightRadius, frame.topLeftRadius], [10, 7]);
   });
 });
 

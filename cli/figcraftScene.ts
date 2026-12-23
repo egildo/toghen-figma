@@ -10,9 +10,9 @@
  * The nodes are read-only but for what the reads themselves write back: shared plugin data (a stamp), `remove()`, a
  * position (`x`, `y`) and a set's size (`resizeWithoutConstraints`), as the layout of a set's members writes them. Those are kept as writes (`Writes`) that the target sends to FigCraft; nothing here talks to it.
  *
- * Two fields FigCraft keeps but does not report: a layer's wiring to a component property, and a frame's variable
- * modes. What Toghen wrote of them is kept in the layer's own data (`UNREPORTED_KEY`) and read back from there: a hand
- * change to either is not seen until FigCraft reports them (plan, *Answers*, 2).
+ * A few things FigCraft keeps but does not report: corner smoothing, blend mode normal against pass-through, a slot's
+ * description and settings, constraints where it lists none, and the cap of a line with no stroke. What Toghen wrote of
+ * them is kept in the layer's own data (`UNREPORTED_KEY`) and read back from there: a hand change to one is not seen.
  */
 
 import { FIELDS } from '../shared/components/fields.js';
@@ -48,7 +48,9 @@ export interface FcNode {
   constraints?: { horizontal?: string; vertical?: string };
   dashes?: number[];
   strokeJoin?: string;
-  strokeCap?: string;
+  /** A line's ends, each listed when it is not `none` and the line has a stroke. */
+  startCap?: string;
+  endCap?: string;
   blend?: string;
   cornerSmoothing?: number;
   listSpacing?: number;
@@ -58,6 +60,8 @@ export interface FcNode {
   paragraphIndent?: number;
   /** A slot layer's property name: a frame FigCraft made a slot (`component.makeSlot`). */
   slot?: string;
+  /** On an instance and a layer in one, what it holds of its own. */
+  overrides?: string[];
   sizing?: { horizontal?: string; vertical?: string };
   absolute?: boolean;
   minWidth?: number;
@@ -88,6 +92,11 @@ export interface FcNode {
   textCase?: string;
   textDecoration?: string;
   mainComponent?: number;
+  exposedInstance?: boolean;
+  /** A main's layer: the property each wired field takes (`visible`, `characters`, `mainComponent`, `slot`). */
+  propertyReferences?: Record<string, string>;
+  /** The modes pinned here, a mode's id by its collection's. */
+  variableModes?: Record<string, string>;
   componentProperties?: Record<string, string | boolean | number>;
   componentPropertyDefinitions?: Record<string, { type: string; default?: unknown; preferred?: unknown[] }>;
 }
@@ -127,13 +136,11 @@ export interface FcGrid {
   visible?: boolean;
 }
 
-/** The layer data key that holds what Toghen wrote of the two fields FigCraft does not report. */
+/** The layer data key that holds what Toghen wrote of the fields FigCraft does not report. */
 export const UNREPORTED_KEY = 'toghen.unreported';
 
-/** What `UNREPORTED_KEY` holds: a layer's wiring by field, and a frame's modes by collection id. */
+/** What `UNREPORTED_KEY` holds. An older one also lists wiring and modes, which are read from FigCraft now. */
 export interface Unreported {
-  references?: Record<string, string>;
-  modes?: Record<string, string>;
   /** Fields FigCraft takes and does not report, as Figma would hold them (`UNREPORTED_FIELDS` in `figcraftApply.ts`). */
   fields?: Record<string, unknown>;
   /** On a set or a component: each slot property's description and settings, which FigCraft's slots do not hold. */
@@ -384,6 +391,8 @@ export interface Scene {
 export interface Copies {
   nodes: FcNode[];
   keyOf(id: string): string | undefined;
+  /** A library collection's pinned mode as a run's pin names it (`ModePin`), from the ids FigCraft lists; undefined for one it cannot name. */
+  pinOf?(collection: string, mode: string): [collection: string, mode: string] | undefined;
 }
 
 /** Each scene's index and its views of top-level layers and copies, for the next scene to keep (`sceneOf`'s `before`). */
@@ -407,7 +416,7 @@ export function sceneOf(
   const prior = before && kept.get(before);
   const index = prior?.index ?? new Map<string, SceneNode>();
   index.clear();
-  const viewer = prior?.viewer ?? viewerOf(index, writes, deepen);
+  const viewer = prior?.viewer ?? viewerOf(index, writes, deepen, copies.pinOf);
   let previous = prior?.tops;
   const tops = new Map<FcNode, SceneNode>();
   viewer.keep = (node, parent, inInstance, copyOf) => {
@@ -434,6 +443,9 @@ export function sceneOf(
   return scene;
 }
 
+/** A layer as FigCraft last reported it: what a write must let go is named there, and not in Figma's shape. */
+export const reportedBy = (node: SceneNode): FcNode => (node as unknown as { reported: FcNode }).reported;
+
 type Keep = (node: FcNode, parent: SceneNode | null, inInstance: boolean, copyOf?: string) => SceneNode;
 
 /**
@@ -441,7 +453,12 @@ type Keep = (node: FcNode, parent: SceneNode | null, inInstance: boolean, copyOf
  * while a scene is being built: a page's top-level layers go through it, so a scene keeps the views it can. `deepen`
  * reads what is inside a top-level layer a shallow read left out, when a run asks for it (`loadAsync`).
  */
-function viewerOf(index: Map<string, SceneNode>, writes: Writes, deepen?: (node: FcNode) => Promise<void>): { view: Keep; keep?: Keep } {
+function viewerOf(
+  index: Map<string, SceneNode>,
+  writes: Writes,
+  deepen?: (node: FcNode) => Promise<void>,
+  pinOf?: Copies['pinOf'],
+): { view: Keep; keep?: Keep } {
   const viewer: { view: Keep; keep?: Keep } = { view };
   return viewer;
 
@@ -484,19 +501,32 @@ function viewerOf(index: Map<string, SceneNode>, writes: Writes, deepen?: (node:
       writes.data.set(node.id, { ...writes.data.get(node.id), [key]: value });
       forget();
     };
+    // An instance whose component is gone keeps its slots, with what fills them, but no read calls them slots until it takes
+    // another (measured 23 December 2026, 0.20.0 and 0.21.0): what it holds of its own does. Toghen names one for its property.
+    const slot = node.slot !== undefined || (inInstance && node.type === 'FRAME' && node.overrides?.includes('slot') === true);
     const layout = node.layout ?? {};
     const recorded = (field: string): any => unreported().fields?.[field];
     const padding = layout.padding ?? [0, 0, 0, 0];
     const corners = Array.isArray(node.cornerRadius)
       ? node.cornerRadius
       : [0, 1, 2, 3].map(() => (node.cornerRadius as number | undefined) ?? 0);
-    const sides = node.strokeSides ?? [0, 1, 2, 3].map(() => node.strokeWeight ?? 0);
+    // FigCraft says nothing of a stroke's fields on a layer with no stroke, nor of its cell on one the grid does not place,
+    // hidden or absolute, and keeps both (measured 23 December 2026, 0.20.0 and 0.21.0): what Toghen wrote answers there.
+    const ofStroke = (field: string, reported: unknown, otherwise: unknown): any =>
+      reported ?? (node.strokes?.length ? undefined : recorded(field)) ?? otherwise;
+    const weight = ofStroke('strokeWeight', node.strokeWeight, 0);
+    const sides = node.strokeSides ?? SIDES.map((side) => ofStroke(side, node.strokeWeight, weight));
+    const cell: NonNullable<FcNode['gridCell']> =
+      node.gridCell ??
+      (node.visible === false || node.absolute
+        ? { ...recorded('grid'), alignH: recorded('gridChildHorizontalAlign'), alignV: recorded('gridChildVerticalAlign') }
+        : {});
     let x = node.x ?? 0;
     let y = node.y ?? 0;
     const out: Record<string, unknown> = {
       id,
       // A frame FigCraft made a slot is Figma's SLOT, in a main and in its instances alike.
-      type: node.slot !== undefined ? 'SLOT' : node.type,
+      type: slot ? 'SLOT' : node.type,
       name: node.name,
       parent,
       removed: false,
@@ -540,9 +570,9 @@ function viewerOf(index: Map<string, SceneNode>, writes: Writes, deepen?: (node:
       maxHeight: node.maxHeight ?? null,
       cornerRadius: corners.every((corner) => corner === corners[0]) ? corners[0] : Symbol.for('figma.mixed'),
       ...Object.fromEntries(CORNERS.map((corner, at) => [corner, corners[at]])),
-      strokeWeight: node.strokeWeight ?? 0,
+      strokeWeight: weight,
       ...Object.fromEntries(SIDES.map((side, at) => [side, sides[at]])),
-      strokeAlign: upper(node.strokeAlign ?? 'inside'),
+      strokeAlign: ofStroke('strokeAlign', upper(node.strokeAlign), 'INSIDE'),
       clipsContent: node.clip ?? false,
       fills: (node.fills ?? []).map((paint, at) => paintOf(paint, paintBinding(node, 'fills', at))),
       strokes: (node.strokes ?? []).map((paint, at) => paintOf(paint, paintBinding(node, 'strokes', at))),
@@ -553,29 +583,33 @@ function viewerOf(index: Map<string, SceneNode>, writes: Writes, deepen?: (node:
       gridRowSizes: (layout.rowTracks ?? []).map(trackOf),
       gridColumnGap: layout.gap ?? 0,
       gridRowGap: layout.crossGap ?? 0,
-      gridRowAnchorIndex: node.gridCell?.row ?? 0,
-      gridColumnAnchorIndex: node.gridCell?.column ?? 0,
-      gridRowSpan: node.gridCell?.rowSpan ?? 1,
-      gridColumnSpan: node.gridCell?.columnSpan ?? 1,
-      gridChildHorizontalAlign: upper(node.gridCell?.alignH ?? 'auto'),
-      gridChildVerticalAlign: upper(node.gridCell?.alignV ?? 'auto'),
-      dashPattern: node.dashes ?? [],
-      strokeJoin: upper(node.strokeJoin ?? 'miter'),
+      gridRowAnchorIndex: cell.row ?? 0,
+      gridColumnAnchorIndex: cell.column ?? 0,
+      gridRowSpan: cell.rowSpan ?? 1,
+      gridColumnSpan: cell.columnSpan ?? 1,
+      gridChildHorizontalAlign: upper(cell.alignH ?? 'auto'),
+      gridChildVerticalAlign: upper(cell.alignV ?? 'auto'),
+      dashPattern: ofStroke('dashPattern', node.dashes, []),
+      strokeJoin: ofStroke('strokeJoin', upper(node.strokeJoin), 'MITER'),
       // Reported where FigCraft reports them; else what Toghen wrote (`Unreported`).
       constraints: node.constraints
         ? { horizontal: CONSTRAINT_OF[node.constraints.horizontal ?? 'left'], vertical: CONSTRAINT_OF[node.constraints.vertical ?? 'top'] }
         : (recorded('constraints') ?? { horizontal: 'MIN', vertical: 'MIN' }),
       blendMode: node.blend ? (BLEND_OF[node.blend] ?? upper(node.blend)) : (recorded('blendMode') ?? 'PASS_THROUGH'),
       cornerSmoothing: node.cornerSmoothing ?? recorded('cornerSmoothing') ?? 0,
-      strokeCap: node.strokeCap ? (CAP_OF[node.strokeCap] ?? upper(node.strokeCap)) : (recorded('strokeCap') ?? 'NONE'),
-      isExposedInstance: recorded('isExposedInstance') ?? false,
+      strokeCap: !node.strokes?.length
+        ? (recorded('strokeCap') ?? 'NONE')
+        : node.startCap === node.endCap
+          ? (CAP_OF[node.startCap ?? 'none'] ?? upper(node.startCap ?? 'none'))
+          : Symbol.for('figma.mixed'),
+      isExposedInstance: node.exposedInstance ?? false,
       boundVariables: boundOf(node),
       effectStyleId: node.styles?.effect ?? '',
-      get componentPropertyReferences() {
-        return unreported().references;
-      },
+      componentPropertyReferences: node.propertyReferences,
       get explicitVariableModes() {
-        return unreported().modes ?? {};
+        return Object.fromEntries(
+          Object.entries(node.variableModes ?? {}).map(([collection, mode]) => pinOf?.(collection, mode) ?? [collection, mode]),
+        );
       },
       getSharedPluginData: (namespace: string, key: string): string =>
         own(dataKey(namespace, key)) ? (data[dataKey(namespace, key)] ?? '') : '',
@@ -634,6 +668,7 @@ function viewerOf(index: Map<string, SceneNode>, writes: Writes, deepen?: (node:
       },
     };
     Object.defineProperty(out, 'searched', { value: searched });
+    Object.defineProperty(out, 'reported', { value: node });
     if (node.type === 'TEXT') {
       Object.assign(out, {
         characters: node.characters ?? '',
@@ -643,16 +678,16 @@ function viewerOf(index: Map<string, SceneNode>, writes: Writes, deepen?: (node:
         lineHeight: lengthOf(node.lineHeight ?? 'auto'),
         letterSpacing: lengthOf(node.letterSpacing ?? 0),
         textAlignHorizontal: upper(node.textAlign ?? 'left'),
-        textAlignVertical: upper(node.textAlignVertical ?? 'top'),
+        textAlignVertical: node.textAlignVertical === 'middle' ? 'CENTER' : upper(node.textAlignVertical ?? 'top'),
         textAutoResize: RESIZE[node.textAutoResize ?? 'none'] ?? 'NONE',
         textCase: upper(node.textCase ?? 'original'),
         textDecoration: upper(node.textDecoration ?? 'none'),
         textStyleId: node.styles?.text ?? '',
         listSpacing: node.listSpacing ?? 0,
         leadingTrim: upper(node.leadingTrim ?? 'none'),
-        maxLines: node.maxLines ?? recorded('maxLines') ?? null,
-        paragraphSpacing: node.paragraphSpacing ?? recorded('paragraphSpacing') ?? 0,
-        paragraphIndent: node.paragraphIndent ?? recorded('paragraphIndent') ?? 0,
+        maxLines: node.maxLines ?? null,
+        paragraphSpacing: node.paragraphSpacing ?? 0,
+        paragraphIndent: node.paragraphIndent ?? 0,
       });
     }
     // A library's copy is remote, as an imported component is in Figma, under the key it was imported by; a variant in it
@@ -690,7 +725,7 @@ function viewerOf(index: Map<string, SceneNode>, writes: Writes, deepen?: (node:
     }
     // What fills an instance's slot is the instance's own, with ids of its own (measured 23 October 2026), and Toghen
     // stamps what it placed there: inside a slot, a layer is no longer inside the instance.
-    const inside = node.slot !== undefined && inInstance ? false : inInstance || node.type === 'INSTANCE';
+    const inside = slot && inInstance ? false : inInstance || node.type === 'INSTANCE';
     const children = (node.children ?? []).map((child) =>
       (node.type === 'PAGE' && viewer.keep ? viewer.keep : view)(child, out as unknown as SceneNode, inside),
     );
@@ -712,8 +747,10 @@ function viewerOf(index: Map<string, SceneNode>, writes: Writes, deepen?: (node:
           const names = members.map((member) => member.name);
           if (new Set(names).size !== names.length || (names.length > 1 && names.some((name) => !combinationOf(name))))
             throw brokenSet(node.name);
-          const first = members[0] as unknown as { definitions(slots?: Unreported['slots']): ComponentPropertyDefinitions } | undefined;
-          const all: ComponentPropertyDefinitions = { ...first?.definitions(unreported().slots) };
+          // Each member lists the set's properties, but for a component a person moved into the set, which lists its own.
+          const all: ComponentPropertyDefinitions = {};
+          for (const member of members as unknown as Array<{ definitions(slots?: Unreported['slots']): ComponentPropertyDefinitions }>)
+            for (const [name, definition] of Object.entries(member.definitions(unreported().slots))) all[name] ??= definition;
           const axes = new Map<string, string[]>();
           for (const member of members)
             for (const [axis, value] of combinationOf(member.name) ?? []) axes.set(axis, [...new Set([...(axes.get(axis) ?? []), value])]);

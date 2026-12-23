@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFigmaMock, useFigmaMock } from '../support/figmaMock.js';
+import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from '../support/figmaMock.js';
 import { run } from '../../main/components/run.js';
+import { FIELDS } from '../../shared/components/fields.js';
 import { desiredFromText, runFile } from './support.js';
 
 // The nodes a test reads are the mock's, through the API the engine used.
@@ -149,6 +150,122 @@ describe('a step that fails removes what it created: a new artboard', () => {
   });
 });
 
+/** Every field of every layer, as Figma holds it. */
+const drawn = (node: Node): unknown => ({
+  type: node.type,
+  name: node.name,
+  ...Object.fromEntries(
+    Object.keys(FIELDS).flatMap((field) => (field in node && field !== 'grid' ? [[field, String(JSON.stringify(node[field]))]] : [])),
+  ),
+  children: ('children' in node ? node.children : []).map(drawn),
+});
+
+describe('a step that fails removes what it created: a layer added or replaced', () => {
+  useFigmaMock();
+
+  /** A layer of each kind, as the file has it, and what stood there before: nothing, or a layer of another kind. */
+  const LAYERS = {
+    FRAME: 'FRAME Box layoutMode=HORIZONTAL paddingLeft=(literal)4 opacity=(literal)0.5 cornerRadius=(literal)2 topLeftRadius=(literal)3',
+    LINE: 'LINE Box width=(literal)20 strokeWeight=(literal)2 opacity=(literal)0.5',
+    TEXT: 'TEXT Box characters="Name" fontSize=(literal)14 textAutoResize=HEIGHT opacity=(literal)0.5',
+  };
+  const file = (target: string, box: string): string =>
+    `${target === 'set' ? 'component Sheet\nproperties {\n    VARIANT kind quiet\n}' : 'artboard Sheet'}
+FRAME Sheet layoutMode=VERTICAL {
+    FRAME First
+    ${box}
+    FRAME Last
+}
+`;
+  const write = (mock: FigmaMockHandle, target: string, box: string) =>
+    runFile(mock, file(target, box), { allowBreaking: true }, `sheet.${target === 'set' ? 'component' : 'artboard'}.kdl`);
+
+  for (const target of ['set', 'artboard'])
+    for (const [kind, box] of Object.entries(LAYERS))
+      for (const before of ['', kind === 'FRAME' ? 'LINE Box' : 'FRAME Box'])
+        it(`whatever write of a ${kind} fails${before ? `, in place of a ${before.split(' ')[0]}` : ''}, the next run finishes it as built new: ${target}`, async () => {
+          const clean = createFigmaMock().install();
+          const wanted = drawn(clean.node((await write(clean, target, box)).setId!));
+          const start = async () => {
+            const mock = createFigmaMock().install();
+            return { mock, id: (await write(mock, target, before)).setId! };
+          };
+          const { mock: whole } = await start();
+          const built = whole.writes().length;
+          await write(whole, target, box);
+          const writes = whole
+            .writes()
+            .slice(built)
+            .map(({ api }) => api);
+          for (const [at, api] of writes.entries()) {
+            const { mock, id } = await start();
+            const nth = writes.slice(0, at + 1).filter((other) => other === api).length;
+            mock.failOn(api, nth);
+            await assert.rejects(write(mock, target, box), /injected failure/, `${api} ${nth}`);
+            await write(mock, target, box);
+            assert.deepEqual(drawn(mock.node(id)), wanted, `${api} ${nth}`);
+          }
+        });
+});
+
+describe('a step that fails removes what it created: a layer that holds others, or a slot', () => {
+  useFigmaMock();
+
+  const file = (layers: string): string => `component Sheet
+properties {
+    VARIANT kind quiet
+${layers.includes('SLOT') ? '    SLOT Box\n' : ''}}
+FRAME Sheet layoutMode=VERTICAL {
+${layers}
+}
+`;
+  const inside = ' {\n        FRAME First\n        FRAME Last\n    }';
+  const CHANGES: Array<[what: string, before: string, after: string]> = [
+    ['a slot is added', '    FRAME First', '    FRAME First\n    SLOT Box'],
+    ['a frame becomes a slot', `    FRAME Box${inside}`, `    SLOT Box${inside}`],
+    ['a slot becomes a frame', `    SLOT Box${inside}`, `    FRAME Box${inside}`],
+    [
+      'a frame becomes a text beside what it held',
+      `    FRAME Box${inside}`,
+      '    TEXT Box characters="t"\n    FRAME First\n    FRAME Last',
+    ],
+  ];
+  const tree = (node: Node): unknown => [node.type, node.name, ('children' in node ? node.children : []).map(tree)];
+  const idsOf = (node: Node): string[] =>
+    node.children.flatMap((child: Node) => [
+      ...(/First|Last/.test(child.name) ? [child.id] : []),
+      ...('children' in child ? idsOf(child) : []),
+    ]);
+
+  for (const [what, before, after] of CHANGES)
+    it(`whatever write fails, the next run finishes it with the layers it held: ${what}`, async () => {
+      const write = (mock: FigmaMockHandle, layers: string) => runFile(mock, file(layers), { allowBreaking: true }, 'sheet.component.kdl');
+      const start = async () => {
+        const mock = createFigmaMock().install();
+        return { mock, set: mock.node((await write(mock, before)).setId!) as Node };
+      };
+      const { mock: whole, set: wanted } = await start();
+      const built = whole.writes().length;
+      await write(whole, after);
+      const writes = whole
+        .writes()
+        .slice(built)
+        .map(({ api }) => api);
+      for (const [at, api] of writes.entries()) {
+        const { mock, set } = await start();
+        const held = idsOf(set.children[0]).sort();
+        const nth = writes.slice(0, at + 1).filter((other) => other === api).length;
+        mock.failOn(api, nth);
+        await assert.rejects(write(mock, after), /injected failure/, `${api} ${nth}`);
+        const { notes } = await write(mock, after);
+        assert.deepEqual(tree(set.children[0]), tree(wanted.children[0]), `${api} ${nth}`);
+        assert.deepEqual(idsOf(set.children[0]).sort(), held, `${api} ${nth}`);
+        // A property whose set could not be stamped is not known for Toghen's.
+        if (api !== 'node.setSharedPluginData') assert.deepEqual(notes, [], `${api} ${nth}`);
+      }
+    });
+});
+
 describe('an update that fails partway stamps what it wrote', () => {
   useFigmaMock();
 
@@ -213,4 +330,57 @@ FRAME Probe layoutMode=VERTICAL {
     await runFile(mock, sheet(8), {}, 'sheet.artboard.kdl');
     assert.deepEqual(padding(), [8, 8]);
   });
+
+  const PATCHES: Array<[what: string, before: string, after: string, hand?: (box: Node) => void]> = [
+    ['a side is given its first weight', '', 'width=(literal)80 opacity=(literal)0.5 strokeBottomWeight=(literal)2'],
+    ['a corner is given its own radius', 'cornerRadius=(literal)8', 'cornerRadius=(literal)8 topLeftRadius=(literal)2'],
+    ['a height changes beside a width that hugs', 'height=(literal)40', 'height=(literal)50 opacity=(literal)0.5'],
+    [
+      'a radius changes beside a corner a person changed',
+      'cornerRadius=(literal)8 topLeftRadius=(literal)2',
+      'cornerRadius=(literal)10 topLeftRadius=(literal)2 opacity=(literal)0.5',
+      (box) => {
+        box.topLeftRadius = 21;
+      },
+    ],
+  ];
+  for (const target of ['set', 'artboard'])
+    for (const [what, before, after, hand] of PATCHES)
+      it(`whatever write of a layer fails, the next run finishes it, and says no more than one run would: ${what}, ${target}`, async () => {
+        const file = (
+          fields: string,
+        ): string => `${target === 'set' ? 'component Sheet\nproperties {\n    VARIANT kind quiet\n}' : 'artboard Sheet'}
+FRAME Sheet layoutMode=VERTICAL {
+    FRAME Box layoutMode=HORIZONTAL layoutSizingHorizontal=HUG ${fields} {
+        strokes (literal)"#000000"
+    }
+}
+`;
+        const write = (mock: FigmaMockHandle, fields: string) =>
+          runFile(mock, file(fields), {}, `sheet.${target === 'set' ? 'component' : 'artboard'}.kdl`);
+        const start = async () => {
+          const mock = createFigmaMock().install();
+          const top = mock.node((await write(mock, before)).setId!) as Node;
+          const box = (target === 'set' ? top.children[0] : top).children[0];
+          hand?.(box);
+          return { mock, box };
+        };
+        const { mock: whole, box: wanted } = await start();
+        const built = whole.writes().length;
+        const { notes } = await write(whole, after);
+        const writes = whole
+          .writes()
+          .slice(built)
+          .map(({ api }) => api);
+        for (const [at, api] of writes.entries()) {
+          // A write whose stamp Figma did not take cannot be told from an edit by hand.
+          if (api === 'node.setSharedPluginData') continue;
+          const { mock, box } = await start();
+          const nth = writes.slice(0, at + 1).filter((other) => other === api).length;
+          mock.failOn(api, nth);
+          await assert.rejects(write(mock, after), /injected failure/, `${api} ${nth}`);
+          assert.deepEqual((await write(mock, after)).notes, notes, `${api} ${nth}`);
+          assert.deepEqual(drawn(box), drawn(wanted), `${api} ${nth}`);
+        }
+      });
 });

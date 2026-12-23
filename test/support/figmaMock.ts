@@ -915,6 +915,7 @@ class FigmaMockBuilder {
     return partialApi<PageNode>(`page(${page.name})`, {
       id: page.id,
       type: 'PAGE',
+      parent: null as unknown as PageNode['parent'], // the document, which nothing here asks for
       name: page.name,
       appendChild: (child: SceneNode) => self.scene!.appendToPage(page, child),
       findAllWithCriteria: ((criteria: { types?: string[]; sharedPluginData?: { namespace: string; keys?: string[] } }) => {

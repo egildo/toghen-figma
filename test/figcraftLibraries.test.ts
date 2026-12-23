@@ -460,6 +460,21 @@ FRAME Holder layoutMode=HORIZONTAL {
       );
       const third = await use(fake);
       assert.match(third.stdout, /Gallery: \d+ steps? · 0 created · 0 updated · 0 deleted/);
+
+      // A set made again: the instance shows the variant it showed, with its own label, not the new set's default.
+      const primary = frameOf(fake).children!.find((node) => node.name === 'Primary')!;
+      const showed = primary.mainComponent;
+      fake.tabs[at].pages[0].children = fake.tabs[at].pages[0].children!.filter((node) => node.name !== 'Button');
+      const button = await build(fake);
+      assert.equal(button.code, 0, button.stdout + button.stderr);
+      const set = await use(fake);
+      assert.equal(set.code, 0, set.stdout + set.stderr);
+      assert.match(set.stdout, /\n {2}swap Primary\n/);
+      assert.notEqual(primary.mainComponent, showed);
+      const main = fake.tabs[0].copies!.flatMap((copy) => copy.children ?? []).find((node) => node.id === primary.mainComponent)!;
+      assert.match(main.name, /Size=large/);
+      assert.equal(primary.componentProperties.Label, 'Go');
+      assert.match((await use(fake)).stdout, /Gallery: \d+ steps? · 0 created · 0 updated · 0 deleted/);
     } finally {
       await fake.close();
     }

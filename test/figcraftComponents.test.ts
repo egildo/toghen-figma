@@ -76,18 +76,18 @@ describe('component files into FigCraft, end to end', () => {
       assert.ok(Object.keys(stampOf(small).receipt).includes('paddingTop'), 'the receipt lists the fields the file declares');
       assert.deepEqual(Object.keys(small.componentPropertyDefinitions), ['Label', 'Show icon']);
 
-      // The instance of Icon, wired to "Show icon"; the wiring is kept beside the stamp, since FigCraft does not report it.
+      // The instance of Icon, wired to "Show icon"; FigCraft lists the wiring, so nothing is recorded beside the stamp.
       const mark = small.children!.find((child) => child.name === 'Mark')!;
       assert.equal(mark.type, 'INSTANCE');
       assert.equal(mark.mainComponent, named(fake, 'COMPONENT', 'Icon').id);
-      assert.deepEqual(mark.hidden?.refs, { visible: 'Show icon' });
-      assert.deepEqual(JSON.parse(mark.pluginData!['toghen.unreported']), { references: { visible: 'Show icon' } });
+      assert.deepEqual(mark.propertyReferences, { visible: 'Show icon' });
+      assert.equal(mark.pluginData!['toghen.unreported'], '');
       assert.equal(small.boundVariables.paddingTop, fake.tabs[0].variables.find((v) => v.name === 'spacing/sm')!.id);
 
       // The artboard, its frame pinned to the dark theme.
       const showcase = named(fake, 'FRAME', 'Showcase');
       assert.deepEqual(stampOf(showcase).is, { artboard: 'Showcase', address: 'Showcase' });
-      assert.equal(Object.values(showcase.hidden!.modes!).length, 1);
+      assert.equal(Object.values(showcase.variableModes).length, 1);
       const primary = showcase.children!.find((child) => child.name === 'Primary')!;
       assert.equal(primary.mainComponent, button.children![1].id, 'Size=large picks the large member');
       assert.equal(primary.componentProperties.Label, 'Go');
@@ -165,7 +165,7 @@ describe('component files into FigCraft, end to end', () => {
     }
   });
 
-  it('takes a layer off its property when the file writes a value instead, and keeps no wiring for it', async () => {
+  it('takes a layer off its property when the file writes a value instead', async () => {
     const fake = await startFakeFigcraft();
     const path = join(here, 'fixtures/figcraft/tag.component.kdl');
     const tag = (hint: string) =>
@@ -174,12 +174,11 @@ describe('component files into FigCraft, end to end', () => {
     try {
       assert.equal((await run('(property)Name')).code, 0);
       const hint = () => named(fake, 'COMPONENT', 'Tag').children!.find((child) => child.name === 'Hint')!;
-      assert.deepEqual(hint().hidden?.refs, { characters: 'Name' });
+      assert.deepEqual(hint().propertyReferences, { characters: 'Name' });
       const changed = await run('(literal)"Send"');
       assert.equal(changed.code, 0, changed.stderr);
       assert.equal(hint().characters, 'Send');
-      assert.equal(hint().hidden?.refs?.characters, null, 'unwired');
-      assert.deepEqual(JSON.parse(hint().pluginData!['toghen.unreported']), {});
+      assert.equal(hint().propertyReferences, undefined, 'unwired');
       assert.match((await run('(literal)"Send"')).stdout, /Tag: 0 steps · 0 created · 0 updated/);
     } finally {
       await fake.close();
@@ -334,6 +333,77 @@ describe('component files into FigCraft, end to end', () => {
     }
   });
 
+  it('lets the variables of an effect or a layout grid go before it writes others there, which FigCraft would keep', async () => {
+    const fake = await startFakeFigcraft();
+    const resolver = JSON.parse(readFileSync(join(here, 'fixtures/sample.resolver.json'), 'utf8'));
+    const glow = (radius: string, offsetY: string) => ({
+      $type: 'shadow',
+      $value: {
+        color: { colorSpace: 'srgb', components: [0, 0, 0], alpha: 0.2 },
+        offsetX: { value: 0, unit: 'px' },
+        offsetY,
+        blur: radius,
+        spread: { value: 0, unit: 'px' },
+      },
+    });
+    resolver.sets.primitives.sources[0].glow = {
+      one: glow('{spacing.xs}', '{spacing.sm}'),
+      two: glow('{spacing.md}', '{spacing.lg}'),
+    };
+    const card = (effects: string, gutter: string) =>
+      `component Card\nFRAME Card width=(literal)200 height=(literal)120 {\n    effects ${effects}\n    layoutGrids {\n        COLUMNS alignment=STRETCH count=(literal)4 gutterSize=${gutter} offset=(literal)0\n    }\n}\n`;
+    const page = (effects: string) =>
+      `artboard Page\nFRAME Page layoutMode=VERTICAL {\n    INSTANCE One component=Card {\n        effects ${effects}\n    }\n}\n`;
+    const run = async (effects: string, gutter: string, shown = '(literal)3') => {
+      const ran = await sync(
+        fake,
+        [],
+        {
+          [join(here, 'fixtures/sample.resolver.json')]: JSON.stringify(resolver),
+          [join(here, 'fixtures/figcraft/card.component.kdl')]: card(effects, gutter),
+          [join(here, 'fixtures/figcraft/page.artboard.kdl')]: page(shown),
+        },
+        ['fixtures/figcraft/card.component.kdl', 'fixtures/figcraft/page.artboard.kdl'],
+      );
+      assert.equal(ran.code, 0, ran.stdout + ran.stderr);
+      return ran.stdout;
+    };
+    const variable = (name: string) => fake.tabs[0].variables.find((v) => v.name === name)!.id;
+    const bound = (node: Layer) =>
+      Object.fromEntries(Object.entries(node.boundVariables ?? {}).filter(([field]) => /^(effects|layoutGrids)\//.test(field)));
+    const main = () => named(fake, 'COMPONENT', 'Card');
+    try {
+      await run('"{glow.one}" "{glow.two}"', '"{spacing.sm}"');
+      const two = {
+        'effects/1/radius': variable('spacing/md'),
+        'effects/1/offsetY': variable('spacing/lg'),
+      };
+      const one = {
+        'effects/0/radius': variable('spacing/xs'),
+        'effects/0/offsetY': variable('spacing/sm'),
+      };
+      assert.deepEqual(bound(main()), { ...one, ...two, 'layoutGrids/0/gutter': variable('spacing/sm') });
+      // An instance starts with its main's variables; the file's own blur has none.
+      assert.deepEqual(bound(named(fake, 'INSTANCE', 'One')), { 'layoutGrids/0/gutter': variable('spacing/sm') });
+      const settled = async (effects: string, gutter: string, shown?: string) =>
+        assert.doesNotMatch(await run(effects, gutter, shown), /[1-9]\d* steps?|changed in Figma/);
+      await settled('"{glow.one}" "{glow.two}"', '"{spacing.sm}"');
+
+      // One effect fewer, and another variable: neither the second effect's variables nor the old gutter's stay.
+      await run('"{glow.one}"', '"{spacing.xs}"');
+      assert.deepEqual(bound(main()), { ...one, 'layoutGrids/0/gutter': variable('spacing/xs') });
+      await settled('"{glow.one}"', '"{spacing.xs}"');
+
+      // Values where tokens were: nothing is bound.
+      await run('(literal)4 (literal)5', '(literal)10');
+      assert.deepEqual(bound(main()), {});
+      assert.equal(main().effects[0].radius, 4);
+      await settled('(literal)4 (literal)5', '(literal)10');
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('builds grid layout, wrap, dashes, joins, constraints, blend, a line and text fields, and keeps what FigCraft does not report', async () => {
     const fake = await startFakeFigcraft();
     const run = (flags: string[] = []) => sync(fake, flags, {}, ['fixtures/figcraft/panel.component.kdl']);
@@ -361,13 +431,13 @@ describe('component files into FigCraft, end to end', () => {
         ['right', 'bottom', 'upper', 'underline'],
         'the alignments, the case and the decoration are written, so the second run below plans nothing',
       );
-      assert.equal(note.hidden!.fields!.paragraphSpacing, 4, 'written, though FigCraft does not report it');
+      assert.equal(note.paragraphSpacing, 4);
       assert.equal(child('Row').layout.contentAlign, 'spaceBetween');
       assert.deepEqual(child('Row').dashes, [4, 2]);
       assert.equal(child('Row').strokeJoin, 'round');
       assert.deepEqual(child('Pin').constraints, { horizontal: 'leftRight', vertical: 'bottom' });
       assert.equal(child('Rule').type, 'LINE');
-      assert.equal(child('Rule').hidden!.fields!.strokeCap, 'round');
+      assert.deepEqual([child('Rule').startCap, child('Rule').endCap], ['round', 'round']);
       assert.equal(panel.blend, 'multiply');
       assert.equal(panel.hidden!.fields!.cornerSmoothing, 0.6);
       assert.deepEqual(JSON.parse(panel.pluginData!['toghen.unreported']).fields, { blendMode: 'MULTIPLY', cornerSmoothing: 0.6 });
@@ -375,10 +445,107 @@ describe('component files into FigCraft, end to end', () => {
 
       // A hand edit FigCraft reports is drift; one it does not report goes unseen, as the specs say.
       child('Row').dashes = [1, 1];
-      note.hidden!.fields!.paragraphSpacing = 9;
+      panel.hidden!.fields!.cornerSmoothing = 0.2;
       const kept = await run();
       assert.match(kept.stdout, /layer "Row": "dashPattern" was changed in Figma/);
-      assert.doesNotMatch(kept.stdout, /paragraphSpacing/);
+      assert.doesNotMatch(kept.stdout, /cornerSmoothing/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('writes every alignment and case a text takes, a centred one too, which FigCraft calls middle, and reads it back', async () => {
+    const fake = await startFakeFigcraft();
+    const path = join(here, 'fixtures/figcraft/button.component.kdl');
+    const caption = 'TEXT Caption characters=(property)Label';
+    try {
+      for (const [vertical, textCase, held] of [
+        ['TOP', 'ORIGINAL', ['top', 'original']],
+        ['CENTER', 'SMALL_CAPS', ['middle', 'smallCaps']],
+        ['BOTTOM', 'TITLE', ['bottom', 'title']],
+      ]) {
+        const files = {
+          [path]: readFileSync(path, 'utf8').replace(caption, `${caption} textAlignVertical=${vertical} textCase=${textCase}`),
+        };
+        const run = await sync(fake, [], files);
+        assert.equal(run.code, 0, run.stderr);
+        const text = named(fake, 'TEXT', 'Caption');
+        assert.deepEqual([text.textAlignVertical, text.textCase], held);
+        assert.match((await sync(fake, [], files)).stdout, /Button: 0 steps/);
+      }
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("sees a hand change to a layer's wiring, a pinned mode, an exposed instance, a cap and a text's lines and paragraphs", async () => {
+    const fake = await startFakeFigcraft();
+    const path = join(here, 'fixtures/figcraft/sheet.component.kdl');
+    const sheet = `component Sheet
+properties {
+    TEXT Name default="Sheet"
+}
+FRAME Sheet layoutMode=VERTICAL {
+    TEXT Label characters=(property)Name maxLines=(literal)2 paragraphSpacing=(literal)4 paragraphIndent=(literal)3
+    FRAME Night layoutMode=VERTICAL {
+        modes theme=dark
+    }
+    INSTANCE Mark component=Icon isExposedInstance=#true
+    LINE Rule width=(literal)100 strokeWeight=(literal)2 strokeCap=ROUND {
+        strokes "{color.border.default}"
+    }
+    LINE Bare width=(literal)100 strokeCap=ROUND {
+        strokes
+    }
+}
+`;
+    const run = (flags: string[] = []) => sync(fake, flags, { [path]: sheet }, ['fixtures/figcraft/sheet.component.kdl']);
+    const changed = (stdout: string): string[] =>
+      [...stdout.matchAll(/layer "(\w+)": "(\w+)" was changed in Figma/g)].map((found) => `${found[1]} ${found[2]}`).sort();
+    try {
+      assert.equal((await run()).code, 0);
+      const settled = await run();
+      assert.match(settled.stdout, /Sheet: 0 steps · 0 created · 0 updated · 0 deleted/);
+      assert.deepEqual(changed(settled.stdout), []);
+
+      const child = (name: string) => named(fake, 'COMPONENT', 'Sheet').children!.find((node) => node.name === name)!;
+      const before = structuredClone(named(fake, 'COMPONENT', 'Sheet').children);
+      delete child('Label').propertyReferences;
+      delete child('Label').maxLines;
+      child('Label').paragraphSpacing = 9;
+      child('Label').paragraphIndent = 9;
+      delete child('Night').variableModes;
+      delete child('Mark').exposedInstance;
+      child('Rule').endCap = 'square';
+      const all = [
+        'Label characters',
+        'Label maxLines',
+        'Label paragraphIndent',
+        'Label paragraphSpacing',
+        'Mark isExposedInstance',
+        'Night modes',
+        'Rule strokeCap',
+      ];
+      const kept = await run();
+      assert.equal(kept.code, 0, kept.stderr);
+      assert.deepEqual(changed(kept.stdout), all);
+      assert.equal(child('Rule').endCap, 'square', 'left as it is');
+
+      assert.deepEqual(changed((await run(['--overwrite-drift'])).stdout), all);
+      const written = named(fake, 'COMPONENT', 'Sheet').children!;
+      for (const [at, node] of before!.entries())
+        for (const key of [
+          'propertyReferences',
+          'maxLines',
+          'paragraphSpacing',
+          'paragraphIndent',
+          'variableModes',
+          'exposedInstance',
+          'startCap',
+          'endCap',
+        ])
+          assert.deepEqual(written[at][key], node[key], `${node.name} ${key}`);
+      assert.match((await run()).stdout, /Sheet: 0 steps · 0 created · 0 updated · 0 deleted/);
     } finally {
       await fake.close();
     }
@@ -396,7 +563,7 @@ describe('component files into FigCraft, end to end', () => {
       assert.equal(slot.slot, 'Content');
       assert.deepEqual(slot.fills, [], 'a slot the file gives no fills loses the white a new frame starts with, as a frame does');
       assert.equal(holder.componentPropertyDefinitions.Content.type, 'slot');
-      assert.equal(holder.children!.find((node) => node.name === 'Mark')!.hidden!.fields!.isExposedInstance, true);
+      assert.equal(holder.children!.find((node) => node.name === 'Mark')!.exposedInstance, true);
       const set = named(fake, 'COMPONENT_SET', 'Holder');
       assert.deepEqual(JSON.parse(set.pluginData!['toghen.unreported']).slots, {
         Content: { description: 'What the holder holds.', slotSettings: { minChildren: 0 } },
@@ -419,6 +586,52 @@ describe('component files into FigCraft, end to end', () => {
       assert.match(second.stdout, /Holder: 0 steps · 0 created · 0 updated · 0 deleted/);
       assert.match(second.stdout, /Shelf: 0 steps/);
       assert.doesNotMatch(second.stdout, /changed in Figma/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('adds a slot to a set that has members, renames it, and gives it to the members that take their place', async () => {
+    const fake = await startFakeFigcraft();
+    const RACK = join(here, 'fixtures/figcraft/rack.component.kdl');
+    const rack = (tones: string, ...slots: string[]) => `component Rack
+properties {
+    VARIANT Tone ${tones}
+${slots.map((slot) => `    SLOT ${slot}\n`).join('')}}
+FRAME Rack layoutMode=VERTICAL {
+${slots.map((slot) => `    SLOT ${slot} layoutMode=VERTICAL\n`).join('')}}
+`;
+    const settles = async (text: string) => {
+      const run = async (flags: string[]) => {
+        const ran = await sync(fake, flags, { [RACK]: text }, ['fixtures/figcraft/rack.component.kdl']);
+        assert.equal(ran.code, 0, ran.stdout + ran.stderr);
+        return ran.stdout;
+      };
+      await run(['--allow-breaking']);
+      const members = named(fake, 'COMPONENT_SET', 'Rack').children!.map((member) => [
+        member.name,
+        ...member.children!.map((node) => node.slot),
+        'of',
+        ...Object.keys(member.componentPropertyDefinitions ?? {}).sort(),
+      ]);
+      assert.match(await run([]), /Rack: 0 steps/);
+      return members.map((member) => member.join(' '));
+    };
+    try {
+      await settles(rack('soft loud', 'Body'));
+      assert.deepEqual(await settles(rack('soft loud', 'Body', 'Extra')), [
+        'Tone=soft Body Extra of Body Extra',
+        'Tone=loud Body Extra of Body Extra',
+      ]);
+      assert.deepEqual(await settles(rack('soft loud mild', 'Body', 'More')), [
+        'Tone=soft Body More of Body More',
+        'Tone=loud Body More of Body More',
+        'Tone=mild Body More of Body More',
+      ]);
+      assert.deepEqual(await settles(rack('wide tall', 'Body', 'Edge')), [
+        'Tone=wide Body Edge of Body Edge',
+        'Tone=tall Body Edge of Body Edge',
+      ]);
     } finally {
       await fake.close();
     }
@@ -623,6 +836,29 @@ FRAME Picker layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical
       const labels = fake.labels.length;
       read(fake, await run(['--dry-run']), /Veil \(dry run\): 0 steps · 0 would create · 0 would update · 0 would delete/, labels);
       read(fake, await run(), /Veil: 0 steps · 0 created · 0 updated · 0 deleted/, labels);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('leaves a bound paint the opacity FigCraft gives it, since the colour holds the alpha, and says nothing of it', async () => {
+    const fake = await startFakeFigcraft();
+    const files = { [SAMPLE]: sample(), [VEIL]: veil };
+    const run = (flags: string[] = []) => sync(fake, flags, files, ['fixtures/figcraft/veil.component.kdl']);
+    try {
+      const dry = await run(['--dry-run']);
+      assert.equal(dry.code, 0, dry.stderr);
+      assert.doesNotMatch(dry.stdout, /the colour's alpha is written as its value/);
+      assert.equal((await run()).code, 0);
+      const veils = ['Theme=light', 'Theme=dark'].flatMap((name) => [
+        named(fake, 'COMPONENT', name),
+        named(fake, 'COMPONENT', name).children![0],
+      ]);
+      // An opacity of 0 beside the colour, the light theme's alpha, would hide the dark theme's paint too.
+      assert.deepEqual(
+        veils.map((node) => node.fills),
+        veils.map(() => [{ type: 'solid', color: '#000000' }]),
+      );
     } finally {
       await fake.close();
     }
@@ -872,6 +1108,33 @@ FRAME Nest layoutMode=VERTICAL {
     }
   });
 
+  it('puts each layer after the one before it in the file, however many the run adds, moves and replaces, and plans nothing on a second run', async () => {
+    const fake = await startFakeFigcraft();
+    const ORDER = join(here, 'fixtures/figcraft/order.artboard.kdl');
+    const run = async (names: string, flags: string[] = []) => {
+      const texts = names.split('').map((name) =>
+        // A capital is a text, a small letter the frame of the same address.
+        name === name.toUpperCase() ? `    TEXT Layer${name} characters=(literal)"${name}"\n` : `    FRAME Layer${name.toUpperCase()}\n`,
+      );
+      const ran = await sync(fake, flags, { [ORDER]: `artboard Order\nFRAME Order layoutMode=VERTICAL {\n${texts.join('')}}\n` }, [
+        'fixtures/figcraft/order.artboard.kdl',
+      ]);
+      assert.equal(ran.code, 0, ran.stdout + ran.stderr);
+      return ran.stdout;
+    };
+    try {
+      await run('ABC');
+      for (const names of ['BAC', 'BXYCA', 'PQBXYCAVW', 'WVACYXBQP', 'ApWVCYXBQ', 'QA']) {
+        await run(names, ['--allow-breaking']);
+        const order = named(fake, 'FRAME', 'Order').children!.map((node) => node.name.replace('Layer', ''));
+        assert.equal(order.join(''), names.toUpperCase());
+        assert.match(await run(names), /Order: 0 steps/);
+      }
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('lists, with --prune, an artboard no file declares: a dry run fails on it, and a run allowed to break removes it from the file', async () => {
     const fake = await startFakeFigcraft();
     const without = async (flags: string[]) => {
@@ -971,23 +1234,227 @@ FRAME Nest layoutMode=VERTICAL {
   it('refuses by name what is not built for FigCraft yet, before it writes anything, a dry run included', async () => {
     const fake = await startFakeFigcraft();
     const path = join(here, 'fixtures/figcraft/button.component.kdl');
-    const lined = readFileSync(path, 'utf8').replace(
-      'TEXT Caption characters=(property)Label',
-      'TEXT Caption characters=(property)Label textTruncation=ENDING',
-    );
+    const caption = 'TEXT Caption characters=(property)Label';
+    const file = readFileSync(path, 'utf8');
     try {
       assert.equal((await sync(fake)).code, 0);
       const labels = fake.labels.length;
-      for (const flags of [['--dry-run'], []]) {
-        const result = await sync(fake, flags, { [path]: lined });
-        assert.equal(result.code, 1);
-        assert.match(result.stderr, /"Button" Caption: textTruncation is not built in FigCraft/);
-      }
+      for (const [field, why] of [
+        ['textTruncation=ENDING', /"Button" Caption: textTruncation is not built in FigCraft/],
+        ['textCase=SMALL_CAPS_FORCED', /"Button" Caption: the text case SMALL_CAPS_FORCED has no match in FigCraft/],
+      ] as const)
+        for (const flags of [['--dry-run'], []]) {
+          const result = await sync(fake, flags, { [path]: file.replace(caption, `${caption} ${field}`) });
+          assert.equal(result.code, 1);
+          assert.match(result.stderr, why);
+        }
       assert.ok(!fake.labels.slice(labels).some((label) => label.includes('Caption')), 'nothing of Button was written');
     } finally {
       await fake.close();
     }
   });
+});
+
+describe('an instance that changes component, in FigCraft', () => {
+  const at = (name: string): string => join(here, `fixtures/figcraft/${name}.kdl`);
+  /** A set of tones, with a label, a slot of the name given, and an effect of its own for its last tone. */
+  const card = (name: string, tones: string, slot?: string) => `component ${name}
+properties {
+    VARIANT Tone ${tones}
+    TEXT Label default="${name}"
+${slot ? `    SLOT ${slot}\n` : ''}}
+guard loud { is (input)Tone ${tones.split(' ').at(-1)}; }
+FRAME ${name} layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical=HUG {
+    effects (literal)1
+    when loud { effects (literal)2; }
+    TEXT Name characters=(property)Label
+${slot ? `    SLOT ${slot} layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical=HUG\n` : ''}}
+`;
+  const page = (component: string, set: string, inside = '') => `artboard Page
+FRAME Page layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical=HUG {
+    INSTANCE Row component=${component} {
+        effects (literal)7
+        set ${set}
+        ${inside}
+    }
+}
+`;
+  const held = (slot: string) =>
+    `slot ${slot} { FRAME Held layoutMode=VERTICAL { TEXT Note characters=(literal)"held"; }; TEXT After characters=(literal)"after"; }`;
+  /** Runs the sets and the page; answers the page's line of counts, and fails the test on a run that fails. */
+  const runs =
+    (fake: FakeFigcraft) =>
+    async (sets: Record<string, string>, artboard: string, flags: string[] = []) => {
+      const files = Object.fromEntries(Object.entries(sets).map(([name, text]) => [at(`${name}.component`), text]));
+      const ran = await sync(fake, flags, { ...files, [at('page.artboard')]: artboard }, [
+        ...Object.keys(sets).map((name) => `fixtures/figcraft/${name}.component.kdl`),
+        'fixtures/figcraft/page.artboard.kdl',
+      ]);
+      assert.equal(ran.code, 0, ran.stdout + ran.stderr);
+      return ran.stdout;
+    };
+  const row = (fake: FakeFigcraft) => named(fake, 'INSTANCE', 'Row');
+  const shows = (fake: FakeFigcraft) => {
+    const main = layers(fake).find((node) => node.id === row(fake).mainComponent)!;
+    const set = layers(fake).find((node) => node.children?.includes(main))!;
+    return `${set.name} ${main.name}`;
+  };
+  const STILL = /Page: 0 steps · 0 created · 0 updated · 0 deleted/;
+
+  it('shows the variant it showed, with its own label and fields', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud'), two: card('Two', 'soft loud') };
+    try {
+      await run(sets, page('One', 'Tone=loud Label="hello"'));
+      assert.equal(shows(fake), 'One Tone=loud');
+      const id = row(fake).id;
+      await run(sets, page('Two', 'Tone=loud Label="hello"'));
+      assert.equal(shows(fake), 'Two Tone=loud');
+      assert.equal(row(fake).id, id);
+      assert.equal(row(fake).componentProperties.Label, 'hello');
+      assert.equal(row(fake).effects[0].radius, 7);
+      assert.match(await run(sets, page('Two', 'Tone=loud Label="hello"')), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('keeps the fields the file states when the file names another variant, and one a person changed', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud') };
+    const at = (tone: string) => page('One opacity=(literal)0.9', `Tone=${tone}`);
+    try {
+      await run(sets, at('loud'));
+      await run(sets, at('soft'));
+      assert.equal(shows(fake), 'One Tone=soft');
+      assert.equal(row(fake).effects[0].radius, 7, 'FigCraft drops what the two variants hold differently');
+      assert.match(await run(sets, at('soft')), STILL);
+      row(fake).opacity = 0.5;
+      assert.match(await run(sets, at('loud')), /layer "Row": "opacity" was changed in Figma/);
+      assert.equal(row(fake).effects[0].radius, 7);
+      assert.equal(row(fake).opacity, 0.5);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('shows the variant the file names with the component, and keeps its own fields where the variants differ', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud'), two: card('Two', 'soft loud') };
+    try {
+      await run(sets, page('One', 'Tone=soft'));
+      await run(sets, page('Two', 'Tone=loud'));
+      assert.equal(shows(fake), 'Two Tone=loud');
+      assert.equal(row(fake).effects[0].radius, 7);
+      assert.match(await run(sets, page('Two', 'Tone=loud')), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('keeps the label and the variant a person gave it, and says so', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud'), two: card('Two', 'soft loud') };
+    try {
+      await run(sets, page('One', 'Tone=loud Label="hello"'));
+      row(fake).componentProperties.Label = 'by hand';
+      const first = named(fake, 'COMPONENT_SET', 'One');
+      row(fake).mainComponent = first.children!.find((member) => member.name === 'Tone=soft')!.id;
+      for (let time = 0; time < 2; time++) {
+        const out = await run(sets, page('Two', 'Tone=loud Label="hello"'));
+        assert.equal(shows(fake), 'Two Tone=soft');
+        assert.equal(row(fake).componentProperties.Label, 'by hand');
+        assert.match(out, /layer "Row": "set Label" was changed in Figma/);
+        assert.match(out, /layer "Row": "set Tone" was changed in Figma/);
+      }
+      await run(sets, page('Two', 'Tone=loud Label="hello"'), ['--overwrite-drift']);
+      assert.equal(shows(fake), 'Two Tone=loud');
+      assert.match(await run(sets, page('Two', 'Tone=loud Label="hello"')), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('keeps what fills its slot when the variant it showed is gone and another takes its place', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    try {
+      await run({ one: card('One', 'soft loud', 'Content') }, page('One', 'Tone=loud', held('Content')));
+      const { id } = named(fake, 'FRAME', 'Held');
+      const out = await run({ one: card('One', 'soft bold', 'Content') }, page('One', 'Tone=bold', held('Content')), ['--allow-breaking']);
+      assert.doesNotMatch(out, /changed in Figma/);
+      assert.equal(shows(fake), 'One Tone=bold');
+      assert.equal(named(fake, 'FRAME', 'Held').id, id, 'the same layer, not another');
+      assert.match(await run({ one: card('One', 'soft bold', 'Content') }, page('One', 'Tone=bold', held('Content'))), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('makes what filled its slot again where the component it takes has a slot of another name', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud', 'Content'), two: card('Two', 'soft loud', 'Inner') };
+    try {
+      await run(sets, page('One', 'Tone=loud', held('Content')));
+      await run(sets, page('Two', 'Tone=loud', held('Inner')));
+      assert.equal(shows(fake), 'Two Tone=loud');
+      const slot = row(fake).children!.find((node) => node.slot === 'Inner')!;
+      assert.deepEqual(
+        slot.children!.map((node) => [node.name, ...(node.children ?? []).map((inner) => inner.name)]),
+        [['Held', 'Note'], ['After']],
+      );
+      assert.equal(layers(fake).filter((node) => ['Held', 'Note', 'After'].includes(node.name)).length, 3, 'one of each');
+      assert.match(await run(sets, page('Two', 'Tone=loud', held('Inner'))), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('removes what filled its slot where the component it takes has none, which took it away already', async () => {
+    const fake = await startFakeFigcraft();
+    const run = runs(fake);
+    const sets = { one: card('One', 'soft loud', 'Content'), two: card('Two', 'soft loud') };
+    try {
+      await run(sets, page('One', 'Tone=loud', held('Content')));
+      await run(sets, page('Two', 'Tone=loud'), ['--allow-breaking']);
+      assert.equal(shows(fake), 'Two Tone=loud');
+      assert.equal(layers(fake).filter((node) => ['Held', 'Note', 'After'].includes(node.name)).length, 0);
+      assert.match(await run(sets, page('Two', 'Tone=loud')), STILL);
+    } finally {
+      await fake.close();
+    }
+  });
+});
+
+describe('a token written as its value', () => {
+  for (const [kind, head] of [
+    ['component', 'component Tile\nproperties {\n    VARIANT Tone calm\n}\n'],
+    ['artboard', 'artboard Tile\n'],
+  ])
+    it(`is said by the run as its dry run said it: ${kind}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        const name = `tile.${kind}.kdl`;
+        const run = async (size: string, ...flags: string[]): Promise<string[]> => {
+          const text = `${head}FRAME Tile {\n    FRAME Dot x="{spacing.${size}}"\n}\n`;
+          const result = await sync(fake, flags, { [join(here, name)]: text }, [name]);
+          assert.equal(result.code, 0, result.stdout + result.stderr);
+          return (result.stdout + result.stderr).split('\n').filter((line) => /"x" of "Tile.*will not follow the token/.test(line));
+        };
+        assert.equal((await run('sm')).length, 1, 'the run that makes it');
+        const dry = await run('md', '--dry-run');
+        assert.equal(dry.length, 1);
+        assert.deepEqual(await run('md'), dry, 'the run that changes it');
+        assert.deepEqual(await run('md'), []);
+      } finally {
+        await fake.close();
+      }
+    });
 });
 
 describe("FigCraft's layers as Figma nodes", () => {

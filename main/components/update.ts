@@ -8,28 +8,36 @@
  * so that a layer can be wired to a property the same run added.
  */
 
-import { renameAxis } from '../../shared/components/diff.js';
-import type { Layer, Member, Value } from '../../shared/components/model.js';
+import { fieldNames, keyName, parseCombination, renameAxis } from '../../shared/components/diff.js';
+import type { GridPlacement, Layer, Member, SetField, Value } from '../../shared/components/model.js';
 import type { Desired, Step } from '../../shared/components/steps.js';
 import {
   applyFields,
   applyInstanceProperties,
   artboardBuild,
   buildChildren,
+  cellsOf,
   createNode,
   defaultOf,
   editProperties,
   findKey,
+  foreignIn,
+  holdKept,
+  keepTracks,
   keyedPreferred,
   placeMembers,
   nameOf,
   orRemoveWhatItMade,
+  placeInCells,
   registerSlots,
+  removeTracks,
   shownDefault,
   stampNew,
   stampSet,
   withResets,
   type Build,
+  type GridChild,
+  type Regrid,
 } from './apply.js';
 import type { Resolved } from './resolve.js';
 import { stampReceipts, type Written } from './receipt.js';
@@ -92,7 +100,7 @@ function pageOf(node: BaseNode): PageNode {
  * rollback: what was written stays, and stamped, the next run reads it as Toghen's rather than as an edit by hand, and
  * finishes the rest.
  */
-async function orStampWhatItWrote(writes: () => Promise<void>, stamp: () => Promise<void>): Promise<void> {
+export async function orStampWhatItWrote(writes: () => Promise<void>, stamp: () => Promise<void>): Promise<void> {
   try {
     await writes();
   } catch (error) {
@@ -141,6 +149,8 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
   // The set's keys, read once before the first new member is appended: from then on its members disagree on axes until the old ones are gone, and Figma will not be read.
   let keys: Map<string, string> | undefined;
   const written: Written[] = [];
+  const regrid = await regridOf(steps, member);
+  const foreign = foreignIn(set);
   const build = (node: ComponentNode): Build => ({
     member: node,
     host: set,
@@ -150,6 +160,7 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
     defaults,
     warnings: result.warnings,
     written,
+    regrid,
   });
   const updated = new Set<string>();
   let madeSlot = false;
@@ -163,8 +174,9 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
 
   // Last: what Figma reports once every step is in, or once one has failed.
   const stamp = async (): Promise<void> => {
+    removeTracks(regrid, true);
     await stampReceipts(written);
-    stampSet(set, spec);
+    stampSet(set, spec, foreign);
   };
   await orStampWhatItWrote(async () => {
     for (const step of steps) {
@@ -274,26 +286,85 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
     if (spec.description !== undefined) set.description = spec.description;
     // A slot the run made has its property's description and settings still to take.
     if (madeSlot) editProperties(set, spec);
+    removeTracks(regrid);
   }, stamp);
   await stamp();
   result.updated.push(...updated);
   return result;
 }
 
+/** Whether a node is still inside another, at any depth. */
+function isInside(node: BaseNode, outer: BaseNode): boolean {
+  for (let up = node.parent; up; up = up.parent) if (up.id === outer.id) return true;
+  return false;
+}
+
 /** Whether a layer replaced by `layer` hands what is inside it to the new node, so the layers under it outlive it. */
 export const keepsChildren = (layer: Layer, old: BaseNode): boolean =>
   (layer.kind === 'FRAME' || layer.kind === 'SLOT') && 'children' in old && old.type !== 'INSTANCE';
 
+/**
+ * The variant of its new component an instance is swapped to: the one that holds most of the variant values chosen on it,
+ * those its old component does not show by default, with what the file `writes` next in place of its own, then most of
+ * the new default's. FigCraft's `instance.swap` shows
+ * exactly the component it is given, and a variant set after it drops the instance's own fields where the two variants
+ * differ (measured 23 December 2026, 0.20.0 and 0.21.0). Documented: Figma's `swapComponent` makes the component it is
+ * given the instance's own. unmeasured: whether it keeps a variant all the same.
+ */
+export async function variantFor(
+  main: ComponentNode,
+  instance: InstanceNode,
+  layer: Layer,
+  writes: readonly string[],
+): Promise<ComponentNode> {
+  if (main.parent?.type !== 'COMPONENT_SET') return main;
+  const valuesOf = (variant: BaseNode): Map<string, unknown> => new Map(parseCombination(variant.name) ?? []);
+  const from = (await instance.getMainComponentAsync())?.parent;
+  const before = from?.type === 'COMPONENT_SET' ? valuesOf(from.defaultVariant) : new Map();
+  const shown = Object.entries(instance.componentProperties).map(([name, { value }]) => [name, value] as const);
+  const wanted = new Map<string, unknown>(shown.filter(([name, value]) => before.get(name) !== value));
+  for (const [name, { value }] of Object.entries((layer.fields.set as SetField | undefined) ?? {}))
+    if (writes.includes(`set ${name}`)) wanted.set(name, value);
+  const agrees = (variant: BaseNode, values: Map<string, unknown>): number =>
+    [...valuesOf(variant)].filter(([axis, value]) => String(values.get(axis)) === value).length;
+  const usual = valuesOf(main);
+  return ([...main.parent.children] as ComponentNode[]).sort(
+    (one, other) => agrees(other, wanted) - agrees(one, wanted) || agrees(other, usual) - agrees(one, usual),
+  )[0];
+}
+
 /** An instance whose component the locator now answers with another (the file named another, or the lock another key) is swapped to it. */
-async function swapComponent(build: Build, instance: InstanceNode, layer: Layer): Promise<void> {
+async function swapComponent(build: Build, instance: InstanceNode, layer: Layer, writes: readonly string[]): Promise<void> {
   const value = layer.fields.component as Value | undefined;
   if (!value || value.kind === 'property') return;
-  const wanted =
+  const main =
     value.kind === 'key'
       ? build.resolved.component({ key: value.key })
       : build.resolved.component({ name: String((value as { value: string }).value) });
+  const wanted = await variantFor(main, instance, layer, writes);
   const current = await instance.getMainComponentAsync();
   if (current?.id !== wanted.id) instance.swapComponent(wanted);
+}
+
+/**
+ * Writes fields of a layer that exists, and gives back what the writes took from those a person changed (`kept`), also when
+ * one fails. Every other field of a layer left half written is the run's: what a write took from it, as a resize takes a
+ * sizing, is no edit by hand.
+ */
+async function rewrite(build: Build, entry: Written, kept: readonly string[] = [], writes: () => Promise<void>): Promise<void> {
+  const giveBack = holdKept(entry.node, kept);
+  build.written.push(entry);
+  await orStampWhatItWrote(
+    async () => {
+      await writes();
+      await giveBack();
+    },
+    async () => {
+      entry.stopped = true;
+      entry.fields = fieldNames(entry.layer).filter((field) => !kept.includes(field));
+      await giveBack();
+    },
+  );
 }
 
 /** What the steps that change a layer need to find the member (or the artboard) they are in. */
@@ -305,6 +376,20 @@ interface LayerContext {
   artboard: boolean;
   /** The file's members, where a step that carries no layer finds its own. */
   members: Member[];
+}
+
+/** The layers that leave their cells in the run: put in others, moved to another parent or removed. One that only changes place among its siblings keeps its own. */
+async function regridOf(steps: Step[], member: LayerContext['member']): Promise<Regrid> {
+  const leaving = new Set<string>();
+  for (const step of steps) {
+    if (step.kind === 'MOVE_LAYER') {
+      const moving = await figma.getNodeByIdAsync(step.nodeId);
+      if (moving?.parent?.id === (await member(step.memberId)).layers.get(step.parent)?.id) continue;
+      leaving.add(step.nodeId);
+    } else if (step.kind === 'DELETE_LAYER' || step.kind === 'REPLACE_LAYER') leaving.add(step.nodeId);
+    else if (step.kind === 'PATCH_LAYER' && step.fields.includes('grid')) leaving.add(step.nodeId);
+  }
+  return { leaving, tracks: new Map() };
 }
 
 /** The file's layer at an address in a member, by the member's name. */
@@ -335,21 +420,36 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
     if (artboard) registerSlots(layers, layer.address, node);
   };
   let madeSlot = false;
+  // A new layer in its place, whole or not at all: a failure removes it before it goes on.
+  const make = async (
+    owner: Container,
+    layers: Map<string, SceneNode>,
+    parent: Container,
+    { layer, after }: { layer: Layer; after?: string },
+  ): Promise<SceneNode> => {
+    const made: SceneNode[] = [];
+    return orRemoveWhatItMade(pageOf(owner), made, async () => {
+      const b = build(owner);
+      const node = createNode(b, layer) as SceneNode;
+      made.push(node);
+      if (layer.kind === 'SLOT') madeSlot = true;
+      if (layer.fields.grid) keepTracks(b.regrid!, parent as SceneNode);
+      placeAfter(parent, node, after ? layers.get(after) : undefined, after !== undefined);
+      node.name = nameOfLayer(layer);
+      stampNew(b, node, layer);
+      await settle(b, node, layer, layers);
+      await applyFields(b, node, layer, false);
+      return node;
+    });
+  };
 
   switch (step.kind) {
     case 'CREATE_LAYER': {
       const { node: owner, layers } = await member(step.memberId);
       const parent = layers.get(step.parent) as Container | undefined;
-      if (!parent) throw new Error(`member "${step.member}": the parent "${step.parent}" of "${step.layer.address}" does not exist`);
-      const b = build(owner);
-      const node = createNode(b, step.layer);
-      if (step.layer.kind === 'SLOT') madeSlot = true;
-      placeAfter(parent, node as SceneNode, step.after ? layers.get(step.after) : undefined, step.after !== undefined);
-      node.name = nameOfLayer(step.layer);
-      stampNew(b, node as SceneNode, step.layer);
-      await settle(b, node as SceneNode, step.layer, layers);
-      await applyFields(b, node as SceneNode, step.layer, false);
-      layers.set(step.layer.address, node as SceneNode);
+      if (!parent)
+        throw new Error(`member "${step.member}": the parent "${keyName(step.parent)}" of "${step.layer.address}" does not exist`);
+      layers.set(step.layer.address, await make(owner, layers, parent, step));
       updated.add(step.member);
       break;
     }
@@ -359,31 +459,52 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       const old = await figma.getNodeByIdAsync(step.nodeId);
       const parent = layers.get(step.parent) as Container | undefined;
       if (!old || !parent) throw new Error(`member "${step.member}": cannot replace "${step.layer.address}"`);
-      const b = build(owner);
-      const node = createNode(b, step.layer);
-      if (step.layer.kind === 'SLOT') madeSlot = true;
-      placeAfter(parent, node as SceneNode, step.after ? layers.get(step.after) : undefined, step.after !== undefined);
-      node.name = nameOfLayer(step.layer);
-      stampNew(b, node as SceneNode, step.layer);
-      await settle(b, node as SceneNode, step.layer, layers);
-      await applyFields(b, node as SceneNode, step.layer, false);
-      // What was inside comes along, so the layers under it stay the same nodes. A text or an instance holds none.
-      if (keepsChildren(step.layer, old)) {
-        for (const child of [...(old as BaseNode & ChildrenMixin).children]) node.appendChild(child as SceneNode);
+      const node = await make(owner, layers, parent, step);
+      const comesAlong = keepsChildren(step.layer, old);
+      try {
+        // What was inside comes along, so the layers under it stay the same nodes. A text or an instance holds none.
+        if (comesAlong) {
+          for (const child of [...(old as BaseNode & ChildrenMixin).children]) (node as Container).appendChild(child as SceneNode);
+        }
+        for (const id of step.rescue ?? []) {
+          const wanted = await figma.getNodeByIdAsync(id);
+          // One a step before this moved out is where it belongs already.
+          if (wanted && isInside(wanted, old)) parent.appendChild(wanted as SceneNode);
+        }
+        old.remove();
+      } catch (error) {
+        // Two layers would hold one address, and no later run would remove either: what came along goes back, and the new one goes.
+        if (comesAlong) for (const child of [...(node as Container).children]) (old as Container).appendChild(child as SceneNode);
+        node.remove();
+        throw error;
       }
-      old.remove();
       await stripNodes(step.strip);
-      layers.set(step.layer.address, node as SceneNode);
+      layers.set(step.layer.address, node);
       updated.add(step.member);
       break;
     }
 
     case 'MOVE_LAYER': {
-      const { layers } = await member(step.memberId);
-      const moving = await figma.getNodeByIdAsync(step.nodeId);
+      const { node: owner, layers } = await member(step.memberId);
+      const moving = (await figma.getNodeByIdAsync(step.nodeId)) as SceneNode | null;
       const parent = layers.get(step.parent) as Container | undefined;
       if (!moving || !parent) throw new Error(`member "${step.member}": cannot move "${step.address}"`);
-      placeAfter(parent, moving as SceneNode, step.after ? layers.get(step.after) : undefined, step.after !== undefined);
+      const b = build(owner);
+      const stays = moving.parent?.id === parent.id;
+      const cells = cellsOf(moving as GridChild);
+      const layer = layerAt(context.members, step.member, step.address);
+      // A grid the file does not call one, which it dropped or a person made, gets no cell from it, and has the tracks
+      // Figma gives it.
+      const own = layer?.fields.grid as GridPlacement | undefined;
+      if (own) keepTracks(b.regrid!, parent as SceneNode);
+      placeAfter(parent, moving, step.after ? layers.get(step.after) : undefined, step.after !== undefined);
+      // Figma gives a child put in a grid the first free cell. unmeasured: whether one that only changes place in its own
+      // parent keeps the cells it has. One that was in the frame before a person made it a grid has none to keep.
+      const cell = !stays ? own : cells.row < 0 ? undefined : cells;
+      if ((parent as FrameNode).layoutMode === 'GRID' && layer && cell) {
+        placeInCells(b, moving, cell);
+        if (!stays) b.written.push({ node: moving, layer, fields: ['grid'] });
+      }
       updated.add(step.member);
       break;
     }
@@ -394,11 +515,12 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       const node = root ? owner : ((await figma.getNodeByIdAsync(step.nodeId)) as SceneNode | null);
       if (!node) throw new Error(`member "${step.member}": the layer "${step.layer.address}" is no longer in the file`);
       const b = build(owner);
-      const only = withResets(step.layer, step.fields);
+      const only = withResets(step.layer, step.fields, step.kept);
       // Its receipt follows once the run's writes are done, or once one fails: one the file stopped declaring was reported and leaves it.
-      b.written.push({ node: node as SceneNode, layer: step.layer, fields: [...only, ...(step.restamp ?? [])] });
-      await settle(b, node as SceneNode, step.layer, layers, only);
-      await applyFields(b, node as SceneNode, step.layer, root, only);
+      await rewrite(b, { node: node as SceneNode, layer: step.layer, fields: [...only, ...(step.restamp ?? [])] }, step.kept, async () => {
+        await settle(b, node as SceneNode, step.layer, layers, only);
+        await applyFields(b, node as SceneNode, step.layer, root, only, step.kept);
+      });
       // A layer a designer renamed is still found by stamp, and gets the file's name back.
       node.name = root && !artboard ? step.member : nameOfLayer(step.layer);
       layers.set(step.layer.address, node as SceneNode);
@@ -413,12 +535,17 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       if (!node || !layer) throw new Error(`member "${step.member}": the instance "${step.address}" is no longer in the file`);
       const b = build(owner);
       // Its receipt follows once the run's writes are done, so a real run holds the new component's and the next plans nothing.
-      b.written.push({ node, layer, fields: ['component'] });
-      // As a patch of `component` did: its property references written again, then the swap where the component differs.
-      const only = new Set(['component']);
-      await applyFields(b, node, layer, false, only);
-      await swapComponent(b, node, layer);
-      await settle(b, node, layer, layers, only);
+      const set = Object.keys((layer.fields.set as SetField | undefined) ?? {}).map((name) => `set ${name}`);
+      const only = withResets(layer, ['component', ...set], step.kept);
+      await rewrite(b, { node, layer, fields: [...only] }, step.kept, async () => {
+        // Off the property it was wired to, then the swap where the component differs. Figma keeps an instance's own values
+        // across a swap by heuristics of its own, so what the file sets is written again, then the instance's own fields.
+        await applyFields(b, node, layer, false, new Set(['component']));
+        await swapComponent(b, node, layer, [...only]);
+        only.delete('component');
+        await settle(b, node, layer, layers, only);
+        await applyFields(b, node, layer, false, only, step.kept);
+      });
       updated.add(step.member);
       break;
     }
@@ -467,14 +594,19 @@ export async function applyArtboardUpdate(frameId: string, steps: Step[], desire
 
   const layers = await indexMember(frame, true);
   const written: Written[] = [];
+  const inFrame = async (): ReturnType<LayerContext['member']> => ({ node: frame, layers });
+  const regrid = await regridOf(steps, inFrame);
   const context: LayerContext = {
-    member: async () => ({ node: frame, layers }),
-    build: () => artboardBuild(frame, member.name, resolved, result.warnings, written),
+    member: inFrame,
+    build: () => ({ ...artboardBuild(frame, member.name, resolved, result.warnings, written), regrid }),
     updated: new Set<string>(),
     artboard: true,
     members: desired.members as Member[],
   };
-  const stamp = (): Promise<void> => stampReceipts(written);
+  const stamp = (): Promise<void> => {
+    removeTracks(regrid, true);
+    return stampReceipts(written);
+  };
   await orStampWhatItWrote(async () => {
     for (const step of steps) {
       await applyLayerStep(step, context);
@@ -485,6 +617,7 @@ export async function applyArtboardUpdate(frameId: string, steps: Step[], desire
         if (!result.updated.includes(address)) result.updated.push(address);
       } else if (step.kind === 'DELETE_LAYER') result.deleted.push(step.address);
     }
+    removeTracks(regrid);
   }, stamp);
   await stamp();
   return result;

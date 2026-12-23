@@ -18,6 +18,7 @@ import type {
   Value,
 } from './model.js';
 import type { SetSpec, Step } from './steps.js';
+import { FIELDS } from './fields.js';
 
 /** A node inside a member that carries no stamp: someone else's. */
 export interface UnstampedNode {
@@ -107,6 +108,8 @@ export interface ArtboardSnapshot {
  */
 export const slotKey = (address: string, slot: string): string => `${address}\u0000${slot}`;
 const slotPrefix = (address: string): string => `${address}\u0000`;
+/** A parent's key as a message says it. */
+export const keyName = (key: string): string => key.replace('\u0000', ' slot ');
 
 /** The fields a layer's receipt lists: its field names, and for an instance each property its `set` writes. */
 export function fieldNames(layer: Layer): string[] {
@@ -205,14 +208,15 @@ function inferRename(members: Member[], set: SetSnapshot): { from: string; to: s
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** The layer without its children: a step patches one layer, and its children are steps of their own. */
-const bare = (layer: Layer): Layer => ({ ...layer, children: [] });
+export const bare = (layer: Layer): Layer => ({ ...layer, children: [] });
 
 /**
  * Properties: what to add, edit and delete on the set.
  *
  * Ours are the names in the set's `properties` stamp. A property in the set that
  * the stamp does not list is foreign and is left, and reported, even when the
- * file declares the same name: the design never adopts by name.
+ * file declares the same name: the design never adopts by name. One of the
+ * declared name and another type is refused, as a foreign set is.
  */
 function diffProperties(component: SetSpec, set: SetSnapshot, receipts?: Receipts): Step[] {
   const steps: Step[] = [];
@@ -238,6 +242,14 @@ function diffProperties(component: SetSpec, set: SetSnapshot, receipts?: Receipt
     if (!definition) {
       // A SLOT property comes with its SLOT layer, which is made with `createSlot()`.
       if (property.type !== 'SLOT') steps.push({ kind: 'ADD_PROPERTY', property });
+    } else if (!ours.has(property.name) && definition.type !== property.type) {
+      // No layer can be wired to it, so the run would stop on its way, each time.
+      steps.push({
+        kind: 'REFUSE_FOREIGN',
+        component: component.name,
+        nodeIds: [set.id],
+        message: `the set has a ${definition.type} property "${property.name}" that Toghen did not add, and the file declares a ${property.type} of that name; rename one of the two`,
+      });
     } else if (!ours.has(property.name)) {
       steps.push({
         kind: 'LEAVE',
@@ -262,8 +274,9 @@ function diffProperties(component: SetSpec, set: SetSnapshot, receipts?: Receipt
         changes.push('preferredValues');
       }
       if (property.type === 'SLOT') {
-        if (definition.description !== property.description) changes.push('description');
-        if (!same(definition.slotSettings, property.slotSettings)) changes.push('slotSettings');
+        // Dropped from the file, they are written as `''` and `{}`, which the set then holds.
+        if ((definition.description ?? '') !== (property.description ?? '')) changes.push('description');
+        if (!same(definition.slotSettings ?? {}, property.slotSettings ?? {})) changes.push('slotSettings');
       }
       if (changes.length > 0) steps.push({ kind: 'EDIT_PROPERTY', property, changes });
     }
@@ -298,7 +311,7 @@ interface Placed {
 }
 
 /** The layers of a tree but the root, parents before their children. */
-function placed(parent: Layer, out: Placed[] = []): Placed[] {
+export function placed(parent: Layer, out: Placed[] = []): Placed[] {
   // Under one parent, the layers of each slot are a row of their own.
   const previous = new Map<string, string>();
   for (const layer of parent.children) {
@@ -316,8 +329,9 @@ function placed(parent: Layer, out: Placed[] = []): Placed[] {
  *
  * Layers are found by the address in their stamp, never by name, so a layer a
  * designer renamed is still ours and is patched. A layer is moved when its
- * parent changed, or when the order of the layers the file and the member share
- * differs; a node Toghen does not own beside it does not count.
+ * parent changed, or when the layer before it, as the steps before leave them, is
+ * not the one before it in the file; a node Toghen does not own beside it does not
+ * count.
  *
  * A field is written only when its receipt says to (`patch`); without `receipts` every declared field is.
  */
@@ -342,6 +356,7 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
     const expected = existing && receipts ? receipts.expected(layer) : {};
     const fields: string[] = [];
     const restamp: string[] = [];
+    const kept: string[] = [];
     for (const field of declared) {
       const held = existing?.receipt[field];
       if (!held) fields.push(field);
@@ -358,6 +373,7 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
           });
           fields.push(field);
         } else {
+          kept.push(field);
           steps.push({
             kind: 'LEAVE',
             what: 'drift',
@@ -368,6 +384,12 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
     }
     const dropped = Object.keys(existing?.receipt ?? {}).filter((field) => !declared.includes(field));
     for (const field of dropped) {
+      // A corner the file drops beside a `cornerRadius` is the radius's again, unless a person changed it; a side likewise.
+      const whole = declared.find((name) => FIELDS[name]?.token?.bind?.parts?.includes(field));
+      if (whole !== undefined && existing!.reported[field] === existing!.receipt[field] && !kept.includes(whole)) {
+        if (!fields.includes(whole)) fields.push(whole);
+        continue;
+      }
       steps.push({
         kind: 'LEAVE',
         what: 'field',
@@ -394,6 +416,7 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
           ...(existing.main?.library !== undefined ? { fromLibrary: existing.main.library } : {}),
           to: to.name,
           ...(to.library !== undefined ? { library: to.library } : {}),
+          ...(kept.length > 0 ? { kept } : {}),
         });
       }
     }
@@ -405,15 +428,21 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
       existing.moved ||
       (!artboard && existing.name !== name)
     ) {
-      steps.push({ kind: 'PATCH_LAYER', ...context, nodeId, layer: bare(layer), fields, ...(restamp.length > 0 ? { restamp } : {}) });
+      steps.push({
+        kind: 'PATCH_LAYER',
+        ...context,
+        nodeId,
+        layer: bare(layer),
+        fields,
+        ...(restamp.length > 0 ? { restamp } : {}),
+        ...(kept.length > 0 ? { kept } : {}),
+      });
     }
   };
 
   patch(member.tree, rootStamp, snap.id, member.name);
 
   const layers = placed(member.tree);
-  const desiredSequence = new Map<string, string[]>();
-  for (const entry of layers) desiredSequence.set(entry.parent, [...(desiredSequence.get(entry.parent) ?? []), entry.layer.address]);
 
   // A layer replaced by another kind, where either kind is an instance, loses what its slots held: those layers are made again.
   const lost = new Set<string>();
@@ -436,24 +465,51 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
     }
   }
 
-  // The order of the children a parent shares between the file and the member.
-  const sharedOrder = (parent: string): { desired: string[]; actual: string[] } => {
-    const inFile = desiredSequence.get(parent) ?? [];
-    const inMember = snap.layers
-      .filter((layer) => layer.parent === parent && inFile.includes(layer.address) && !lost.has(layer.address))
-      .sort((a, b) => a.index - b.index)
-      .map((layer) => layer.address);
-    return { desired: inFile.filter((address) => inMember.includes(address)), actual: inMember };
+  // The layers each parent holds and the file wants there, in the order the steps planned so far leave them.
+  const parentOf = new Map(layers.map((entry) => [entry.layer.address, entry.parent]));
+  const orders = new Map<string, string[]>();
+  for (const held of [...snap.layers].sort((a, b) => a.index - b.index)) {
+    if (held.parent === undefined || lost.has(held.address) || parentOf.get(held.address) !== held.parent) continue;
+    const order = orders.get(held.parent);
+    if (order) order.push(held.address);
+    else orders.set(held.parent, [held.address]);
+  }
+  /** Puts a layer after `after` in its parent, or first; false when it was there already. */
+  const puts = (address: string, parent: string, after: string | undefined): boolean => {
+    const order = orders.get(parent) ?? [];
+    orders.set(parent, order);
+    const at = order.indexOf(address);
+    if (at >= 0 && order[at - 1] === after) return false;
+    // One layer alone stands between the two: that one is out of place, and moves when its own turn comes.
+    if (at > 0 && order[at - 2] === after) {
+      order.splice(at - 1, 1);
+      return false;
+    }
+    if (at >= 0) order.splice(at, 1);
+    order.splice(after === undefined ? 0 : order.indexOf(after) + 1, 0, address);
+    return true;
+  };
+
+  /** The outermost layers inside one that the file still wants, wherever it wants them. */
+  const wantedIn = (outer: LayerSnapshot): string[] => {
+    const ids: string[] = [];
+    for (const held of snap.layers) {
+      if (held.parent !== outer.address || lost.has(held.address)) continue;
+      ids.push(...(parentOf.has(held.address) ? [held.id] : wantedIn(held)));
+    }
+    return ids;
   };
 
   for (const { layer, parent, after } of layers) {
     const existing = lost.has(layer.address) ? undefined : byAddress.get(layer.address);
     const place = after !== undefined ? { after } : {};
+    const moves = puts(layer.address, parent, after);
     if (!existing) {
       steps.push({ kind: 'CREATE_LAYER', ...context, layer: bare(layer), parent, ...place });
       continue;
     }
     if (existing.kind !== layer.kind) {
+      const rescue = layer.kind === 'FRAME' || layer.kind === 'SLOT' ? [] : wantedIn(existing);
       steps.push({
         kind: 'REPLACE_LAYER',
         ...context,
@@ -462,14 +518,11 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
         parent,
         ...place,
         breaks: `${what} "${member.name}", layer "${layer.address}" changed from ${existing.kind} to ${layer.kind}: overrides on it are lost`,
+        ...(rescue.length > 0 ? { rescue } : {}),
       });
       continue;
     }
-    const order = sharedOrder(parent);
-    const before = (list: string[]): string | undefined => list[list.indexOf(layer.address) - 1];
-    if (existing.parent !== parent || before(order.desired) !== before(order.actual)) {
-      steps.push({ kind: 'MOVE_LAYER', ...context, nodeId: existing.id, address: layer.address, parent, ...place });
-    }
+    if (moves) steps.push({ kind: 'MOVE_LAYER', ...context, nodeId: existing.id, address: layer.address, parent, ...place });
     patch(layer, existing, existing.id, layer.name ?? layer.address);
   }
 

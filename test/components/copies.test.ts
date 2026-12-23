@@ -256,6 +256,18 @@ describe('a copy whose original Toghen removes', () => {
     assert.ok(next.notes.includes(`member "Tone=loud": "Footer copy" (${copy.id}) has no stamp and was left alone`), next.notes.join('\n'));
   });
 
+  it('a layer the file moved out of one it dropped: its copy keeps its stamp, since the original stays', async () => {
+    const mock = cardMock().install();
+    const set = await build(mock);
+    const badge = byAddress(member(set, 'calm')).get('Badge');
+    const copy = badge.clone();
+    byAddress(member(set, 'loud')).get('Footer').appendChild(copy);
+
+    await run(desiredFromText(card('FRAME Badge layoutMode=VERTICAL').replace(/ {4}FRAME Body[\s\S]*?\n {4}\}\n/, '')));
+    assert.equal(byAddress(member(set, 'calm')).get('Badge').id, badge.id, 'the original is the node it was');
+    assert.equal(stampOf(copy)?.is.address, 'Badge');
+  });
+
   it('a member gone: its copy outside the set, and everything in it, keeps no stamp, and is never removed as a stray', async () => {
     const mock = cardMock().install();
     const set = await build(mock);

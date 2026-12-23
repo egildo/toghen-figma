@@ -27,6 +27,7 @@ import { nameFaceByWeight } from '../main/engines/styleSyncEngine.js';
 import { collectionsTaken } from '../main/engines/variableSyncEngine.js';
 import { writeComponentsWith } from '../main/components/run.js';
 import { pinLibraryModes } from '../main/components/resolve.js';
+import { loadLock } from '../main/utils/lockStore.js';
 import type { Operation } from '../shared/operations.js';
 import type { Command, Response } from '../shared/protocol.js';
 import type { Bridge } from './bridge.js';
@@ -779,10 +780,21 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
   // The layers as last read, and the library copies by id: a read takes again only what a write touched since (`pin.touched`).
   let last: { pages: FcNode[]; current?: number } | undefined;
   const copyNodes = new Map<string, FcNode>();
+  /** A library collection's pinned mode by the names a run's pins give it: the library's in the lock, its collection's and the mode's in the copy. */
+  const pinOf = (id: string, mode: string): [string, string] | undefined => {
+    const collection = view?.copies?.collections.find((candidate) => candidate.id === id);
+    const pinned = collection?.modes.find((candidate) => candidate.modeId === mode);
+    if (!collection || !pinned) return undefined;
+    const library = Object.entries(loadLock().libraries).find(([, held]) => held.id === splitKey(id)?.library);
+    return library && [`library:${library[0]}/${collection.name}`, pinned.name];
+  };
   const loadScene = async (): Promise<Scene> => {
     const touched = pin.touched;
     pin.touched = undefined;
     const whole = !last || touched?.all === true;
+    // A library's collection is copied in as a layer is pinned to its mode: listed again, for `pinOf`.
+    if (touched?.all) view = undefined;
+    await fresh();
     if (whole) copyNodes.clear();
     if (whole) last = await readPages(control, pin, shallowReads);
     else if (touched) last = await refreshPages(control, pin, last!, touched);
@@ -796,7 +808,7 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
     scene = sceneOf(
       last!.pages,
       writes,
-      { nodes: ids.flatMap((id) => copyNodes.get(id) ?? []), keyOf: (id) => copies.get(id) },
+      { nodes: ids.flatMap((id) => copyNodes.get(id) ?? []), keyOf: (id) => copies.get(id), pinOf },
       whole ? undefined : scene,
       (node) => readDown(control, pin, [{ children: [node] } as FcNode]),
     );

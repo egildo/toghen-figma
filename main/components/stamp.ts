@@ -325,15 +325,16 @@ export function outermost<T extends BaseNode>(nodes: readonly T[]): T[] {
  * Reads every page's stamped nodes once, and returns what finds the copies of a node a step deletes: each stamped node
  * outside it whose stamp names the id of the node or of a node inside it (or an id one of their stamps names, for an
  * original moved), grouped as `sortOut` groups them. A copied frame holds copies of the layers in it, so they are found
- * too. `inside: false` is for a node whose children outlive it, as a replaced layer's do. Every page must be loaded.
+ * too. `inside: false` is for a node whose children outlive it, as a replaced layer's do, and `stay` names nodes inside
+ * it that do. Every page must be loaded.
  */
-export function copiesFinder(): (gone: SceneNode, inside?: boolean) => SceneNode[] {
+export function copiesFinder(): (gone: SceneNode, inside?: boolean, stay?: ReadonlySet<string>) => SceneNode[] {
   const naming = new Map<string, SceneNode[]>();
   for (const node of findInEveryPage({ sharedPluginData: { namespace: NAMESPACE, keys: [STAMP_KEY] } })) {
     const stamp = getStamp(node);
     if (stamp?.id !== undefined && stamp.id !== node.id) naming.set(stamp.id, [...(naming.get(stamp.id) ?? []), node]);
   }
-  return (gone, inside = true) => {
+  return (gone, inside = true, stay) => {
     const ids = new Set<string>();
     const named = new Set<string>();
     const walk = (node: BaseNode): void => {
@@ -341,7 +342,7 @@ export function copiesFinder(): (gone: SceneNode, inside?: boolean) => SceneNode
       named.add(node.id);
       const id = getStamp(node as SceneNode)?.id;
       if (id !== undefined) named.add(id);
-      if (inside && 'children' in node) for (const child of node.children) walk(child);
+      if (inside && 'children' in node) for (const child of node.children) if (!stay?.has(child.id)) walk(child);
     };
     walk(gone);
     return flatMap([...named], (id) => naming.get(id) ?? []).filter((copy) => !ids.has(copy.id));

@@ -165,9 +165,10 @@ function checkScalar(sink: Sink, name: string, spec: FieldSpec, json: Json, at: 
         sink.token(raw, name, at);
         return;
       }
-      if (tagName === 'literal' && typeof raw === 'number' && Number.isFinite(raw)) return;
+      const isSide = name === 'width' || name === 'height';
+      if (tagName === 'literal' && typeof raw === 'number' && Number.isFinite(raw) && !(isSide && raw < 0)) return;
       // `#null` clears a limit; a width or a height has nothing to clear to, and the layer sizes itself by its sizing.
-      const clears = spec.value === 'size' && name !== 'width' && name !== 'height';
+      const clears = spec.value === 'size' && !isSide;
       if (tagName === null && raw === null && clears) return;
       if (tagName === null && raw === null && spec.value === 'size') {
         sink.error(
@@ -176,7 +177,7 @@ function checkScalar(sink: Sink, name: string, spec: FieldSpec, json: Json, at: 
         );
         return;
       }
-      const expects = `a token reference or a (literal) number${clears ? ', or #null' : ''}`;
+      const expects = `a token reference or a (literal) number${isSide ? ' of at least 0' : ''}${clears ? ', or #null' : ''}`;
       if (tagName === null && typeof raw === 'number') {
         sink.error(
           `"${name}" takes ${expects}: a bare ${raw} would be a number nobody chose, write (literal)${raw} or a token reference`,

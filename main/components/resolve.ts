@@ -36,6 +36,7 @@ import type { Lock, LockedLibrary, Overrides } from '../../shared/protocol.js';
 import { styleTargetOf } from '../utils/styleTarget.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import { ComponentRunError } from './errors.js';
+import { bindsAlpha } from './fieldWriter.js';
 import { getStamp, isOwn } from './stamp.js';
 
 export interface Resolved {
@@ -754,7 +755,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   }
 
   // What Figma cannot bind is written as the token's value at the declared defaults, which only the core answers. A
-  // colour's alpha is such a part: a paint's opacity does not bind. Without the core it cannot be known, so a colour
+  // colour's alpha is such a part: a paint's opacity does not bind (FigCraft's bound colour brings its own, `bindAlpha`). Without the core it cannot be known, so a colour
   // whose variable holds an alpha below 1 stops the run, as does any token on a field with no binding.
   const values = new Map<string, { value: VariableValue | number[]; context: string }>();
   const valueAt = (path: string, where: Wanted, what: string): void => {
@@ -778,7 +779,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       !!variable && Object.values(variable.valuesByMode).some((value) => typeof value === 'object' && 'a' in value && value.a < 1);
     const value = core?.valueOf(path)?.value;
     if (value !== undefined) values.set(path, { value, context: core!.context });
-    else if (translucent) valueAt(path, where, "has an alpha, written as the paint's opacity, which Figma cannot bind");
+    else if (translucent && !bindsAlpha()) valueAt(path, where, "has an alpha, written as the paint's opacity, which Figma cannot bind");
   }
 
   // A style is named as a variable is, and no collection comes into it. A name the sync would create is found by the same rule.
@@ -1014,7 +1015,10 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
 
   // Every instance is held against the component it is an instance of: the properties `set` names, and the slots it fills.
   // A component file's members share their layers, so a problem found in several is said once.
-  for (const member of desired.members) await checkInstances(member.tree, components, changing, lookupComponent, lookTyped, problems);
+  const swaps = new Map<string, ComponentRef>();
+  for (const property of desired.component.properties) if (property.type === 'INSTANCE_SWAP') swaps.set(property.name, property.default);
+  for (const member of desired.members)
+    await checkInstances(member.tree, components, changing, swaps, lookupComponent, lookTyped, problems);
   problems.splice(0, problems.length, ...new Set(problems));
 
   if (problems.length > 0 || !page) {
@@ -1149,7 +1153,8 @@ const describeValue = (value: SetField[string]['value']): string =>
  * of a kind that takes the value, and what `slot` fills must be a slot it has. Every problem is collected, with the line.
  *
  * The properties live on the set when the component is a variant of one (a variant member cannot be asked), and the
- * names are the display names, so a name that two properties share is ambiguous and refused.
+ * names are the display names, so a name that two properties share is ambiguous and refused. An instance of an
+ * `INSTANCE_SWAP` property's component is one of the property's default, which `swaps` gives.
  *
  * A set in `changing` is not what it will be, so what does not match it is no problem yet: the run that builds it checks.
  */
@@ -1157,6 +1162,7 @@ async function checkInstances(
   layer: Layer,
   components: Map<string, ComponentNode>,
   changing: ReadonlySet<string>,
+  swaps: Map<string, ComponentRef>,
   lookupComponent: (ref: ComponentRef, entry: Wanted) => Promise<void>,
   lookTyped: (path: string, where: Wanted, type: VariableResolvedDataType) => Promise<void>,
   found: string[],
@@ -1167,7 +1173,9 @@ async function checkInstances(
       ? { key: value.key }
       : value?.kind === 'plain' && typeof value.value === 'string'
         ? { name: value.value }
-        : undefined;
+        : value?.kind === 'property'
+          ? swaps.get(value.name)
+          : undefined;
   const node = ref ? components.get(componentKey(ref)) : undefined;
   if (layer.kind === 'INSTANCE' && node) {
     const problems = changing.has(componentKey(ref!)) ? [] : found;
@@ -1245,5 +1253,5 @@ async function checkInstances(
       }
     }
   }
-  for (const child of layer.children) await checkInstances(child, components, changing, lookupComponent, lookTyped, found);
+  for (const child of layer.children) await checkInstances(child, components, changing, swaps, lookupComponent, lookTyped, found);
 }

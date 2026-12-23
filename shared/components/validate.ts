@@ -14,7 +14,7 @@ import type { Document, Item } from 'kdlet';
 import type { Condition, Operand } from 'kdlet-guards';
 import { FIELDS, GRID_CHILD_FIELDS, GRID_ONLY_FIELDS, NOT_IN_GRID_FIELDS, WRAP_FIELDS, isStructured } from './fields.js';
 import { memberName } from './members.js';
-import type { Component, FieldValue, Layer, Loc, Member, Problem, Property, Value } from './model.js';
+import type { Component, FieldValue, GridPlacement, Layer, Loc, Member, Problem, Property, Track, Value } from './model.js';
 import { partGuardAxis, partKeys } from './axes.js';
 
 type Wirable = Property & { type: 'BOOLEAN' | 'TEXT' | 'INSTANCE_SWAP' };
@@ -31,6 +31,15 @@ const plain = (layer: Layer, field: string): string | number | boolean | null | 
   const value = layer.fields[field] as Value | undefined;
   return value && value.kind === 'plain' ? value.value : undefined;
 };
+
+/** What the file has a layer size itself by on an axis: `HUG` or `FILL`, or a text's `textAutoResize`. */
+export function sizesItself(layer: Layer, size: 'width' | 'height'): [field: string, value: string] | undefined {
+  const sizing = size === 'width' ? 'layoutSizingHorizontal' : 'layoutSizingVertical';
+  const said = plain(layer, sizing);
+  if (said === 'HUG' || said === 'FILL') return [sizing, said];
+  const resize = plain(layer, 'textAutoResize');
+  return resize === 'WIDTH_AND_HEIGHT' || (size === 'height' && resize === 'HEIGHT') ? ['textAutoResize', resize] : undefined;
+}
 
 const describe = (layer: Layer): string => `${layer.kind} "${layer.address}"`;
 
@@ -82,22 +91,12 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
 
   // A size bound to a token is a fixed size: beside a sizing that lets the layer size itself, the file says two things,
   // and the target settles on one of them, so every run writes the other again.
-  for (const [size, sizing] of [
-    ['width', 'layoutSizingHorizontal'],
-    ['height', 'layoutSizingVertical'],
-  ] as const) {
+  for (const size of ['width', 'height'] as const) {
     const bound = layer.fields[size] as Value | undefined;
-    if (bound?.kind !== 'token') continue;
-    const said = plain(layer, sizing);
-    const resize = plain(layer, 'textAutoResize');
-    const auto =
-      said === 'HUG' || said === 'FILL'
-        ? `${sizing}=${said}`
-        : resize === 'WIDTH_AND_HEIGHT' || (size === 'height' && resize === 'HEIGHT')
-          ? `textAutoResize=${resize}`
-          : undefined;
-    if (auto === undefined) continue;
-    const keep = auto.startsWith('textAutoResize') ? `write textAutoResize=${size === 'height' ? 'NONE' : 'HEIGHT'}` : `drop ${said}`;
+    const sized = sizesItself(layer, size);
+    if (bound?.kind !== 'token' || !sized) continue;
+    const auto = sized.join('=');
+    const keep = sized[0] === 'textAutoResize' ? `write textAutoResize=${size === 'height' ? 'NONE' : 'HEIGHT'}` : `drop ${sized[1]}`;
     report.error(
       `${what}: "${size}" is bound to {${bound.path}} while ${auto}: a bound ${size} is a fixed size; write ${auto} and drop the ${size} token, or keep the token and ${keep}`,
       fieldAt(layer, size),
@@ -146,8 +145,21 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
       }
     }
     for (const child of layer.children) {
-      if (!('grid' in child.fields)) {
+      const cell = child.fields.grid as GridPlacement | undefined;
+      if (!cell) {
         report.error(`${describe(child)} sits in the GRID "${layer.address}" and needs \`grid row= column=\``, child.loc);
+        continue;
+      }
+      for (const [axis, field, last] of [
+        ['row', 'gridRowSizes', cell.row + (cell.rowSpan ?? 1) - 1],
+        ['column', 'gridColumnSizes', cell.column + (cell.columnSpan ?? 1) - 1],
+      ] as const) {
+        const count = (layer.fields[field] as Track[] | undefined)?.length;
+        if (count === undefined || last < count) continue;
+        report.error(
+          `${describe(child)} is in ${axis} ${last} of the GRID "${layer.address}", which has ${count} ${axis}${count === 1 ? '' : 's'}: ${field} lists them, and the first is ${axis} 0`,
+          fieldAt(child, 'grid'),
+        );
       }
     }
   } else {
@@ -181,6 +193,19 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
           `${what} has ${field}, which aligns a child in its grid cell, but ${parent ? `its parent "${parent.address}" is not a GRID` : 'it is the root'}`,
           fieldAt(layer, field),
         );
+    }
+  }
+  // Figma and FigCraft both refuse these when they are written. A slot of an instance has the layout its component gives it.
+  for (const sizing of ['layoutSizingHorizontal', 'layoutSizingVertical']) {
+    if (plain(layer, sizing) === 'FILL' && parentMode === 'NONE' && parent?.kind !== 'INSTANCE') {
+      report.error(
+        `${what} has ${sizing}=FILL, but its parent "${parent?.address}" has no layout to fill; give "${parent?.address}" a layoutMode, or "${layer.address}" a size`,
+        fieldAt(layer, sizing),
+      );
+    } else if (plain(layer, sizing) === 'HUG' && mode === 'NONE' && (layer.kind === 'FRAME' || layer.kind === 'SLOT')) {
+      report.error(`${what} has ${sizing}=HUG, but no layoutMode: a frame hugs what its own layout places`, fieldAt(layer, sizing));
+    } else if (plain(layer, sizing) === 'HUG' && layer.kind === 'LINE') {
+      report.error(`${what} has ${sizing}=HUG, but a line holds nothing to hug`, fieldAt(layer, sizing));
     }
   }
   if ('layoutPositioning' in layer.fields && (parentMode === undefined || parentMode === 'NONE')) {

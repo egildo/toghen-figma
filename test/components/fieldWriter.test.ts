@@ -5,6 +5,7 @@
 
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { bindAlpha } from '../../main/components/fieldWriter.js';
 import { LOAD_DOCUMENT } from '../../main/handlers/loadDocument.js';
 import { resetState } from '../../main/runtimeState.js';
 import { createFigmaMock, useFigmaMock } from '../support/figmaMock.js';
@@ -108,5 +109,18 @@ describe('the field writer', () => {
       runFile(mock, BADGE),
       /token \{tone\.dot\} \(line 4\) has an alpha, written as the paint's opacity, which Figma cannot bind, and no design system is loaded; load its resolver document in the plugin, or pass it to the command line/,
     );
+  });
+
+  it('says and refuses nothing of the alpha for a target whose bound colour brings its own', async () => {
+    const mock = mockOf().install();
+    bindAlpha(true);
+    try {
+      const report = await runFile(mock, BADGE, { dryRun: true });
+      assert.deepEqual(report.warnings, []);
+      await LOAD_DOCUMENT(oneFile(JSON.stringify(DOCUMENT), 'core.resolver.json'));
+      assert.deepEqual((await runFile(mock, BADGE, { dryRun: true })).warnings, []);
+    } finally {
+      bindAlpha(false);
+    }
   });
 });

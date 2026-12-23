@@ -4,8 +4,8 @@
  * commands act on the active tab, as FigCraft's do. Pages hold layer data and layers. A `command.batch` resolves
  * `{"$step": n}` and is undone whole when a step fails. Layers are kept in `node.get`'s shapes, with what was measured
  * against FigCraft 0.9.0 (plan, *Components in FigCraft*): a node id is never given again, an instance is made with a
- * copy of its main's layer data, an edit of a bound field lets its variable go, and a property's wiring and a frame's
- * modes are kept but not reported. The shapes are the ones FigCraft 0.7.0 answered with, measured (decisions.md, *A FigCraft target*), and
+ * copy of its main's layer data, and an edit of a bound field lets its variable go. A layer lists its wiring, a frame the
+ * modes it pins, as FigCraft does from 0.19.0. The shapes are the ones FigCraft 0.7.0 answered with, measured (decisions.md, *A FigCraft target*), and
  * `style.list` the one 0.9.0 answers with (`listedStyle`). As 0.18.1 does, it refuses a parameter a command does not take
  * (`PARAMETERS`), and lists each open file with an id, and with its path only to a call that names no agent. As 0.19.0
  * does, it writes a token for its port and asks a connection's first request for it.
@@ -50,11 +50,18 @@ export type Layer = Record<string, any> & {
   type: string;
   name: string;
   children?: Layer[];
-  hidden?: { refs?: Record<string, string>; modes?: Record<string, string>; fields?: Record<string, unknown> };
+  hidden?: { fields?: Record<string, unknown>; slot?: string };
 };
 
 /** What FigCraft takes and does not report (measured 23 October 2026): kept on the layer, never in `node.get`. */
-const UNREPORTED = ['cornerSmoothing', 'maxLines', 'paragraphSpacing', 'paragraphIndent', 'strokeCap'];
+const UNREPORTED = ['cornerSmoothing'];
+/** What it lists only away from its default (measured 23 December 2026, 0.20.0 and 0.21.0): `none` for a cap, no limit and 0 for a text's. */
+const DEFAULTED = ['startCap', 'endCap', 'maxLines', 'paragraphSpacing', 'paragraphIndent'];
+/** The words these take; any other fails the run (measured 23 December 2026, 0.20.0 and 0.21.0). */
+const WORDS: Record<string, string[]> = {
+  textAlignVertical: ['top', 'middle', 'bottom'],
+  textCase: ['original', 'upper', 'lower', 'title', 'smallCaps'],
+};
 const LAYOUT_KEYS = ['contentAlign', 'gridColumns', 'gridRows'];
 const CELL_KEYS: Record<string, string> = {
   gridRow: 'row',
@@ -317,6 +324,14 @@ const detach = (f: File, id: number): void => {
   );
 };
 
+/** Wires a layer's field to a property, or takes it off with none; a layer wired to nothing lists no `propertyReferences` (measured 23 December 2026). */
+function rewire(node: Layer, field: string, property: string | null): void {
+  const { [field]: _was, ...rest } = node.propertyReferences ?? {};
+  const wiring = property === null ? rest : { ...rest, [field]: property };
+  if (Object.keys(wiring).length > 0) node.propertyReferences = wiring;
+  else delete node.propertyReferences;
+}
+
 const newId = (f: File): number => {
   f.nextNode ??= Math.max(1, ...f.pages.map((page) => page.id), ...allLayers(f).map(({ node }) => node.id)) + 1;
   return f.nextNode++;
@@ -327,7 +342,12 @@ function place(f: File, node: Layer, parent: number | undefined): void {
   if (parent === undefined) {
     const page = f.pages.find((candidate) => candidate.current) ?? f.pages[0];
     (page.children ??= []).push(node);
-  } else (layer(f, parent).children ??= []).push(node);
+  } else {
+    const into = layer(f, parent);
+    (into.children ??= []).push(node);
+    // A slot of an instance that holds something is one of its overrides (measured 23 December 2026).
+    if (into.slot !== undefined && ancestorsOf(f, into.id).some((above) => above.type === 'INSTANCE')) into.overrides = ['slot'];
+  }
 }
 
 const membersOf = (f: File, id: number): Layer[] => {
@@ -335,19 +355,81 @@ const membersOf = (f: File, id: number): Layer[] => {
   return node.type === 'COMPONENT_SET' ? (node.children ?? []).filter((child) => child.type === 'COMPONENT') : [node];
 };
 
-/** An instance: a copy of its main with ids of its own, carrying the main's layer data, as FigCraft's does (measured). */
+/**
+ * An instance: a copy of its main with ids of its own, carrying the main's layer data, as FigCraft's does (measured). It
+ * lists neither the wiring of its layers nor the modes its main pins (measured 23 December 2026).
+ */
 function instanceOf(f: File, main: Layer): Layer {
   const copy = (node: Layer): Layer => {
-    const { id: _id, children, hidden: _hidden, componentPropertyDefinitions: _definitions, ...rest } = node;
+    const { id: _id, children, hidden: _hidden, componentPropertyDefinitions: _definitions, propertyReferences: _wiring, ...rest } = node;
     return { ...JSON.parse(JSON.stringify(rest)), id: newId(f), ...(children ? { children: children.map(copy) } : {}) };
   };
   const node = copy(main);
+  delete node.variableModes;
   node.type = 'INSTANCE';
   node.mainComponent = main.id;
   node.componentProperties = Object.fromEntries(
     Object.entries(main.componentPropertyDefinitions ?? {}).map(([name, definition]: [string, any]) => [name, definition.default]),
   );
   return node;
+}
+
+/** The component a set shows when nothing names a variant, the one in its top-left corner; a component itself. */
+const usualOf = (main: Layer): Layer =>
+  main.type === 'COMPONENT_SET' ? [...(main.children ?? [])].sort((a, b) => a.y - b.y || a.x - b.x)[0] : main;
+
+/** What an instance keeps whatever component it shows. */
+const OWN_KEYS =
+  'id type name x y width height sizing absolute constraints gridCell pluginData children mainComponent componentProperties boundVariables variableModes hidden'.split(
+    ' ',
+  );
+
+/**
+ * An instance takes another component, or another variant (measured 23 December 2026, 0.20.0 and 0.21.0). A field of its
+ * own stays, but another variant of the set it showed, by `instance.setProperties` or by `instance.swap`, drops it where
+ * the two variants differ; every other is the new component's. A property keeps its value where the component has the property. A slot
+ * of a name the component has keeps its layer and what fills it; every other layer is the component's, with a new id,
+ * and what filled a slot the component lacks is gone.
+ */
+function showComponent(f: File, node: Layer, next: Layer): void {
+  const was = allLayers(f).find(({ node: candidate }) => candidate.id === node.mainComponent)?.node;
+  const switched = was !== undefined && ancestorsOf(f, was.id)[0]?.children?.includes(next) === true;
+  const fresh = instanceOf(f, next);
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  const take = (from: 'fields' | 'boundVariables', keys: string[], own: Record<string, any>, given: Record<string, any>): void => {
+    const last: Record<string, any> = (from === 'fields' ? was : was?.boundVariables) ?? {};
+    for (const key of keys) {
+      if (!same(own[key], last[key]) && !(switched && !same(last[key], given[key]))) continue;
+      if (given[key] === undefined) delete own[key];
+      else own[key] = given[key];
+    }
+  };
+  node.boundVariables ??= {};
+  // Whatever component it takes, the variables of its own layout grids go and their values stay (measured 23 December 2026,
+  // 0.20.0 and 0.21.0).
+  for (const field of Object.keys(node.boundVariables)) if (field.startsWith('layoutGrids/')) delete node.boundVariables[field];
+  const theirs: Record<string, any> = fresh.boundVariables ?? {};
+  take('boundVariables', [...new Set([...Object.keys(node.boundVariables), ...Object.keys(theirs)])], node.boundVariables, theirs);
+  const fields = [...new Set([...Object.keys(node), ...Object.keys(fresh)])].filter((key) => !OWN_KEYS.includes(key));
+  take('fields', switched ? fields : [...fields, 'width', 'height'], node, fresh);
+  node.componentProperties = Object.fromEntries(
+    Object.entries(fresh.componentProperties).map(([name, value]) => [name, node.componentProperties?.[name] ?? value]),
+  );
+  const slots = new Map<string, Layer>();
+  for (const { node: inner } of walk(node.children ?? [])) {
+    const name = inner.slot ?? inner.hidden?.slot;
+    if (name !== undefined && !slots.has(name)) slots.set(name, inner);
+  }
+  const placed = (children: Layer[] = []): Layer[] =>
+    children.map((child) => {
+      const held = child.slot === undefined ? undefined : slots.get(child.slot);
+      if (!held) return { ...child, ...(child.children ? { children: placed(child.children) } : {}) };
+      held.slot = child.slot;
+      delete held.hidden?.slot;
+      return held;
+    });
+  node.children = placed(fresh.children);
+  node.mainComponent = next.id;
 }
 
 /** A layer's ancestors, nearest first. */
@@ -367,14 +449,14 @@ function ancestorsOf(f: File, id: number): Layer[] {
   return [];
 }
 
-/** A colour variable's value where a layer is: in the mode the layer or its nearest ancestor pins, else the collection's first; an alias followed. */
-function colourAt(f: File, id: string, at: Layer[]): { r: number; g: number; b: number; a?: number } | undefined {
+/** A variable's value where a layer is: in the mode the layer or its nearest ancestor pins, else the collection's first; an alias followed. */
+function valueAt(f: File, id: string, at: Layer[]): any {
   const v = f.variables.find((candidate) => candidate.id === id);
   if (!v) return undefined;
   const collection = f.collections.find((c) => c.id === v.collection)!;
-  const mode = at.map((node) => node.hidden?.modes?.[collection.id]).find((pinned) => pinned !== undefined) ?? collection.modes[0].id;
+  const mode = at.map((node) => node.variableModes?.[collection.id]).find((pinned) => pinned !== undefined) ?? collection.modes[0].id;
   const held = v.values[mode] ?? v.values[collection.modes[0].id];
-  return held.type === 'alias' ? colourAt(f, held.value, at) : held.value;
+  return held.type === 'alias' ? valueAt(f, held.value, at) : held.value;
 }
 
 const hexOf = ({ r, g, b, a = 1 }: { r: number; g: number; b: number; a?: number }): string =>
@@ -388,12 +470,35 @@ const hexOf = ({ r, g, b, a = 1 }: { r: number; g: number; b: number; a?: number
     .toUpperCase()}`;
 
 /**
+ * The bindings `props` leave on a layer though they write the field: those whose variable shows the very value written
+ * (measured 23 December 2026, 0.20.0 and 0.21.0). A side's is not one of them: any side written lets all four go.
+ */
+function unmoved(f: File, node: Layer, props: Record<string, any>): Record<string, string> {
+  const corners = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
+  const written = (field: string): unknown => {
+    if (corners.includes(field)) return Array.isArray(props.cornerRadius) ? props.cornerRadius[corners.indexOf(field)] : props.cornerRadius;
+    const [list, at, part] = field.split('/');
+    if (part !== 'color') return /^stroke.+Weight$/.test(field) && field !== 'strokeWeight' ? undefined : props[field];
+    const paint = props[list]?.[at];
+    return String(paint?.color ?? paint).toUpperCase();
+  };
+  const shows = (field: string, value: any): unknown =>
+    typeof value === 'object' ? hexOf(value) : field === 'opacity' ? value / 100 : value;
+  return Object.fromEntries(
+    Object.entries((node.boundVariables ?? {}) as Record<string, string>).filter(
+      ([field, id]) => written(field) === shows(field, valueAt(f, id, [node, ...ancestorsOf(f, node.id)])),
+    ),
+  );
+}
+
+/**
  * A layer as `node.get` lists it among its parent's children: its fields, and how many children it has, not what they
  * are. `node.get` gives a layer's children one level down, and takes no depth (measured against figcraft-cli 0.15.1).
  * What FigCraft does not report is left out. `above` is the layer's ancestors, nearest first.
  *
  * What a binding settles, measured against FigCraft 0.10.0 headless (24 October 2026): a solid paint bound to a colour
- * variable shows the variable's value in the layer's mode, its alpha in the colour, at paint opacity 1; a bound
+ * variable shows the variable's value in the layer's mode, its alpha in the colour, beside an opacity of the paint's own,
+ * which multiplies it and is listed only when one was written (0.20.0 and 0.21.0, 23 December 2026); a bound
  * `height` makes the layer's vertical sizing fixed, and a text's resizing `none`; a bound `width` makes the horizontal
  * sizing fixed, and a text that resized both ways resize its height only. Whatever was written before or after.
  */
@@ -407,11 +512,20 @@ function shown(f: File, node: Layer, above: Layer[]): Record<string, unknown> {
   for (const list of ['fills', 'strokes']) {
     (out[list] as Record<string, any>[] | undefined)?.forEach((paint, at) => {
       const variable = bound[`${list}/${at}/color`];
-      const colour = variable === undefined || paint.type !== 'solid' ? undefined : colourAt(f, variable, [node, ...above]);
+      const colour = variable === undefined || paint.type !== 'solid' ? undefined : valueAt(f, variable, [node, ...above]);
       if (!colour) return;
       paint.color = hexOf(colour);
-      delete paint.opacity;
     });
+  }
+  // What a stroke is like is listed only on a layer with one, and a cell only on a layer its grid places: not on one
+  // that is hidden or absolute, which keeps it (measured 23 December 2026, 0.20.0 and 0.21.0).
+  if (!node.strokes?.length)
+    for (const field of ['strokeWeight', 'strokeSides', 'strokeAlign', 'strokeJoin', 'dashes', 'startCap', 'endCap']) delete out[field];
+  if (node.visible === false || node.absolute) delete out.gridCell;
+  // A bound property shows its variable's value, whatever is written to it (measured 23 December 2026, 0.20.0 and 0.21.0).
+  for (const name of Object.keys(out.componentProperties ?? {})) {
+    const variable = bound[`componentProperties/${name}`];
+    if (variable !== undefined) out.componentProperties[name] = valueAt(f, variable, [node, ...above]);
   }
   const text = node.type === 'TEXT';
   if (bound.height !== undefined) {
@@ -425,7 +539,54 @@ function shown(f: File, node: Layer, above: Layer[]): Record<string, unknown> {
   return out;
 }
 
-/** `node.set`'s names into `node.get`'s shapes. An edit of a bound field lets its variable go (FigCraft's docs). */
+/**
+ * A text's sizing after a write to it: its resizing follows from it, and a text that hugs its width hugs its height, or
+ * fills it (every pair of writes measured in a vertical frame, 23 December 2026, 0.20.0 and 0.21.0).
+ */
+function sizeText(node: Layer, key: string, value: unknown): void {
+  const { horizontal, vertical } = node.sizing;
+  let [h, v] = [horizontal, vertical];
+  const unless = (kept: string, held: string, wanted: string): string => (held === kept ? held : wanted);
+  if (key === 'sizingH') [h, v] = [value, value === 'hug' ? unless('fill', v, 'hug') : v];
+  else if (key === 'sizingV') v = value === 'fixed' && h === 'hug' ? 'hug' : value;
+  else if (key === 'width') h = 'fixed';
+  else if (key === 'height') [h, v] = [unless('fill', h, 'fixed'), 'fixed'];
+  else if (value === 'none') [h, v] = [unless('fill', h, 'fixed'), unless('fill', v, 'fixed')];
+  else [h, v] = [value === 'height' ? h : unless('fill', h, 'hug'), unless('fill', v, 'hug')];
+  node.sizing = { horizontal: h, vertical: v };
+  node.textAutoResize = h === 'hug' && v === 'hug' ? 'widthAndHeight' : h === 'hug' || v === 'hug' ? 'height' : 'none';
+}
+
+/** Where a layer's corner is on the canvas, and how far it is turned there: its parents' places and turns, and its own. */
+function onCanvas(f: File, node: Layer): { x: number; y: number; turn: number } {
+  const parent = allLayers(f).find((each) => each.node.children?.includes(node))?.node;
+  const on = parent ? onCanvas(f, parent) : { x: 0, y: 0, turn: 0 };
+  const [sin, cos] = [Math.sin((on.turn * Math.PI) / 180), Math.cos((on.turn * Math.PI) / 180)];
+  const [x, y] = [node.x ?? 0, node.y ?? 0];
+  return { x: on.x + cos * x + sin * y, y: on.y + cos * y - sin * x, turn: on.turn + (node.rotation ?? 0) };
+}
+
+/** A layer turns about its middle, so its corner goes elsewhere (measured 23 December 2026, 0.20.0 and 0.21.0). */
+function turnFrom(node: Layer, before: number): void {
+  const reach = (turn: number): [number, number] => {
+    const [sin, cos] = [Math.sin((turn * Math.PI) / 180) / 2, Math.cos((turn * Math.PI) / 180) / 2];
+    return [cos * (node.width ?? 0) + sin * (node.height ?? 0), cos * (node.height ?? 0) - sin * (node.width ?? 0)];
+  };
+  const [was, is] = [reach(before), reach(node.rotation ?? 0)];
+  node.x = (node.x ?? 0) + was[0] - is[0];
+  node.y = (node.y ?? 0) + was[1] - is[1];
+}
+
+/** A text that hugs its width is as wide as its words, and grows from the side it is aligned to (measured the same day). */
+function growFrom(node: Layer, before: Layer): void {
+  if (node.sizing?.horizontal !== 'hug') return;
+  const widthOf = ({ characters, fontSize }: Layer): number => (String(characters).length * Number(fontSize)) / 2;
+  const more = widthOf(node) - widthOf(before);
+  node.width = widthOf(node);
+  node.x = (node.x ?? 0) - (node.textAlign === 'right' ? more : node.textAlign === 'center' ? more / 2 : 0);
+}
+
+/** `node.set`'s names into `node.get`'s shapes. An edit of a bound field lets its variable go (FigCraft's docs), but for `unmoved`. */
 function setProps(node: Layer, props: Record<string, any>): void {
   const unbind = (field: string): void => {
     if (node.boundVariables) delete node.boundVariables[field];
@@ -433,8 +594,13 @@ function setProps(node: Layer, props: Record<string, any>): void {
   const layout = (): Record<string, any> =>
     (node.layout ??= { mode: undefined, gap: 0, crossGap: 0, padding: [0, 0, 0, 0], mainAlign: 'min', crossAlign: 'min', wrap: false });
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
-  for (const [key, value] of Object.entries(props)) {
+  // A place given beside other fields is where the layer ends (measured 23 December 2026, 0.20.0 and 0.21.0).
+  const { x, y, ...others } = props;
+  for (const [key, value] of Object.entries({ ...others, ...(x === undefined ? {} : { x }), ...(y === undefined ? {} : { y }) })) {
+    if (WORDS[key]?.includes(value) === false) throw new Error(`invalid parameters for \`node.set\`: ${key}: ${WORDS[key].join('|')}`);
+    if (node.type === 'TEXT' && ['sizingH', 'sizingV', 'width', 'height', 'textAutoResize'].includes(key)) sizeText(node, key, value);
     if (key === 'pluginData') node.pluginData = { ...node.pluginData, ...(value as object) };
+    else if (node.type === 'TEXT' && ['sizingH', 'sizingV', 'textAutoResize'].includes(key)) continue;
     else if (key === 'layout') {
       if (value === null) delete node.layout;
       else layout().mode = value;
@@ -457,6 +623,8 @@ function setProps(node: Layer, props: Record<string, any>): void {
       )
         throw new Error(`invalid parameters for \`node.set\`: \`${key}\` must be paints or colours`);
       node[key] = (value as unknown[]).map((paint) => (typeof paint === 'string' ? { type: 'solid', color: paint } : paint));
+      // Measured 23 December 2026, 0.20.0 and 0.21.0: a frame reads its weight, 1 until one is written, once it has a stroke.
+      if (key === 'strokes' && value.length > 0) node.strokeWeight ??= 1;
       for (const field of Object.keys(node.boundVariables ?? {}))
         if (field.startsWith(`${key}/`) || field === key.slice(0, -1)) unbind(field);
     } else if (key === 'strokeSides' && value === null) {
@@ -488,14 +656,25 @@ function setProps(node: Layer, props: Record<string, any>): void {
         ...node.gridCell,
         [CELL_KEYS[key]]: value,
       };
-    else if (UNREPORTED.includes(key)) node.hidden = { ...node.hidden, fields: { ...node.hidden?.fields, [key]: value } };
+    else if (key === 'strokeCap') setProps(node, { startCap: value, endCap: value });
+    else if (DEFAULTED.includes(key)) {
+      if (value === null || value === 0 || value === 'none') delete node[key];
+      else node[key] = value;
+      unbind(key);
+    } else if (UNREPORTED.includes(key)) node.hidden = { ...node.hidden, fields: { ...node.hidden?.fields, [key]: value } };
     else if (key === 'blend') {
       // Normal and pass-through both read back with no `blend` key (measured 23 October 2026).
       if (value === 'normal' || value === 'pass through') delete node.blend;
       else node.blend = value;
     } else {
+      const from = { ...node };
       node[key] = value;
+      if (key === 'rotation') turnFrom(node, from.rotation ?? 0);
+      if (node.type === 'TEXT' && (key === 'characters' || key === 'fontSize')) growFrom(node, from);
       unbind(key);
+      // A size written fixes its axis, the other's sizing as it was (measured 23 December 2026, 0.20.0 and 0.21.0).
+      if (node.sizing && node.type !== 'TEXT' && (key === 'width' || key === 'height'))
+        node.sizing = { ...node.sizing, [key === 'width' ? 'horizontal' : 'vertical']: 'fixed' };
     }
   }
 }
@@ -755,7 +934,24 @@ export async function startFakeFigcraft(
           const page = f.pages.find((candidate) => candidate.id === id);
           // An empty value keeps its key, as FigCraft does (measured).
           if (page && params.props.pluginData) page.pluginData = { ...page.pluginData, ...params.props.pluginData };
-          else if (!page) setProps(layer(f, id), params.props);
+          else if (!page) {
+            const node = layer(f, id);
+            const stay = unmoved(f, node, params.props);
+            setProps(node, params.props);
+            if (Object.keys(stay).length > 0) node.boundVariables = { ...node.boundVariables, ...stay };
+            // A visibility written to a layer wired to a property is the property's: its default, and every other layer
+            // wired to it. Characters and an instance's component stay the layer's own (measured 23 December 2026, 0.20.0
+            // and 0.21.0).
+            const wired = node.propertyReferences?.visible;
+            if (wired === undefined || params.props.visible === undefined) continue;
+            const main = ancestorsOf(f, id).find((above) => above.type === 'COMPONENT')!;
+            const set = ancestorsOf(f, main.id).find((above) => above.type === 'COMPONENT_SET');
+            for (const member of set ? membersOf(f, set.id) : [main]) {
+              member.componentPropertyDefinitions[wired].default = params.props.visible;
+              for (const { node: other } of walk(member.children ?? []))
+                if (other.propertyReferences?.visible === wired) other.visible = params.props.visible;
+            }
+          }
         }
         return { ok: true };
       }
@@ -811,6 +1007,7 @@ export async function startFakeFigcraft(
           letterSpacing: '0%',
           textAlign: 'left',
           textAutoResize: 'widthAndHeight',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
           fills: [{ type: 'solid', color: '#000000' }],
         };
         place(f, node, params.parent);
@@ -838,11 +1035,16 @@ export async function startFakeFigcraft(
           // A name without `=` becomes "Property 1=Default" (measured).
           if (!member.name.includes('=')) member.name = 'Property 1=Default';
         }
+        // Each member then holds the properties of all of them (measured 23 December 2026).
+        const definitions = Object.assign({}, ...members.map((member: Layer) => member.componentPropertyDefinitions));
+        for (const member of members) member.componentPropertyDefinitions = structuredClone(definitions);
         return { id: set.id };
       }
       case 'component.addProperty': {
         // An instance swap and a slot list their preferred values, `[]` for none (measured: `preferred: []`).
         const offers = params.type === 'instanceSwap' || params.type === 'slot' ? { preferred: params.preferred ?? [] } : {};
+        if (membersOf(f, params.id).some((member) => params.name in (member.componentPropertyDefinitions ?? {})))
+          throw new Error(`a property named \`${params.name}\` already exists`);
         for (const member of membersOf(f, params.id))
           member.componentPropertyDefinitions = {
             ...member.componentPropertyDefinitions,
@@ -866,14 +1068,28 @@ export async function startFakeFigcraft(
           }
           const name = params.newName ?? params.name;
           if (params.default !== undefined && definitions[name]) definitions[name].default = params.default;
+          // The instances wired to it take the new component at once (measured 23 December 2026, 0.20.0 and 0.21.0).
+          if (params.default !== undefined && definitions[name]?.type === 'instanceSwap')
+            for (const { node } of walk(member.children ?? []))
+              if (node.propertyReferences?.mainComponent === name) showComponent(f, node, usualOf(layer(f, params.default)));
+          if (params.default !== undefined && definitions[name]?.type === 'text')
+            for (const { node } of walk(member.children ?? []))
+              if (node.propertyReferences?.characters === name) setProps(node, { characters: params.default });
           if (params.preferred !== undefined && definitions[name]) definitions[name].preferred = params.preferred;
           member.componentPropertyDefinitions = definitions;
         }
         return { ok: true };
       }
       case 'component.deleteProperty': {
-        for (const member of membersOf(f, params.id))
+        // The layers wired to it are wired no more, and a slot is a frame again (measured 23 December 2026).
+        for (const member of membersOf(f, params.id)) {
           if (member.componentPropertyDefinitions) delete member.componentPropertyDefinitions[params.name];
+          for (const { node } of walk(member.children ?? [])) {
+            for (const [field, property] of Object.entries(node.propertyReferences ?? {}))
+              if (property === params.name) rewire(node, field, null);
+            if (node.slot === params.name) delete node.slot;
+          }
+        }
         return { ok: true };
       }
       case 'component.makeSlot': {
@@ -886,12 +1102,20 @@ export async function startFakeFigcraft(
             'invalid parameters for `component.makeSlot`: only a frame inside a main component (not inside an instance) can become a slot',
           );
         const frame = layer(f, params.id);
-        frame.slot = params.name ?? frame.name;
-        main.componentPropertyDefinitions = {
-          ...main.componentPropertyDefinitions,
-          [frame.slot]: { type: 'slot', preferred: params.preferred ?? [] },
-        };
-        return { id: frame.id, name: frame.slot };
+        const name: string = params.name ?? frame.name;
+        // In a set the property is every member's, and is made once (measured 23 December 2026, 0.20.0 and 0.21.0).
+        const set = ancestorsOf(f, main.id).find((above) => above.type === 'COMPONENT_SET');
+        const holders = set ? membersOf(f, set.id) : [main];
+        if (holders.some((holder) => holder.componentPropertyDefinitions?.[name]))
+          throw new Error(`invalid parameters for \`component.makeSlot\`: a property named \`${name}\` already exists`);
+        frame.slot = name;
+        rewire(frame, 'slot', name);
+        for (const holder of holders)
+          holder.componentPropertyDefinitions = {
+            ...holder.componentPropertyDefinitions,
+            [name]: { type: 'slot', preferred: params.preferred ?? [] },
+          };
+        return { id: set?.id ?? main.id, name };
       }
       case 'instance.slotInsert': {
         const at = layer(f, params.id);
@@ -903,14 +1127,12 @@ export async function startFakeFigcraft(
         return { id: node.id, slot: slot.id };
       }
       case 'component.exposeInstance': {
-        // Kept, and not reported by `node.get` (measured).
         const node = layer(f, params.id);
-        node.hidden = { ...node.hidden, fields: { ...node.hidden?.fields, isExposedInstance: params.exposed ?? true } };
+        node.exposedInstance = (params.exposed ?? true) || undefined;
         return { id: node.id, exposed: params.exposed ?? true };
       }
       case 'component.bindProperty': {
-        // Kept, and never reported: no read answers it (measured). A layer of a member that does not hold the property is
-        // refused: a member that joined a set after its properties were added holds none of them (measured 23 October 2026).
+        // A layer of a member that does not hold the property is refused: a member that joined a set after its properties were added holds none of them (measured 23 October 2026).
         const node = layer(f, params.layer);
         const holder = allLayers(f)
           .map(({ node: candidate }) => candidate)
@@ -922,7 +1144,10 @@ export async function startFakeFigcraft(
         if (!holder) throw new Error("invalid parameters for `component.bindProperty`: the layer isn't inside a component");
         if (params.property && !holder.componentPropertyDefinitions?.[params.property])
           throw new Error(`invalid parameters for \`component.bindProperty\`: the component has no property \`${params.property}\``);
-        node.hidden = { ...node.hidden, refs: { ...node.hidden?.refs, [params.field]: params.property } };
+        rewire(node, params.field, params.property);
+        // A frame given a slot's property is that slot, and taken off it a frame again (measured 23 December 2026).
+        if (params.field === 'slot' && params.property) node.slot = params.property;
+        else if (params.field === 'slot') delete node.slot;
         return { ok: true };
       }
       case 'variable.bind': {
@@ -935,10 +1160,12 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'variable.setMode': {
-        // Kept, and never reported (measured).
         for (const id of params.ids) {
           const node = layer(f, id);
-          node.hidden = { ...node.hidden, modes: { ...node.hidden?.modes, [params.collection]: params.mode } };
+          const { [params.collection]: _was, ...others } = node.variableModes ?? {};
+          const pinned = params.mode === null ? others : { ...others, [params.collection]: params.mode };
+          if (Object.keys(pinned).length > 0) node.variableModes = pinned;
+          else delete node.variableModes;
         }
         return { ok: true };
       }
@@ -952,16 +1179,34 @@ export async function startFakeFigcraft(
       }
       case 'edit.delete': {
         for (const id of params.ids) detach(f, id);
+        // An instance whose component is gone names it still, and its slots are frames no read calls slots (measured 23
+        // December 2026, 0.20.0 and 0.21.0): what fills one stays, and the frame lists `slot` among its overrides.
+        for (const { node } of allLayers(f))
+          if (node.type === 'INSTANCE' && !allLayers(f).some((held) => held.node.id === node.mainComponent))
+            for (const { node: inner } of walk(node.children ?? []))
+              if (inner.slot !== undefined) {
+                inner.hidden = { ...inner.hidden, slot: inner.slot };
+                delete inner.slot;
+              }
         return { deleted: params.ids };
       }
       case 'node.reparent': {
-        for (const id of params.ids) {
-          const node = layer(f, id);
-          detach(f, id);
-          const parent = layer(f, params.parent);
-          parent.children = parent.children ?? [];
-          parent.children.splice(params.index ?? parent.children.length, 0, node);
+        // Several go in together, in the order they have in the file (measured 23 December 2026, 0.20.0 and 0.21.0).
+        for (const id of params.ids) layer(f, id);
+        const moving = allLayers(f).flatMap(({ node }) => (params.ids.includes(node.id) ? [node] : []));
+        const into = layer(f, params.parent);
+        // Each keeps its place and its turn on the canvas, not in its parent (measured 23 December 2026, 0.20.0 and 0.21.0).
+        for (const node of moving) {
+          const { x, y, turn } = onCanvas(f, node);
+          const to = onCanvas(f, into);
+          const [sin, cos] = [Math.sin((to.turn * Math.PI) / 180), Math.cos((to.turn * Math.PI) / 180)];
+          node.x = cos * (x - to.x) - sin * (y - to.y);
+          node.y = sin * (x - to.x) + cos * (y - to.y);
+          node.rotation = turn - to.turn;
         }
+        for (const { id } of moving) detach(f, id);
+        into.children ??= [];
+        into.children.splice(params.index ?? into.children.length, 0, ...moving);
         return { ok: true };
       }
       case 'node.reorder': {
@@ -972,7 +1217,7 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'instance.swap': {
-        for (const id of params.ids) layer(f, id).mainComponent = params.component;
+        for (const id of params.ids) showComponent(f, layer(f, id), usualOf(layer(f, params.component)));
         return { ok: true };
       }
       case 'instance.setProperties': {
@@ -992,7 +1237,7 @@ export async function startFakeFigcraft(
           if (combination !== main.name) {
             const variant = parentOf(f, main.id).find((sibling) => sibling.name === combination);
             if (!variant) throw new Error(`no variant ${combination}`);
-            node.mainComponent = variant.id;
+            showComponent(f, node, variant);
             // Measured 24 October 2026 (0.10.0, headless): a switch to another variant gives a fixed axis the variant's
             // size, a width written before included, and a hug axis the variant's hugged size; a fill axis keeps its
             // size, and each axis keeps its sizing. Setting the variant the instance shows changes nothing.
@@ -1004,7 +1249,7 @@ export async function startFakeFigcraft(
       }
       case 'library.setVariableMode': {
         // FigCraft 0.9.0's command list: copies the collection in (linked, read-only), its id the library's behind the
-        // library id and its mode ids not, as a variable's import does; the mode is kept on the frames and never reported.
+        // library id and its mode ids not, as a variable's import does; the frames list the mode by those two ids (measured 23 December 2026).
         const { libraries } = libraryCommand(libraryHelpers, f, 'library.list', { assets: true }) as {
           libraries: Array<Record<string, any>>;
         };
@@ -1034,7 +1279,7 @@ export async function startFakeFigcraft(
           } as File['collections'][number]);
         for (const node of params.ids ?? []) {
           const held = layer(f, node);
-          held.hidden = { ...held.hidden, modes: { ...held.hidden?.modes, [id]: mode.id } };
+          held.variableModes = { ...held.variableModes, [id]: mode.id };
         }
         return { collection: id };
       }

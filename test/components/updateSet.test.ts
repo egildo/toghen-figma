@@ -497,7 +497,7 @@ describe('a component set updates in place: properties', () => {
     );
     assert.match(report.notes.join('\n'), /a property "Compact" that Toghen did not add, and the file declares one of that name/);
     assert.equal(set.componentPropertyDefinitions[keyOfProperty(set, 'Compact')].defaultValue, true, 'its default is not edited');
-    assert.equal(Object.keys(stampOf(set)!.receipt).includes('Compact'), true, 'and it is recorded as declared');
+    assert.equal(Object.keys(stampOf(set)!.receipt).includes('Compact'), false, 'and it is not recorded as Toghen’s');
   });
 
   it('replaces a property whose type changed, and reports it', async () => {
@@ -523,6 +523,40 @@ describe('a component set updates in place: properties', () => {
 
     assert.ok(planned.steps.some((s) => s.kind === 'EDIT_PROPERTY'));
     assert.equal(set.componentPropertyDefinitions[keyOfProperty(set, 'Content', 'SLOT')].description, 'Below.');
+  });
+
+  it('takes away a slot’s description and its limits once, when the file drops them', async () => {
+    const slot = (declared: string): string => `component Tag
+properties {
+    VARIANT Tone calm
+    ${declared}
+}
+FRAME Tag layoutMode=VERTICAL {
+    SLOT Content
+}
+`;
+    const limits = 'minChildren=1 maxChildren=3';
+    const mock = createFigmaMock().install();
+    const { setId } = await run(desiredFrom(slot(`SLOT Content description="Above." ${limits}`)));
+    for (const [declared, changes] of [
+      [`SLOT Content ${limits}`, ['description']],
+      ['SLOT Content', ['slotSettings']],
+    ] as const) {
+      const report = await run(desiredFrom(slot(declared)));
+      assert.deepEqual(
+        report.steps.filter(({ kind }) => kind === 'EDIT_PROPERTY').map((step) => (step as { changes?: unknown }).changes),
+        [changes],
+      );
+      const again = await run(desiredFrom(slot(declared)));
+      assert.deepEqual(
+        again.steps.filter(({ kind }) => kind !== 'RELAYOUT'),
+        [],
+        declared,
+      );
+    }
+    const set = mock.node(setId!) as Node;
+    const definition = set.componentPropertyDefinitions[keyOfProperty(set, 'Content', 'SLOT')];
+    assert.deepEqual([definition.description ?? '', definition.slotSettings ?? {}], ['', {}]);
   });
 });
 

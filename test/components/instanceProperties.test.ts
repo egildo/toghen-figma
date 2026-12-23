@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { useFigmaMock, type FigmaMockHandle } from '../support/figmaMock.js';
 import { readComponentFile } from '../../shared/components/index.js';
-import { byAddress, controlMock, runFile, stampOf } from './support.js';
+import { byAddress, controlMock, planned, runFile, stampOf } from './support.js';
 
 // The nodes a test reads are the mock's, through the API the engine used.
 type Node = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -163,6 +163,32 @@ describe('a component file gives an instance its properties', () => {
       /"wrong" is not a value of component "PropertyRow" property "Kind" \("plain", "required"\)/,
     );
     assert.equal(mock.writes().length, writes, 'nothing was written');
+  });
+
+  it('holds an instance whose component is a property against the property’s default, its tokens too', async () => {
+    const mock = controlMock()
+      .withComponent('Mark')
+      .withCollection('Copy', ['en'])
+      .withVariable('Copy', 'copy/title', 'STRING', { en: 'Title' })
+      .install();
+    await runFile(mock, ROW, {}, 'row.component.kdl');
+    const swapped = (label: string, body = ''): string =>
+      card('Org', body)
+        .replace('Name="Org"', `Name="${label}"`)
+        .replace('component=PropertyRow', 'component=(property)Row')
+        .replace('plain required\n}', 'plain required\n    INSTANCE_SWAP Row default=PropertyRow\n}');
+    const writes = mock.writes().length;
+    for (const [body, says] of [
+      ['set Nme="x"', /INSTANCE "Mark" \(line 11\): component "PropertyRow" has no property "Nme"/],
+      ['set Kind=wrong', /"wrong" is not a value of component "PropertyRow" property "Kind"/],
+      ['set Name="{copy.none}"', /copy\.none/],
+    ] as const)
+      await assert.rejects(runFile(mock, swapped('Org', body), { dryRun: true }), says);
+    assert.equal(mock.writes().length, writes, 'nothing was written');
+
+    const report = await runFile(mock, swapped('{copy.title}'));
+    for (const member of membersOf(mock, report.setId).values()) assert.equal(propertiesOf(markOf(member)).Name, 'Title', member.name);
+    assert.deepEqual(planned(await runFile(mock, swapped('{copy.title}'))), []);
   });
 });
 
