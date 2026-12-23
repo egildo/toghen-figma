@@ -39,14 +39,14 @@ const DIMENSIONS = Object.keys(FIELDS).filter(
     FIELDS[name].value === 'dimension' && name !== 'strokeWeight' && !BOUND_BY_PARTS.strokeWeight.includes(name) && !(name in TEXT_FIELDS),
 );
 
-/**
- * Whether a layer has had no weight from Toghen, whole or a side's: a file that then gives only a side means the other sides
- * are none. One a run stopped before it wrote has no hash (`stampReceipts`).
- */
-export const sidesAreNew = (node: SceneNode): boolean => {
+/** Whether a layer has had a side's weight from Toghen, and with it its stroke's align. One a run stopped before it wrote has no hash (`stampReceipts`). */
+export const hadSide = (node: SceneNode): boolean => {
   const receipt = stampOn(node)?.receipt ?? {};
-  return !receipt.strokeWeight && !BOUND_BY_PARTS.strokeWeight.some((side) => receipt[side]);
+  return BOUND_BY_PARTS.strokeWeight.some((side) => receipt[side]);
 };
+
+/** Whether a layer has had no weight from Toghen, whole or a side's: a file that then gives only a side means the other sides are none. */
+export const sidesAreNew = (node: SceneNode): boolean => !stampOn(node)?.receipt.strokeWeight && !hadSide(node);
 
 /** The font a new text node starts with, loaded before any text is written. // unmeasured: which font that is; Inter Regular is the usual answer */
 const DEFAULT_FONT: FontName = { family: 'Inter', style: 'Regular' };
@@ -518,9 +518,11 @@ export async function applyFields(
 
   // Measured: per-side stroke weights take strokeAlign INSIDE, and strokeWeight is set before them. Neither the align
   // nor the zero weight below is a field: they are steps that go with writing a side (specs, *Drawing fields*), kept so a
-  // set built before draws as it did. A declared `strokeAlign`, a field, is written after the sides.
+  // set built before draws as it did. A declared `strokeAlign`, a field, is written after the sides; where the file
+  // declares none, a layer that had a side's weight already keeps the align it has, which a person may have changed.
   const sides = BOUND_BY_PARTS.strokeWeight;
   const anySide = sides.some(has);
+  const align = only && hadSide(node) ? target.strokeAlign : 'INSIDE';
   if (anySide) target.strokeAlign = 'INSIDE';
   if (has('strokeWeight')) await writeField(build, node, layer, 'strokeWeight');
   else if (anySide && sidesAreNew(node)) target.strokeWeight = 0;
@@ -528,6 +530,7 @@ export async function applyFields(
   // A declared strokeAlign wins over the INSIDE above: written after the sides, and again whenever a side is, so a side
   // patched alone does not leave it INSIDE. // unmeasured: whether Figma keeps per-side weights at OUTSIDE or CENTER
   if (has('strokeAlign') || (anySide && 'strokeAlign' in f)) target.strokeAlign = plain(f.strokeAlign);
+  else if (anySide && align !== 'INSIDE') target.strokeAlign = align;
 
   // Measured: slots clip by default; the file says so whenever it wants otherwise, and a declared value is always written.
   if (has('clipsContent')) target.clipsContent = plain(f.clipsContent);

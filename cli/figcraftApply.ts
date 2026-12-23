@@ -30,6 +30,7 @@ import { sizesItself } from '../shared/components/validate.js';
 import { boundIdOf } from '../main/utils/boundVariables.js';
 import {
   foreignIn,
+  hadSide,
   placeMembers,
   sidesAreNew,
   slotNodesOf,
@@ -496,9 +497,10 @@ function fieldCommands(
   if (!only && !has('fills') && (container || root)) set({ fills: [] });
   if (has('effectStyle')) applyStyle(batch, ref, build.resolved.effectStyle((value('effectStyle') as { path: string }).path).id);
 
-  // Per-side strokes take strokeAlign INSIDE, after the weight (Figma's order, kept so both targets draw alike).
+  // Per-side strokes take strokeAlign INSIDE, after the weight (Figma's order, kept so both targets draw alike). One the
+  // file does not declare, on a layer that had a side's weight already, stays as it is: a person may have changed it.
   const anySide = SIDES.some(has);
-  const aligns = !kept.includes('strokeAlign');
+  const aligns = !kept.includes('strokeAlign') && (!held || 'strokeAlign' in f || !hadSide(held));
   if (anySide && aligns) set({ strokeAlign: 'inside' });
   // FigCraft keeps the four sides as one field: a side written as a value lets every side's variable go, and the bound
   // `strokeWeight`'s too (measured 23 October 2026, 0.10.0). So with any side of its own, as with the corners, the four

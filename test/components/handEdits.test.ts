@@ -253,6 +253,28 @@ describe('a field changed by hand while the file changes another of its layer', 
     }
   });
 
+  it('stays as it is where a stroke is aligned and the file does not say, when the file changes a side of it', async () => {
+    const file = (sides: string): string => `artboard Card\nFRAME Card ${sides} {\n    strokes (literal)"#000000"\n}\n`;
+    const [first, second] = [file('strokeTopWeight=(literal)2'), file('strokeTopWeight=(literal)3 strokeLeftWeight=(literal)1')];
+    const mock = await start();
+    const node = mock.node((await runFile(mock, first, {}, 'card.artboard.kdl')).setId!) as Node;
+    assert.equal(node.strokeAlign, 'INSIDE');
+    node.strokeAlign = 'CENTER';
+    await runFile(mock, second, {}, 'card.artboard.kdl');
+    assert.deepEqual([node.strokeAlign, node.strokeTopWeight, node.strokeLeftWeight], ['CENTER', 3, 1]);
+    const fake = await startFakeFigcraft();
+    try {
+      await sendFiles(fake, { 'card.artboard.kdl': first });
+      const held = fake.tabs[0].pages[0].children![0];
+      assert.equal(held.strokeAlign, 'inside');
+      held.strokeAlign = 'center';
+      await sendFiles(fake, { 'card.artboard.kdl': second });
+      assert.deepEqual([held.strokeAlign, held.strokeSides], ['center', [3, 0, 0, 1]]);
+    } finally {
+      await fake.close();
+    }
+  });
+
   // Each variant of the component has its own effects and grids, and one of them a grid that follows a token.
   it('stays as it is in FigCraft in the effects and the layout grids of an instance whose variant the file changes', async () => {
     const lists = (blur: string, size: string): string => `effects ${blur}\n        layoutGrids { GRID sectionSize=${size}; }`;

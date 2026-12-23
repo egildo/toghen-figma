@@ -205,7 +205,7 @@ An unknown field, a field on a layer kind that does not take it, and a value of 
 The engine sets only the fields the file declares, with these exceptions, so that a new node does not carry what Figma starts it with:
 
 - **Fills.** A frame, slot or root the file gives no `fills` has its fills cleared, since a new frame starts white.
-- **Strokes.** A layer that gives only a side's weight (`strokeBottomWeight`) gets `strokeWeight` 0 first, so the other sides are none. A layer already made that had no weight from the file gets it too, when the file gives it its first. A layer that gives a side's weight is given `strokeAlign` `INSIDE` too, unless it declares its own `strokeAlign`, which then wins.
+- **Strokes.** A layer that gives only a side's weight (`strokeBottomWeight`) gets `strokeWeight` 0 first, so the other sides are none. A layer already made that had no weight from the file gets it too, when the file gives it its first. A layer that gives a side's weight is given `strokeAlign` `INSIDE` with its first, unless it declares its own `strokeAlign`, which then wins; an align a person gives it after that stays.
 - **A slot clips** its contents unless the layer says `clipsContent=#false`.
 - **A wired field starts at its property's default**: a `visible=(property)"Show Nav"` layer starts visible or not as the boolean's `default` says, a wired `characters` as the text's.
 - **A text's sizing** is set after its style, characters and text fields, so an empty text does not freeze at zero width. The font's halves come first among the text fields, since every later write needs the font they make loaded; `maxLines` comes after `textTruncation`, since Figma drops it silently while truncation is off.
