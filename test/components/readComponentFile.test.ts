@@ -408,6 +408,16 @@ const cases: Case[] = [
     says: /"width" takes a token reference or a \(literal\) number of at least 0, not \(literal\)-4/,
     at: 'width=(literal)-4',
   },
+  ...[
+    ['opacity', 55],
+    ['opacity', -1],
+    ['cornerSmoothing', 3],
+  ].map(([field, given]) => ({
+    name: `${field}=(literal)${given}, outside 0 to 1`,
+    kdl: valid({ layers: `    FRAME Inner ${field}=(literal)${given}` }),
+    says: new RegExp(`"${field}" takes a token reference or a \\(literal\\) number from 0 to 1, not \\(literal\\)${given}$`),
+    at: `${field}=(literal)${given}`,
+  })),
   {
     name: 'a BOOLEAN that nothing wires',
     kdl: valid({ properties: '    BOOLEAN "Show Icon" default=#true', guards: '' }),

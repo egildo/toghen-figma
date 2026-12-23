@@ -140,7 +140,7 @@ The reader refuses a structured field written as a KDL property, and a scalar fi
 | Layers | Field | Value |
 |---|---|---|
 | all | `visible` | boolean, a token reference to a `boolean` token (bound), or `(property)` to a `BOOLEAN` property |
-| all | `opacity` | an opacity token, or `(literal)` from 0 to 1; the check does not refuse a literal outside that range. The token must be an opacity (named `opacity`, declared `["OPACITY"]`, or referred to only by opacities); any other token is refused. Its variable holds a percentage, the literal does not: see [the guide](./guide.md#an-opacity-is-a-percentage-in-figma) |
+| all | `opacity` | an opacity token, or `(literal)` from 0 to 1. The token must be an opacity (named `opacity`, declared `["OPACITY"]`, or referred to only by opacities); any other token is refused. Its variable holds a percentage, the literal does not: see [the guide](./guide.md#an-opacity-is-a-percentage-in-figma) |
 | all | `rotation` | an angle: a number in degrees, counter-clockwise as Figma turns, bare or `(literal)`. No token holds an angle, so a bare number is accepted here |
 | all | `modes` | structured |
 | all | `grid` | structured |
@@ -183,7 +183,7 @@ The reader refuses a structured field written as a KDL property, and a scalar fi
 | `FRAME` `SLOT` | `layoutWrap` | `NO_WRAP` `WRAP`. Only on a `HORIZONTAL` or `VERTICAL` layer; a `VERTICAL` one wraps into columns |
 | `FRAME` `SLOT` | `counterAxisAlignContent` | `AUTO` `SPACE_BETWEEN`. Only on a `HORIZONTAL` or `VERTICAL` layer |
 | `FRAME` `SLOT` | `counterAxisSpacing` | dimension, bound: the gap between the rows (or columns) of a wrapping flow. Only on a `HORIZONTAL` or `VERTICAL` layer |
-| `FRAME` `SLOT` | `cornerSmoothing` | a number token or `(literal)` from 0 to 1 (not checked, as for `opacity`), written as a value: Figma cannot bind it |
+| `FRAME` `SLOT` | `cornerSmoothing` | a number token or `(literal)` from 0 to 1, written as a value: Figma cannot bind it |
 | all | `gridChildHorizontalAlign`, `gridChildVerticalAlign` | `MIN` `CENTER` `MAX` `AUTO`: how a child of a `GRID` layer sits in its cell. Only on a child of a `GRID` |
 | all | `layoutPositioning` | `AUTO` `ABSOLUTE`. Only on a child of a layer with a layout |
 | all | `x`, `y` | a dimension, written as a value: Figma cannot bind it. Not on the root, which Toghen places; on a child of a layer with a layout only with `layoutPositioning=ABSOLUTE` |

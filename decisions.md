@@ -2156,7 +2156,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A corner radius or a stroke weight beside a part of its own is compared by the parts left to it.** A change to it planned nothing.
 - **A stroke's align the file does not declare is set to INSIDE with the layer's first side only**, so one a person gives it later stays.
 - **A slot property whose description or limits the file drops is edited once**, not on every run.
-- **Mistakes the file shows are refused before anything is written:** a cell outside its grid, FILL or HUG with no layout behind it, a line that hugs, a negative size, and what is set on an instance whose component is a property. Figma's own limits, two layers in one cell and a size under 0.01, are refused for Figma alone.
+- **Mistakes the file shows are refused before anything is written:** a cell outside its grid, FILL or HUG with no layout behind it, a line that hugs, a negative size, an `opacity` or a `cornerSmoothing` outside 0 to 1, and what is set on an instance whose component is a property. Figma's own limits, two layers in one cell and a size under 0.01, are refused for Figma alone.
 - **A dry run says as a warning that the real run would be refused.**
 
 **A test now draws the edits.** `test/components/randomEdits.test.ts` changes a file at random, from fixed seeds, and holds one run to what a clean build of the same file gives, in the mock and through the fake FigCraft. It found five more faults, fixed here: a side's weight given as a layer's first, a corner or a side that kept the variable of its whole, a size that fixed its axis in FigCraft, a layer whose variable was not let go, and a layer moved into a frame that is a grid in Figma and no longer in the file.

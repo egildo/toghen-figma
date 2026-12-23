@@ -283,9 +283,11 @@ describe('a wired field given a value of its own', () => {
 
 describe('a field that followed a token given a value', () => {
   useFigmaMock();
-  const bound = 'width minHeight itemSpacing paddingLeft cornerRadius topLeftRadius strokeWeight strokeTopWeight opacity'.split(' ');
+  const bound = 'width minHeight itemSpacing paddingLeft cornerRadius topLeftRadius strokeWeight strokeTopWeight'.split(' ');
+  // An opacity's variable holds a percentage, and its literal a share of 1.
   const box = (value: string, visible: string): string =>
-    `    FRAME Box layoutMode=HORIZONTAL ${bound.map((field) => `${field}=${value}`).join(' ')} visible=${visible}`;
+    `    FRAME Box layoutMode=HORIZONTAL ${bound.map((field) => `${field}=${value}`).join(' ')} ` +
+    `opacity=${value.replace(/\d+$/, (percent) => String(Number(percent) / 100))} visible=${visible}`;
 
   for (const target of TARGETS)
     it(`lets its variable go, so a second run plans nothing: ${target}`, async () => {
