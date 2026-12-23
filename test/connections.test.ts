@@ -13,7 +13,7 @@ import { connect as connectSocket, createServer, type Server, type Socket } from
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REFUSED, REPLACED, serve } from '../cli/bridge.js';
-import { connect, headless, tokenFile } from '../cli/figcraft.js';
+import { connect, HEADLESS_WAITS, headless, tokenFile } from '../cli/figcraft.js';
 import type { Command, Response } from '../shared/protocol.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'toghen-connections-'));
@@ -268,6 +268,20 @@ describe("FigCraft's control socket", () => {
     const gone = once(socket, 'close');
     await assert.rejects(control.call('window.list', {}), /FigCraft refused the request/);
     await gone;
+  });
+
+  it('asks FigCraft to wait for each answer as long as a headless run does, not its minute', async (t) => {
+    const waits: unknown[] = [];
+    const server = await listening((line, socket) => {
+      const { id, timeoutMs } = JSON.parse(line);
+      waits.push(timeoutMs);
+      socket.write(`${JSON.stringify({ id, ok: true, result: [] })}\n`);
+    });
+    t.after(() => server.close());
+    const control = await connect(portOf(server));
+    await control.call('engine.execute', { command: 'batch', params: {} });
+    control.close();
+    assert.deepEqual(waits, [HEADLESS_WAITS.request]);
   });
 
   it('is closed whole when the run ends, since FigCraft 0.21.0 never closes its own side', { timeout: 5000 }, async (t) => {

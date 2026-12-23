@@ -165,7 +165,9 @@ export function connect(port: number): Promise<Control> {
         : new Promise((done, fail) => {
             const id = next++;
             waiting.set(id, { resolve: done, reject: fail });
-            socket.write(`${JSON.stringify({ id, method, params, token: shown ? undefined : token })}\n`);
+            // FigCraft answers after its own minute that a step is "still running", though the step lands: the run would count it failed.
+            const timeoutMs = HEADLESS_WAITS.request;
+            socket.write(`${JSON.stringify({ id, method, params, timeoutMs, token: shown ? undefined : token })}\n`);
             shown = true;
           });
     socket.once('connect', () => {
