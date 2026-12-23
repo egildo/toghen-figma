@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFigmaMock, useFigmaMock } from '../support/figmaMock.js';
+import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from '../support/figmaMock.js';
 import { run } from '../../main/components/run.js';
+import { FIELDS } from '../../shared/components/fields.js';
 import { desiredFromText, runFile } from './support.js';
 
 // The nodes a test reads are the mock's, through the API the engine used.
@@ -147,6 +148,65 @@ describe('a step that fails removes what it created: a new artboard', () => {
       ['Mark'],
     );
   });
+});
+
+describe('a step that fails removes what it created: a layer added or replaced', () => {
+  useFigmaMock();
+
+  /** A layer of each kind, as the file has it, and what stood there before: nothing, or a layer of another kind. */
+  const LAYERS = {
+    FRAME: 'FRAME Box layoutMode=HORIZONTAL paddingLeft=(literal)4 opacity=(literal)0.5 cornerRadius=(literal)2 topLeftRadius=(literal)3',
+    LINE: 'LINE Box width=(literal)20 strokeWeight=(literal)2 opacity=(literal)0.5',
+    TEXT: 'TEXT Box characters="Name" fontSize=(literal)14 textAutoResize=HEIGHT opacity=(literal)0.5',
+  };
+  const file = (target: string, box: string): string =>
+    `${target === 'set' ? 'component Sheet\nproperties {\n    VARIANT kind quiet\n}' : 'artboard Sheet'}
+FRAME Sheet layoutMode=VERTICAL {
+    FRAME First
+    ${box}
+    FRAME Last
+}
+`;
+  const write = (mock: FigmaMockHandle, target: string, box: string) =>
+    runFile(mock, file(target, box), { allowBreaking: true }, `sheet.${target === 'set' ? 'component' : 'artboard'}.kdl`);
+  /** Every field of every layer, as Figma holds it. */
+  const drawn = (node: Node): unknown => ({
+    type: node.type,
+    name: node.name,
+    ...Object.fromEntries(
+      Object.keys(FIELDS).flatMap((field) => (field in node && field !== 'grid' ? [[field, String(JSON.stringify(node[field]))]] : [])),
+    ),
+    children: ('children' in node ? node.children : []).map(drawn),
+  });
+
+  for (const target of ['set', 'artboard'])
+    for (const [kind, box] of Object.entries(LAYERS))
+      for (const before of ['', kind === 'FRAME' ? 'LINE Box' : 'FRAME Box'])
+        it(`whatever write of a ${kind} fails${before ? `, in place of a ${before.split(' ')[0]}` : ''}, the next run finishes it as built new: ${target}`, async () => {
+          const clean = createFigmaMock().install();
+          const wanted = drawn(clean.node((await write(clean, target, box)).setId!));
+          const start = async () => {
+            const mock = createFigmaMock().install();
+            return { mock, id: (await write(mock, target, before)).setId! };
+          };
+          const { mock: whole } = await start();
+          const built = whole.writes().length;
+          await write(whole, target, box);
+          const writes = whole
+            .writes()
+            .slice(built)
+            .map(({ api }) => api);
+          for (const [at, api] of writes.entries()) {
+            // ponytail: a removal of the old layer that fails leaves both; Figma refuses none that a run asks for.
+            if (api === 'node.remove') continue;
+            const { mock, id } = await start();
+            const nth = writes.slice(0, at + 1).filter((other) => other === api).length;
+            mock.failOn(api, nth);
+            await assert.rejects(write(mock, target, box), /injected failure/, `${api} ${nth}`);
+            await write(mock, target, box);
+            assert.deepEqual(drawn(mock.node(id)), wanted, `${api} ${nth}`);
+          }
+        });
 });
 
 describe('an update that fails partway stamps what it wrote', () => {

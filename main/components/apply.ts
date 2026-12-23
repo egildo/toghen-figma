@@ -172,8 +172,8 @@ export function registerSlots(layers: Map<string, SceneNode>, address: string, i
 }
 
 /**
- * Stamps a node the run has just made with what it is, before its fields are set, so a step that fails partway leaves a
- * layer the next run finds. Its receipt follows once the run's writes are done: every field it declares is written.
+ * Stamps a node the run has just made with what it is. Its receipt follows once the run's writes are done: every field it
+ * declares is written.
  */
 export function stampNew(build: Build, node: SceneNode, layer: Layer, is: Identity = {}): void {
   updateStamp(node, { is: { ...is, address: layer.address }, receipt: {} });

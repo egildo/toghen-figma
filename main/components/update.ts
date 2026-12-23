@@ -341,6 +341,27 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
     if (artboard) registerSlots(layers, layer.address, node);
   };
   let madeSlot = false;
+  // A new layer in its place, whole or not at all: a failure removes it before it goes on.
+  const make = async (
+    owner: Container,
+    layers: Map<string, SceneNode>,
+    parent: Container,
+    { layer, after }: { layer: Layer; after?: string },
+  ): Promise<SceneNode> => {
+    const made: SceneNode[] = [];
+    return orRemoveWhatItMade(pageOf(owner), made, async () => {
+      const b = build(owner);
+      const node = createNode(b, layer) as SceneNode;
+      made.push(node);
+      if (layer.kind === 'SLOT') madeSlot = true;
+      placeAfter(parent, node, after ? layers.get(after) : undefined, after !== undefined);
+      node.name = nameOfLayer(layer);
+      stampNew(b, node, layer);
+      await settle(b, node, layer, layers);
+      await applyFields(b, node, layer, false);
+      return node;
+    });
+  };
 
   switch (step.kind) {
     case 'CREATE_LAYER': {
@@ -348,15 +369,7 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       const parent = layers.get(step.parent) as Container | undefined;
       if (!parent)
         throw new Error(`member "${step.member}": the parent "${keyName(step.parent)}" of "${step.layer.address}" does not exist`);
-      const b = build(owner);
-      const node = createNode(b, step.layer);
-      if (step.layer.kind === 'SLOT') madeSlot = true;
-      placeAfter(parent, node as SceneNode, step.after ? layers.get(step.after) : undefined, step.after !== undefined);
-      node.name = nameOfLayer(step.layer);
-      stampNew(b, node as SceneNode, step.layer);
-      await settle(b, node as SceneNode, step.layer, layers);
-      await applyFields(b, node as SceneNode, step.layer, false);
-      layers.set(step.layer.address, node as SceneNode);
+      layers.set(step.layer.address, await make(owner, layers, parent, step));
       updated.add(step.member);
       break;
     }
@@ -366,17 +379,10 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       const old = await figma.getNodeByIdAsync(step.nodeId);
       const parent = layers.get(step.parent) as Container | undefined;
       if (!old || !parent) throw new Error(`member "${step.member}": cannot replace "${step.layer.address}"`);
-      const b = build(owner);
-      const node = createNode(b, step.layer);
-      if (step.layer.kind === 'SLOT') madeSlot = true;
-      placeAfter(parent, node as SceneNode, step.after ? layers.get(step.after) : undefined, step.after !== undefined);
-      node.name = nameOfLayer(step.layer);
-      stampNew(b, node as SceneNode, step.layer);
-      await settle(b, node as SceneNode, step.layer, layers);
-      await applyFields(b, node as SceneNode, step.layer, false);
+      const node = await make(owner, layers, parent, step);
       // What was inside comes along, so the layers under it stay the same nodes. A text or an instance holds none.
       if (keepsChildren(step.layer, old)) {
-        for (const child of [...(old as BaseNode & ChildrenMixin).children]) node.appendChild(child as SceneNode);
+        for (const child of [...(old as BaseNode & ChildrenMixin).children]) (node as Container).appendChild(child as SceneNode);
       }
       for (const id of step.rescue ?? []) {
         const wanted = await figma.getNodeByIdAsync(id);
@@ -385,7 +391,7 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       }
       old.remove();
       await stripNodes(step.strip);
-      layers.set(step.layer.address, node as SceneNode);
+      layers.set(step.layer.address, node);
       updated.add(step.member);
       break;
     }
