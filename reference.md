@@ -1,6 +1,6 @@
 # @toghen/figma — Reference
 
-> **Audience:** developers and AI coding agents.
+> **Audience:** developers and contributors.
 > For the user manual, see [guide.md](./guide.md).
 > For architecture and internals, see [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md).
 
