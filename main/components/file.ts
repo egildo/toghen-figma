@@ -13,7 +13,7 @@
  * with none loaded is refused, naming what it needs (`shared/components/axes.ts`).
  */
 
-import type { Collection, Part, Resolver } from '@toghen/lib';
+import { referencePath, type Collection, type Part, type Resolver } from '@toghen/lib';
 import { readBlueprint, readComponentFile } from '../../shared/components/index.js';
 import type { Blueprint, ComponentFile, Desired, Layer, Problem, RunOptions, Step } from '../../shared/components/index.js';
 import type { CompactReport, StepSummary } from '../../shared/components/steps.js';
@@ -23,6 +23,7 @@ import { defaultTokenTypeMap } from '../../shared/tokenTypeMap.js';
 import { setUnfolded } from '../utils/folds.js';
 import { figmaCollectionNameFor, resolveSumModes } from '../utils/resolverModes.js';
 import { buildSum, type Sum } from '../utils/sum.js';
+import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import { ComponentRunError } from './errors.js';
 import { namedComponents, namedTokens } from './resolve.js';
 import { run } from './run.js';
@@ -239,6 +240,15 @@ export function checkComponents(
     const axes = sum.layouts.find((layout) => layout.group === component)?.axes ?? [];
     return parts.find((part) => axes.some((axis) => axis.axis === part.axis && axis.folded));
   };
+  // Two tokens of one name in Figma: the sync skips the later one, and a lookup by name would find the other's object.
+  const nameTaken = (path: string): string | undefined => {
+    const token = sum?.tokenByPath.get(`${sum.dsName}.${path}`);
+    if (token?.routing.kind === 'refused' && token.routing.skip) return token.routing.reason;
+    if (token?.routing.kind !== 'style') return undefined;
+    const name = tokenPathToVariableName(path);
+    const first = sum?.tokens.find((other) => other.type === token.type && tokenPathToVariableName(referencePath(other.path)) === name);
+    return first && first !== token ? `"${first.path}" is "${name}" too. Rename one of them.` : undefined;
+  };
   for (const { fileName, read } of reads) {
     const named = namedTokens(read.members);
     for (const [what, names] of [
@@ -255,6 +265,11 @@ export function checkComponents(
         // A token in any mode: the core says what a name is.
         if (tokens.getNodeKind(path) !== 'token') {
           problems.push(`${place} ${what} {${path}} is not in the design system "${dsCollectionName}"${via}`);
+          continue;
+        }
+        const taken = nameTaken(path);
+        if (taken) {
+          problems.push(`${place} ${what} {${path}}${via} is skipped by the sync: ${taken}`);
           continue;
         }
         const part = foldedPart(path);

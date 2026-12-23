@@ -29,7 +29,7 @@ import { getState } from '../runtimeState.js';
 import { readToken, resolveSumModes, type MultiModeResolution } from '../utils/resolverModes.js';
 import { fontStack, toFigmaValue } from '../utils/figmaTokenAdapter.js';
 import { toEffectStyleProps, toFigmaLetterSpacing, toFigmaLineHeight, toPaintStyleProps } from '../utils/figmaStyleAdapter.js';
-import { normalizeDimensionToPx, type DimensionValue } from '@toghen/lib';
+import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@toghen/lib';
 import { buildSum, type Sum } from '../utils/sum.js';
 import { keyIn, loadLock } from '../utils/lockStore.js';
 import type { Lock, LockedLibrary, Overrides } from '../../shared/protocol.js';
@@ -460,6 +460,16 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     return found;
   };
 
+  // Two tokens can have one name in Figma (`s.a.b` and `s."a/b"`), and the sync writes only the first: what the name finds
+  // is then the other token's object, and its stamp says so.
+  const madeForAnother = (label: string, path: string, object: Variable | BaseStyle): string | undefined => {
+    const token = getStamp(object)?.is.token;
+    const other = token === undefined ? path : referencePath(token);
+    return other !== path && tokenPathToVariableName(other) === tokenPathToVariableName(path)
+      ? `${label} is not what its name finds: "${object.name}" was made for ${pathKey(other)}, and Figma holds one of a name. Rename one of the two tokens`
+      : undefined;
+  };
+
   // Among the variables of one token's name, the one the sync stamped for it in the collection it lives in, and one
   // stamped for it in another: written by an earlier sync, before the token moved.
   const olderFrom = (path: string, matches: { collection: VariableCollection; variable: Variable }[]): string => {
@@ -590,7 +600,9 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     } else if (matches[0].variable.resolvedType !== type) {
       problems.push(`${label} is a ${matches[0].variable.resolvedType} variable, but ${what} needs a ${type} one`);
     } else {
-      into.set(written, matches[0].variable);
+      const another = madeForAnother(label, path, matches[0].variable);
+      if (another) problems.push(another);
+      else into.set(written, matches[0].variable);
     }
   };
   // Gradients and effects (unit 4). A paint token the design system says is a gradient, and every token on `effects`, is
@@ -836,7 +848,11 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         problems.push(
           `${label} is ambiguous, it matches ${[...matches.map((m) => `"${m.name}"`), ...coming.map((c) => `"${c}" (the sync would create it)`)].join(', ')}`,
         );
-      } else into.set(path, matches[0]);
+      } else {
+        const another = madeForAnother(label, target, matches[0]);
+        if (another) problems.push(another);
+        else into.set(path, matches[0]);
+      }
     }
   };
   await lookStyle('text style', 'TEXT', wanted.textStyles, await figma.getLocalTextStylesAsync(), options.pending?.textStyles, textStyles);
