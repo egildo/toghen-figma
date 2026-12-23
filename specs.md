@@ -324,6 +324,13 @@ first and by name second, exactly as for the target itself.
 - **Type agreement.** Figma aliases only between variables of one type. A target
   of another type, or one that is not a variable at all, keeps the resolved
   value and adds one `WARNING` naming both paths.
+- **A target the plan skips.** A token with a value Figma cannot hold is skipped
+  whole, so it gets no variable. A reference to it keeps the resolved value, the
+  one of the mode's own context, and the `WARNING` says that it no longer follows
+  the target. Skipping can spread, since that value may be the very one that
+  cannot be written, so the tokens are compared until no more are skipped
+  (`skippedTokens()`). A variable an earlier sync made for the target is still
+  there, and the alias to it stays.
 - **Per mode.** A token that is a reference in `light` and a literal in `dark`
   is an alias in one mode and a value in the other.
 - **Ordering.** Paths are planned in document order, so a referrer can be

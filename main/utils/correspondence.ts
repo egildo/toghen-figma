@@ -362,6 +362,14 @@ function aliasTarget(
 
   const link = linkVariable(target, variableType, args);
   if (link.action === 'refuse') return refused('which cannot be synced');
+  // The plan makes no variable for a token it skips whole. One an earlier sync made is still there to alias.
+  if (link.action === 'create' && cell.kind === 'reference' && skippedTokens(args).has(cell.to)) {
+    return {
+      warning:
+        `"${owner}" refers to "${cell.to}", which is skipped and has no variable, so the value is written instead of an alias: ` +
+        `the one of the mode's own context, which does not follow "${cell.to}" when it changes.`,
+    };
+  }
 
   return { id: link.action === 'create' ? link.symbolicId : link.variableId, target };
 }
