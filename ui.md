@@ -565,6 +565,8 @@ delegated, because rows are replaced on every change that matters.
 
 `ui/state.js` keeps one object; `setState(patch)` merges and renders,
 `showResults(source, patch)` replaces what the surface shows and opens it.
+A patch that clears `errorMessage` and names no `status` takes `error` back to
+`idle`, so the bar never says "error" with nothing to say (R11).
 `null` is never "fine": `syncState: null` is "not asked yet", `inspection:
 null` is "nobody has looked", `templates: null` is "not read yet", and each is
 drawn as such.

@@ -55,6 +55,9 @@ const lookedAt = (time: string, drifted: number) => ({
   tokens: Array.from({ length: drifted }, (_, n) => report(`ds.color.c${n}`, 'drifted')),
 });
 const planOf = (planType: string, drifted: number) => ({ planType, operations: [], summary: { drifted } });
+/** A message from the main thread, as the window hears it. */
+const receive = (type: string, payload: object = {}) =>
+  (globalThis as any).window.onmessage({ data: { pluginMessage: { type, payload } } });
 const syncLineOf = (html: string) => words(html).match(/In this Figma file.*?(?= Sync Variables)/)?.[0] ?? '';
 
 describe('a letter being composed, by a dead key or an input method, is left alone', () => {
@@ -187,10 +190,25 @@ describe('Cancel leaves the screen busy until the run says it is over', () => {
     assert.equal(results.resultView(state.getState()).footer.execute.disabled, true);
     assert.match(draw('tg-pane-sync', state.getState()), /data-action="execute-variables" disabled/);
 
-    (globalThis as any).window.onmessage({
-      data: { pluginMessage: { type: 'OPERATION_COMPLETE', payload: { applied: 1, skipped: 0, failed: 0, cancelled: 3, results: [] } } },
-    });
+    receive('OPERATION_COMPLETE', { applied: 1, skipped: 0, failed: 0, cancelled: 3, results: [] });
     assert.equal(state.getState().status, 'complete');
+  });
+});
+
+describe('the status bar says "error" only while there is one to say (R11)', () => {
+  it('a command that clears the message clears the status', () => {
+    state.setState({ ...loaded({}), activePanel: 'tokens' });
+    receive('ERROR', { message: 'The page could not be read', commandType: 'COUNT_BOUND_LAYERS' });
+    assert.equal(state.getState().status, 'error');
+    receive('CORRESPONDENCE', lookedAt('10:00', 0));
+    assert.equal(state.getState().errorMessage, null);
+    assert.equal(state.getState().status, 'idle');
+  });
+
+  it('and a command that is running stays running', () => {
+    state.setState({ status: 'running', errorMessage: null });
+    state.setState({ errorMessage: null });
+    assert.equal(state.getState().status, 'running');
   });
 });
 

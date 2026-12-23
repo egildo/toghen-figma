@@ -163,7 +163,9 @@ export function getState() {
 }
 
 export function setState(patch) {
-  state = { ...state, ...patch };
+  // What clears the error and names no status clears the word with it: nothing else would take "error" off the bar (R11).
+  const over = state.status === 'error' && patch.errorMessage === null && patch.status === undefined;
+  state = { ...state, ...patch, ...(over ? { status: 'idle' } : {}) };
   render(state);
 }
 
