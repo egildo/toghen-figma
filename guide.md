@@ -28,7 +28,7 @@ pnpm install
 pnpm --filter @toghen/figma build
 ```
 
-Put a current Node first on `PATH` before this (the repository is developed on 25; a shell that resolves `node` to an old version fails without saying why). The build writes `dist/`, which is not tracked: `code.js` (the main thread, with the component engine and kdlet's evaluator bundled in), `ui.html` (the screen, with its CSS and JavaScript inlined) and `manifest.json` (the root manifest with `main` and `ui` pointed at the two files beside it). `build:watch` rebuilds on every change; after a rebuild, close and reopen the plugin in Figma, or re-import the manifest if it was renamed.
+Put a current Node first on `PATH` before this (the repository is developed on 25; a shell that resolves `node` to an old version fails without saying why). The build writes `dist/`, which is not tracked: `code.js` (the main thread, with the component engine and kdlet's evaluator bundled in), `ui.html` (the screen, with its CSS and JavaScript inlined), `manifest.json` (the root manifest with `main` and `ui` pointed at the two files beside it) and `THIRD-PARTY-LICENSES.txt` (the licences of the packages bundled in them). `build:watch` rebuilds on every change; after a rebuild, close and reopen the plugin in Figma, or re-import the manifest if it was renamed.
 
 ### 2. Import it into Figma
 

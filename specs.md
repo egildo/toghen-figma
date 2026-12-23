@@ -633,7 +633,7 @@ The type never makes a token an opacity. A bare `number` is written as it is, so
 `pnpm --filter @toghen/figma expectations` prints what the plugin should produce for the sample document, `test/fixtures/sample.resolver.json`: modes and their creation order, every variable value per mode in hex, and each style's resolved properties. It runs the real planning engines, so the sheet and the plugin cannot drift: any difference between it and what Figma shows is a bug in one of them. It reads a bundled document only (the JSON is parsed, not loaded, so a `$ref` to another file does not resolve), names the base collection `demo`, and prints its watched variables from the sample's paths, so for another document it is a rough preview at best. A dry run of `toghen-figma variables` prints the plan for any document against the real file.
 
 ```bash
-pnpm --filter @toghen/figma build          # → dist/ (code.js, ui.html, manifest.json)
+pnpm --filter @toghen/figma build          # → dist/ (code.js, ui.html, manifest.json, THIRD-PARTY-LICENSES.txt)
 pnpm --filter @toghen/figma build:dist     # the same command, kept as an alias
 pnpm --filter @toghen/figma build:dist:prod   # as above with NODE_ENV=production
 pnpm --filter @toghen/figma build:watch
@@ -647,6 +647,8 @@ pnpm --filter @toghen/figma test
 For local plugin testing, import `toghen-figma/dist/manifest.json` into Figma via **Plugins → Development → Import plugin from manifest…**.
 
 **Bundle strategy:** uses `esbuild` (not `tsup`) because Figma requires a bundled main file plus a bundled/inlined UI.
+
+**Notices.** A bundle is a copy of every package in it, and their licences ask that the notice go with it. The build writes `dist/THIRD-PARTY-LICENSES.txt` from the licence file of each package esbuild's metafile lists, Toghen's own left out, and stops on a bundled package that has none. What the design system's stylesheet embeds, its fonts, has its notice in that stylesheet, in `/*! … */` comments between its rules: the build keeps those, and esbuild drops one written inside a rule. `scripts/check-leaks.mjs`, in the gate, fails when either is missing from `dist/`.
 
 ---
 
