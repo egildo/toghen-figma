@@ -320,12 +320,17 @@ async function swapComponent(build: Build, instance: InstanceNode, layer: Layer)
  * one fails. Every other field of a layer left half written is the run's: what a write took from it, as a resize takes a
  * sizing, is no edit by hand.
  */
-async function rewrite(build: Build, entry: Written, kept: readonly string[] = [], writes: () => Promise<void>): Promise<void> {
+async function rewrite(
+  build: Build,
+  entry: Written,
+  kept: readonly string[] = [],
+  writes: (giveBack: () => Promise<void>) => Promise<void>,
+): Promise<void> {
   const giveBack = holdKept(entry.node, kept);
   build.written.push(entry);
   await orStampWhatItWrote(
     async () => {
-      await writes();
+      await writes(giveBack);
       await giveBack();
     },
     async () => {
@@ -506,11 +511,13 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       // Its receipt follows once the run's writes are done, so a real run holds the new component's and the next plans nothing.
       const set = Object.keys((layer.fields.set as SetField | undefined) ?? {}).map((name) => `set ${name}`);
       const only = withResets(layer, ['component', ...set], step.kept);
-      await rewrite(b, { node, layer, fields: [...only] }, step.kept, async () => {
+      await rewrite(b, { node, layer, fields: [...only] }, step.kept, async (giveBack) => {
         // Off the property it was wired to, then the swap where the component differs. Figma keeps an instance's own values
-        // across a swap by heuristics of its own, so what the file sets is written again, then the sizing.
+        // across a swap by heuristics of its own, so what the file sets is written again, then the instance's own fields,
+        // which the variant a person chose may take: that one goes back first.
         await applyFields(b, node, layer, false, new Set(['component']));
         await swapComponent(b, node, layer);
+        await giveBack();
         only.delete('component');
         await settle(b, node, layer, layers, only);
         await applyFields(b, node, layer, false, only, step.kept);

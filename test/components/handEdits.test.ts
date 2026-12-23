@@ -178,13 +178,45 @@ describe('a field changed by hand while the file changes another of its layer', 
         const mine = await shows(node, hand);
         for (const time of ['that run', 'the next']) {
           const { report } = await send(mock, 'Chip');
-          assert.deepEqual(drifted(report), [hand], `${hand}, ${time}`);
+          // The variant a person chose brought its own opacity, which the two variants of a badge hold differently.
+          assert.deepEqual(drifted(report), hand === 'set Kind' ? ['opacity', hand] : [hand], `${hand}, ${time}`);
           assert.deepEqual(await shows(node, hand), mine, `${hand}, ${time}`);
           if (time === 'the next') assert.deepEqual(planned(report), [], hand);
         }
       }
     });
   }
+
+  it('leaves the file its own fields on an instance whose variant is another in the run, whoever chose it', async () => {
+    const pill = (name: string, tag: string): string => `component ${name}
+properties {
+    VARIANT Kind plain tag
+}
+guard tag { is (input)Kind tag }
+FRAME ${name} width=(literal)60 height=(literal)20 {
+    when tag opacity=(literal)${tag}
+}
+`;
+    const file = (component: string, kind: string): string =>
+      `artboard Card\nFRAME Card {\n    INSTANCE One component=${component} opacity=(literal)0.5 minWidth=(literal)8 {\n        set Kind=${kind}\n    }\n}\n`;
+    for (const [what, component, kind, hand] of [
+      ['the file, by its property', 'Tinted', 'tag', undefined],
+      ['a person, kept across a swap', 'Tinted', 'plain', 'tag'],
+    ] as const) {
+      const mock = createFigmaMock().install();
+      // The two variants of the first are alike, and those of the second are not.
+      await runFile(mock, pill('Even', '1'));
+      await runFile(mock, pill('Tinted', '0.8'));
+      const from = hand ? 'Even' : 'Tinted';
+      const { setId } = await runFile(mock, file(from, 'plain'), {}, 'card.artboard.kdl');
+      const [one] = (mock.node(setId!) as Node).children;
+      if (hand) one.setProperties({ Kind: hand });
+      await runFile(mock, file(component, kind), {}, 'card.artboard.kdl');
+      assert.deepEqual([one.componentProperties.Kind.value, one.opacity], ['tag', 0.5], what);
+      const next = await runFile(mock, file(component, kind), {}, 'card.artboard.kdl');
+      assert.deepEqual([planned(next), drifted(next)], [[], hand ? ['set Kind'] : []], what);
+    }
+  });
 
   // What a FigCraft command takes with it beyond the field it writes: the layer, what the file changes, what a person
   // changed, how, and where the file shows it.

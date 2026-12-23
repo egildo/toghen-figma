@@ -580,10 +580,11 @@ export function withResets(layer: Layer, fields: string[], kept: readonly string
   }
   // New characters take the text fields the file declares again. unmeasured: whether a whole-text binding survives new characters
   if (out.has('characters')) for (const field of Object.keys(TEXT_FIELDS)) if (field in layer.fields) out.add(field);
-  // An instance's properties may switch its variant, and with it its size, as another component does: the sizing the file
-  // declares is written again.
+  // An instance's properties may switch its variant, which brings its own size and its own of each field the two variants
+  // hold differently, as another component may (measured in FigCraft 23 December 2026, 0.20.0 and 0.21.0): the fields the
+  // file declares are written again.
   if (layer.kind === 'INSTANCE' && fields.some((field) => field === 'component' || field.startsWith('set ')))
-    for (const field of SIZING) if (field in layer.fields) out.add(field);
+    for (const field of Object.keys(layer.fields)) if (field !== 'component' && field !== 'set') out.add(field);
   for (const field of kept) out.delete(field);
   return out;
 }
@@ -591,6 +592,8 @@ export function withResets(layer: Layer, fields: string[], kept: readonly string
 const AXES = { width: 'layoutSizingHorizontal', height: 'layoutSizingVertical' };
 /** The fields another field's write may change, a size after its axis's sizing, which it needs fixed. */
 const DISTURBED = [...[...SIZING].reverse(), ...BOUND_BY_PARTS.cornerRadius, ...BOUND_BY_PARTS.strokeWeight, 'strokeAlign'];
+/** What else an instance takes from the variant it shows. */
+const FROM_VARIANT = ['visible', 'opacity', 'blendMode', 'effects', 'layoutGrids'];
 
 /**
  * Reads the fields a person changed that a run keeps (`kept`) and its writes may change all the same, with the size of an
@@ -600,9 +603,12 @@ export function holdKept(node: SceneNode, kept: readonly string[]): () => Promis
   const target = node as unknown as Record<string, unknown> & { boundVariables?: Record<string, unknown> };
   const boundTo = (field: string) => boundIdOf(target.boundVariables ?? {}, field);
   const fixed = (size: string): boolean => size in AXES && target[AXES[size as keyof typeof AXES]] === 'FIXED';
-  const held = DISTURBED.filter((field) => kept.includes(field) || (fixed(field) && kept.includes(AXES[field as keyof typeof AXES]))).map(
-    (field) => ({ field, value: target[field], variable: boundTo(field) }),
-  );
+  // Wired, `visible` follows its property whatever the variant.
+  const wired = node.type === 'INSTANCE' && node.componentPropertyReferences?.visible !== undefined;
+  const taken = node.type === 'INSTANCE' ? FROM_VARIANT.filter((field) => field !== 'visible' || !wired) : [];
+  const held = [...DISTURBED, ...taken]
+    .filter((field) => kept.includes(field) || (fixed(field) && kept.includes(AXES[field as keyof typeof AXES])))
+    .map((field) => ({ field, value: target[field], variable: boundTo(field) }));
   // An instance's properties go by name, since another component has keys of its own.
   const properties = () => {
     const bound = (target.boundVariables?.componentProperties ?? {}) as Record<string, VariableAlias | undefined>;
@@ -622,7 +628,7 @@ export function holdKept(node: SceneNode, kept: readonly string[]): () => Promis
       }
     }
     for (const { field, value, variable } of held) {
-      if (target[field] === value && boundTo(field) === variable) continue;
+      if (JSON.stringify(target[field]) === JSON.stringify(value) && boundTo(field) === variable) continue;
       const own = variable ? await figma.variables.getVariableByIdAsync(variable) : null;
       if (own || boundTo(field) !== undefined) node.setBoundVariable(field as VariableBindableNodeField, own);
       if (own) continue;

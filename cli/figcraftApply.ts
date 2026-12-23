@@ -40,10 +40,10 @@ import {
   type AppliedArtboard,
 } from '../main/components/apply.js';
 import { effectsOf, gradientPaint, layoutGridOf, literalBlur, plannedValueLines, withAlias } from '../main/components/fieldWriter.js';
-import { reportedOf, stampReceipts, type Written } from '../main/components/receipt.js';
+import { stampReceipts, type Written } from '../main/components/receipt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
-import { receiptOf, stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
+import { stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
 import { keepsChildren, orStampWhatItWrote, type Updated } from '../main/components/update.js';
 import { reportedBy, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
@@ -916,18 +916,6 @@ function giveBack(
   for (const name of ['x', 'y']) if (kept.includes(name)) write(name);
 }
 
-/**
- * The fields an instance holds as Toghen wrote them, its component and properties aside. Another variant of the same
- * component takes with it those the two variants hold differently (measured 23 December 2026, 0.20.0 and 0.21.0), so they
- * are written again; one changed by hand is not, being drift.
- */
-async function asWritten(node: SceneNode, layer: Layer): Promise<string[]> {
-  const { receipt } = stampOn(node)!;
-  const fields = Object.keys(layer.fields).filter((field) => field !== 'component' && field !== 'set' && receipt[field]);
-  const reported = receiptOf(await reportedOf(node, fields, Object.keys(receipt)));
-  return fields.filter((field) => reported[field] === receipt[field]);
-}
-
 export function figcraftWriter(to: Target) {
   const target: Target = {
     ...to,
@@ -1310,7 +1298,7 @@ export function figcraftWriter(to: Target) {
           const kept = step.kept ?? [];
           const fields =
             step.kind === 'PATCH_LAYER'
-              ? [...step.fields, ...(setsProperty ? await asWritten(held, layer) : [])]
+              ? step.fields
               : ['component', ...Object.keys((layer.fields.set as SetField | undefined) ?? {}).map((name) => `set ${name}`)];
           const only = figcraftResets(layer, withResets(layer, fields, kept), kept);
           const id = Number(step.nodeId);
@@ -1319,7 +1307,7 @@ export function figcraftWriter(to: Target) {
             const variant = variantFor(componentOf(build, layer), held as InstanceNode, layer, [...only]);
             batch.add('instance.swap', { ids: [id], component: Number(variant.id) });
           }
-          // Its properties, then its fields: the sizing a variant switch may undo is among them (`withResets`).
+          // Its properties, then its fields: those a variant switch may undo are among them (`withResets`).
           instanceCommands(batch, build, id, layer, only, reportedBy(held));
           letGo(batch, build, id, layer, reportedBy(held), only);
           fieldCommands(batch, build, id, layer, isRoot, only, held, kept);

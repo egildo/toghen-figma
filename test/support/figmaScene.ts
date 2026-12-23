@@ -166,6 +166,9 @@ export const hexKey = (id: string): string =>
     .padEnd(40, '0')
     .slice(0, 40);
 
+/** What a layer is in its parent, which no variant of its component says. */
+const IN_PARENT = /^(layoutSizing|layoutPositioning$|constraints$|gridChild|componentProperties$)/;
+
 const AUTO_LAYOUT: Kind[] = ['FRAME', 'COMPONENT', 'SLOT', 'INSTANCE'];
 
 /** Fields Figma reports a binding of on their parts. */
@@ -1364,6 +1367,23 @@ class Impl {
     return (this._main?.proxy as unknown as ComponentNode | undefined) ?? null;
   }
 
+  /**
+   * Documented (help centre, *Apply changes to instances*): a change made in an instance outlives another variant only
+   * where the two variants hold that field alike; where they differ, the new one's shows. unmeasured: that the instance's
+   * own layer follows the rule too, as it does in FigCraft (measured 23 December 2026), and what a swap keeps of it.
+   */
+  private takeVariant(from: Impl, to: Impl): void {
+    const held = (main: Impl, field: string): string =>
+      JSON.stringify([(main as unknown as Record<string, unknown>)[field], main.bound[field]?.id]);
+    for (const field of new Set([...Object.keys(this.values), ...Object.keys(this.bound)])) {
+      if (IN_PARENT.test(field) || held(from, field) === held(to, field)) continue;
+      if (field in to.values) this.values[field] = structuredClone(to.values[field]);
+      else delete this.values[field];
+      if (to.bound[field]) this.bound[field] = to.bound[field];
+      else delete this.bound[field];
+    }
+  }
+
   /** What an instance's properties come from: its component, or the set that component is a variant of. */
   private propertyHost(): Impl | undefined {
     const main = this._main;
@@ -1428,6 +1448,7 @@ class Impl {
     if (variant !== this._main._name) {
       const next = host.kids.find((kid) => kid._name === variant);
       if (!next) throw new Error(`in setProperties: the component set has no variant ${variant}`);
+      this.takeVariant(this._main, next);
       this._main = next;
     }
     for (const [key, value] of Object.entries(properties)) {
