@@ -941,6 +941,8 @@ The export carries the system's declared version at its root:
 - Pixels → `{ value, unit }` object
 - `VariableAlias` → `→ <target name>`, resolved through the optional third
   argument, which the caller supplies because only it holds the variable index
+- A composed colour, `{ color, opacity }` → each part read the same way, the opacity
+  as a percentage to two decimals: `→ ink at 60%`, `#ffffff at → fade`
 
 The alias case is checked **before** the type, and that ordering matters: an alias is an object with no `r`/`g`/`b`, so a COLOR variable pointed at another variable used to fall through to `clamp01(undefined ?? 0)` and read back as a confident `#000000`. It went unnoticed because the function had no production callers until the Tokens pane, which is also the one place in the plugin where a Figma value is shown to a person rather than compared, and therefore the one place a silently wrong value would be believed.
 

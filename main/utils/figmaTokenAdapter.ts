@@ -231,6 +231,12 @@ export function fromFigmaValue(
   if (isAlias(value)) {
     return `→ ${resolveAliasName?.(value.id) ?? value.id}`;
   }
+  // A composed colour has no channels of its own either: a colour and an opacity, a percentage, one or both an alias.
+  if (typeof value === 'object' && 'opacity' in value) {
+    const { color, opacity } = value;
+    const at = typeof opacity === 'number' ? `${Math.round(opacity * 100) / 100}%` : fromFigmaValue(opacity, 'FLOAT', resolveAliasName);
+    return `${fromFigmaValue(color, 'COLOR', resolveAliasName)} at ${at}`;
+  }
 
   switch (type) {
     case 'COLOR': {

@@ -117,6 +117,18 @@ describe('figmaTokenAdapter.fromFigmaValue', () => {
     assert.equal(fromFigmaValue('text', 'STRING'), 'text');
     assert.equal(fromFigmaValue(true, 'BOOLEAN'), true);
   });
+
+  it('reads a composed colour as its colour at its opacity, never as black', () => {
+    const alias = (id: string): VariableAlias => ({ type: 'VARIABLE_ALIAS', id });
+    const names: Record<string, string> = { 'V:1': 'ink', 'V:2': 'fade' };
+    const read = (value: VariableComposedColor) => fromFigmaValue(value, 'COLOR', (id) => names[id]);
+
+    assert.equal(read({ color: alias('V:1'), opacity: alias('V:2') }), '→ ink at → fade');
+    assert.equal(read({ color: alias('V:1'), opacity: 60 }), '→ ink at 60%');
+    assert.equal(read({ color: { r: 1, g: 1, b: 1 }, opacity: alias('V:2') }), '#ffffff at → fade');
+    // Figma stores float32: 33.3 reads back as 33.29999923706055.
+    assert.equal(read({ color: alias('V:1'), opacity: Math.fround(33.3) }), '→ ink at 33.3%');
+  });
 });
 
 describe('figmaTokenAdapter.figmaValuesEqual', () => {
