@@ -488,11 +488,13 @@ A text with no style takes the fields themselves, each token bound on the whole 
 
 ### Checking a file
 
-`readComponentFile(text)` returns the component, its members and a list of problems. Every problem carries a line and a column, and it names the thing in the file's words. The command line prints it after the file's name:
+`readComponentFile(text)` returns the component, its members and a list of problems. Every problem carries a line and a column, and it names the thing in the file's words:
 
 ```
-button.component.kdl:8:168 "cornerRadius" takes a token reference or a (literal) number: a bare 40 would be a number nobody chose, write (literal)40 or a token reference
+line 8, column 168: "cornerRadius" takes a token reference or a (literal) number: a bare 40 would be a number nobody chose, write (literal)40 or a token reference
 ```
+
+The command line prints the file, the line and the column in front of the message: `button.component.kdl:8:168 "cornerRadius" takes …`.
 
 Errors stop the file from building anything. Warnings do not. The one you will meet is a property that ends up wired to nothing in a member: if a `when` replaces `visible=(property)…` with `visible=#false`, the property exists in that member and does nothing. That is sometimes what you mean, and it is also how a property goes dead by accident, so it is said every time.
 
