@@ -6,6 +6,8 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { main } from '../../cli/main.js';
+import type { FakeFigcraft } from '../support/fakeFigcraft.js';
 import { createFigmaMock } from '../support/figmaMock.js';
 import { readComponentFile } from '../../shared/components/index.js';
 import type { CompactReport, Desired, RunOptions } from '../../shared/components/index.js';
@@ -98,6 +100,21 @@ export function keyOfProperty(set: Node, name: string, type?: string): string {
   const key = Object.keys(definitions).find((k) => k.split('#')[0] === name && (type === undefined || definitions[k].type === type));
   assert.ok(key, `the set has no property named ${name}`);
   return key;
+}
+
+/** The files, by name, run into a fake FigCraft in that order: what the run said. */
+export async function sendFiles(fake: FakeFigcraft, files: Record<string, string>, ...flags: string[]): Promise<string> {
+  let said = '';
+  const say = (text: string): void => void (said += text);
+  const code = await main(['components', ...Object.keys(files), '--figcraft', String(fake.port), ...flags], {
+    cwd: '/nowhere',
+    readFile: (path) => files[path.split('/').pop()!],
+    stdout: say,
+    stderr: say,
+    pairingFile: '/nowhere/never-written',
+  });
+  assert.equal(code, 0, said);
+  return said;
 }
 
 /**

@@ -24,7 +24,7 @@ import type {
 } from '../../shared/components/model.js';
 import type { SetSpec, Step } from '../../shared/components/steps.js';
 import type { Resolved } from './resolve.js';
-import { BOUND_BY_PARTS } from '../utils/boundVariables.js';
+import { BOUND_BY_PARTS, boundIdOf } from '../utils/boundVariables.js';
 import { writeField } from './fieldWriter.js';
 import { stampReceipts, type Written } from './receipt.js';
 import { receiptOf, updateStamp, type Identity } from './stamp.js';
@@ -282,6 +282,14 @@ export async function applyFields(build: Build, node: SceneNode, layer: Layer, r
   // Off its property before the field is written: FigCraft passes a value written to a wired layer on to the property,
   // and to every layer wired to it. // unmeasured: whether Figma does
   if (unwire) node.componentPropertyReferences = { ...wired };
+
+  // And off its variable, where the file no longer names one. // unmeasured: whether a value written does that by itself,
+  // as it does for a line height
+  const bound = (node as unknown as { boundVariables?: Record<string, unknown> }).boundVariables ?? {};
+  for (const field of only ?? []) {
+    if (FIELDS[field]?.token?.bind?.call !== 'field' || (f[field] as Value).kind === 'token') continue;
+    if (boundIdOf(bound, field) !== undefined) node.setBoundVariable(field as VariableBindableNodeField, null);
+  }
 
   // Layout first: everything below depends on what kind of layout the node has.
   if (has('layoutMode')) target.layoutMode = plain(f.layoutMode);

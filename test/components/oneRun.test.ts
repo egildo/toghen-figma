@@ -5,13 +5,12 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { main, type Io } from '../../cli/main.js';
 import { startFakeFigcraft, type FakeFigcraft, type Layer as Held } from '../support/fakeFigcraft.js';
 import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from '../support/figmaMock.js';
 import { diffArtboard } from '../../shared/components/diff.js';
 import type { Layer } from '../../shared/components/model.js';
 import type { CompactReport } from '../../shared/components/index.js';
-import { byAddress, runFile } from './support.js';
+import { byAddress, runFile, sendFiles } from './support.js';
 
 // The nodes a test reads are the mock's, through the API the engine used.
 type Node = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -36,19 +35,12 @@ const rootOf = (mock: FigmaMockHandle, target: Target, id: string): Node => {
 };
 
 /** The same file into a fake FigCraft: what the run said. */
-async function send(fake: FakeFigcraft, target: Target, layers: string, properties?: string): Promise<string> {
-  let said = '';
-  const io: Io = {
-    cwd: '/nowhere',
-    readFile: () => card(target, layers, properties),
-    stdout: (text) => (said += text),
-    stderr: (text) => (said += text),
-    pairingFile: '/nowhere/never-written',
-  };
-  const file = target === 'set' ? 'card.component.kdl' : 'card.artboard.kdl';
-  assert.equal(await main(['components', file, '--figcraft', String(fake.port), '--allow-breaking'], io), 0, said);
-  return said;
-}
+const send = (fake: FakeFigcraft, target: Target, layers: string, properties?: string): Promise<string> =>
+  sendFiles(
+    fake,
+    { [target === 'set' ? 'card.component.kdl' : 'card.artboard.kdl']: card(target, layers, properties) },
+    '--allow-breaking',
+  );
 const heldRoot = (fake: FakeFigcraft): Held => {
   const top = fake.tabs[0].pages[0].children![0];
   return top.type === 'COMPONENT_SET' ? top.children![0] : top;
@@ -249,24 +241,12 @@ describe('a wired field given a value of its own', () => {
 
     it(`does so in FigCraft too: ${what}`, async () => {
       const fake = await startFakeFigcraft();
-      const files = (layers: string): Record<string, string> => ({
-        'glyph.component.kdl': 'component Glyph\nFRAME Glyph width=(literal)10 height=(literal)10\n',
-        'mark.component.kdl': 'component Mark\nFRAME Mark width=(literal)12 height=(literal)12\n',
-        'card.component.kdl': card('set', layers, PROPERTIES),
-      });
-      const sendAll = async (layers: string): Promise<string> => {
-        let said = '';
-        const all = files(layers);
-        const io: Io = {
-          cwd: '/nowhere',
-          readFile: (path) => all[path.split('/').pop()!],
-          stdout: (text) => (said += text),
-          stderr: (text) => (said += text),
-          pairingFile: '/nowhere/never-written',
-        };
-        assert.equal(await main(['components', ...Object.keys(all), '--figcraft', String(fake.port)], io), 0, said);
-        return said;
-      };
+      const sendAll = (layers: string): Promise<string> =>
+        sendFiles(fake, {
+          'glyph.component.kdl': 'component Glyph\nFRAME Glyph width=(literal)10 height=(literal)10\n',
+          'mark.component.kdl': 'component Mark\nFRAME Mark width=(literal)12 height=(literal)12\n',
+          'card.component.kdl': card('set', layers, PROPERTIES),
+        });
       try {
         await sendAll(WIRED);
         const member = fake.tabs[0].pages[0].children!.find((top) => top.name === 'Card')!.children![0];
@@ -303,4 +283,29 @@ describe('a wired field given a value of its own', () => {
     await write(mock, 'set', own, PROPERTIES);
     assert.deepEqual(layers.get('A').componentPropertyReferences, { visible });
   });
+});
+
+describe('a field that followed a token given a value', () => {
+  useFigmaMock();
+  const bound = 'width minHeight itemSpacing paddingLeft cornerRadius topLeftRadius strokeWeight strokeTopWeight opacity'.split(' ');
+  const box = (value: string, visible: string): string =>
+    `    FRAME Box layoutMode=HORIZONTAL ${bound.map((field) => `${field}=${value}`).join(' ')} visible=${visible}`;
+
+  for (const target of TARGETS)
+    it(`lets its variable go, so a second run plans nothing: ${target}`, async () => {
+      const mock = createFigmaMock()
+        .withCollection('Demo', ['light'])
+        .withVariable('Demo', 'space/md', 'FLOAT', { light: 16 })
+        .withVariable('Demo', 'on', 'BOOLEAN', { light: true })
+        .install();
+      const { setId } = await write(mock, target, box('"{space.md}"', '"{on}"'));
+      const node = byAddress(rootOf(mock, target, setId!)).get('Box');
+      assert.equal(Object.keys(node.boundVariables).length, 14, 'four corners, four sides, and six fields');
+      const own = box('(literal)20', '#false');
+      await write(mock, target, own);
+      assert.deepEqual(node.boundVariables, {});
+      assert.deepEqual(planned(await write(mock, target, own)), []);
+      await write(mock, target, box('"{space.md}"', '"{on}"'));
+      assert.equal(Object.keys(node.boundVariables).length, 14);
+    });
 });
