@@ -1,7 +1,7 @@
 # @toghen/figma — User guide
 
 > How to install, configure and use the Toghen Figma plugin, the component files it builds sets from, and the `toghen-figma` command line that drives it from a repository.
-> For the API surface, see [reference.md](./reference.md). For the format of a component file, [component-files.md](./component-files.md). For why it is built this way, [specs.md](./specs.md). For the component model that parts follow, see [the model](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
+> For the API surface, see [reference.md](./reference.md). For the format of a component file, [component-files.md](./component-files.md). For why it is built this way, [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md). For the component model that parts follow, see [the model](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
 
 ---
 
@@ -25,14 +25,14 @@ The drill, from a fresh checkout to a synced file. The rest of this guide explai
 
 ```sh
 pnpm install
-pnpm --filter @toghen/figma build
+pnpm build
 ```
 
-Put a current Node first on `PATH` before this (the repository is developed on 25; a shell that resolves `node` to an old version fails without saying why). The build writes `dist/`, which is not tracked: `code.js` (the main thread, with the component engine and kdlet's evaluator bundled in), `ui.html` (the screen, with its CSS and JavaScript inlined), `manifest.json` (the root manifest with `main` and `ui` pointed at the two files beside it) and `THIRD-PARTY-LICENSES.txt` (the licences of the packages bundled in them). `build:watch` rebuilds on every change; after a rebuild, close and reopen the plugin in Figma, or re-import the manifest if it was renamed.
+Put a current Node first on `PATH` before this (the repository is developed on 24; a shell that resolves `node` to an old version fails without saying why). The build writes `dist/`, which is not tracked: `code.js` (the main thread, with the component engine and kdlet's evaluator bundled in), `ui.html` (the screen, with its CSS and JavaScript inlined), `manifest.json` (the root manifest with `main` and `ui` pointed at the two files beside it) and `THIRD-PARTY-LICENSES.txt` (the licences of the packages bundled in them). `build:watch` rebuilds on every change; after a rebuild, close and reopen the plugin in Figma, or re-import the manifest if it was renamed.
 
 ### 2. Import it into Figma
 
-In the Figma desktop app: **Plugins → Development → Import plugin from manifest…**, and pick `toghen-figma/dist/manifest.json`. The plugin appears under Development as **Toghen**. The command line was measured in the desktop app only; whether the browser app allows the socket is not known.
+In the Figma desktop app: **Plugins → Development → Import plugin from manifest…**, and pick `dist/manifest.json`. The plugin appears under Development as **Toghen**. The command line was measured in the desktop app only; whether the browser app allows the socket is not known.
 
 ### 3. Put the runs in the repository's scripts
 
@@ -71,7 +71,7 @@ The pairing lasts until the plugin is closed, so the real run finds the plugin b
 
 ## Find your way around the screen
 
-The plugin runs in a resizable window with five panes on a tab strip, one shared **result surface** below them where every command's plan, progress and outcome appear, and a one-line status bar. What each area is for, and the rules that hold it, are in [ux-map.md](./ux-map.md) and [ux-rulebook.md](./ux-rulebook.md); the screen itself is described in [ui.md](./ui.md).
+The plugin runs in a resizable window with five panes on a tab strip, one shared **result surface** below them where every command's plan, progress and outcome appear, and a one-line status bar. What each area is for, and the rules that hold it, are in [ux-map.md](https://codeberg.org/Toghen/figma/src/branch/main/ux-map.md) and [ux-rulebook.md](https://codeberg.org/Toghen/figma/src/branch/main/ux-rulebook.md); the screen itself is described in [ui.md](https://codeberg.org/Toghen/figma/src/branch/main/ui.md).
 
 | Pane | What it is for |
 |---|---|
@@ -638,7 +638,7 @@ A text layer takes `color` as its fill and `font` as its text style, and skips t
 
 A file that takes anything from the tokens is read against a resolver document: `components` takes `--resolver <file>`, and `sync` reads its own. Without one, it stops and says so.
 
-A worked example that uses all of these, a layout with four slots, a grid and a region in a different parent, is the design note in [specs.md](./specs.md#worked-example-a-layout-with-slots-a-grid-and-a-region-that-changes-parent).
+A worked example that uses all of these, a layout with four slots, a grid and a region in a different parent, is the design note in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#worked-example-a-layout-with-slots-a-grid-and-a-region-that-changes-parent).
 
 ### Move a component file off state modifiers
 
@@ -838,7 +838,7 @@ The Build pane, which will carry these as buttons, is not built yet; the plugin'
 "figma:app": "toghen-figma components screens/*.artboard.kdl --resolver tokens/ds.resolver.json --use \"Example Library\""
 ```
 
-This path has run end to end in a real file: a dry run, a real run, a reconcile, a breaking change refused and then taken, and a removed context's mode deleted behind the same gate ([measured behaviour §11](.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)).
+This path has run end to end in a real file: a dry run, a real run, a reconcile, a breaking change refused and then taken, and a removed context's mode deleted behind the same gate ([measured behaviour §11](https://codeberg.org/Toghen/figma/src/branch/main/.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)).
 
 ### Syncing into FigCraft
 
@@ -960,7 +960,7 @@ The package's test fixtures include a synthetic design system to try the plugin 
 | `test/fixtures/sample.resolver.json` | **Load** pane → drop it, or **Choose…**, then **Load** |
 | `test/fixtures/sample.conventions.json` | **Apply** pane → Conventions card → **Load…** |
 
-The plugin's own design system, in `toghen-ui/tokens/`, is a second one; its token files are referenced by path, so load it through the command line, which bundles them.
+The plugin's own design system, in `tokens/` of `@toghen/ui`, is a second one; its token files are referenced by path, so load it through the command line, which bundles them.
 
 ---
 
@@ -989,5 +989,5 @@ The plugin's own design system, in `toghen-ui/tokens/`, is a second one; its tok
 - [Model](https://codeberg.org/Toghen/lib/src/branch/main/model.md): components, parts, modifiers and the glossary.
 - [Component files](./component-files.md): the format of a component file.
 - [Reference](./reference.md): the API and the plugin's protocol.
-- [Specs](./specs.md): why the package is built this way.
-- [The screen](./ui.md): what the plugin's screen shows and how it behaves.
+- [Specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md): why the package is built this way.
+- [The screen](https://codeberg.org/Toghen/figma/src/branch/main/ui.md): what the plugin's screen shows and how it behaves.

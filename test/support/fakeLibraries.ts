@@ -1,6 +1,6 @@
 /**
  * FigCraft's local libraries, as the fake control socket answers `library.*` (measured against FigCraft 0.10.0 on
- * 23 October 2026, .reference/plans/toghen-figma/plan-2026-10-23-figcraft-libraries.md, 1.1):
+ * 23 October 2026, .reference/plans/plan-2026-10-23-figcraft-libraries.md, 1.1):
  *
  * - `library.publish` gives the file a library id, kept in the file, and a new version; each asset keeps the version
  *   it last changed in, and a publish with nothing changed since the last is refused. Other files read a library from disk, so a publish is seen only

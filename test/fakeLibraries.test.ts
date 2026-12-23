@@ -1,5 +1,5 @@
 /**
- * The fake's libraries against what FigCraft 0.10.0 did on 23 October 2026 (.reference/plans/toghen-figma/plan-2026-10-23-figcraft-libraries.md,
+ * The fake's libraries against what FigCraft 0.10.0 did on 23 October 2026 (.reference/plans/plan-2026-10-23-figcraft-libraries.md,
  * 1.1). A FigCraft release that changes one of these is caught when the live run is repeated, and this file says what
  * the fake must change with it. Synthetic names only.
  */

@@ -63,7 +63,7 @@ The main thread handles one command at a time, in the order they came (`main/dis
 ### Directory Structure
 
 ```
-toghen-figma/
+figma/
 ├── main/                    # Main thread (Figma sandbox)
 │   ├── code.ts              # Entry point
 │   ├── dispatcher.ts        # Message routing
@@ -600,7 +600,7 @@ The type never makes a token an opacity. A bare `number` is written as it is, so
 - *The guard.* Every cell of an opacity must resolve to a number from 0 to 1. Anything else, `55` already written as a percentage, a string, is refused, never guessed: the token is skipped whole, `"ds.button.opacity" is an opacity, a number from 0 to 1, and is 55 in theme=dark; skipped.`
 - *The comparison sees the unit.* The document's value is compared with Figma's in the unit Figma holds. A variable written as `1` before this round, whose stamp says Figma still holds what was written, disagrees with the planned `100` and is rewritten, not reported as drift.
 - *A literal stays literal.* A component file's `opacity=(literal)0.8` is set on the layer as `0.8`: a layer's own `opacity` is 0 to 1. Only a variable holds a percentage.
-- `pnpm --filter @toghen/figma expectations` prints an opacity as Figma will hold it, and each variable's scopes, for the sample document (*Build & Test Workflow*).
+- `pnpm expectations` prints an opacity as Figma will hold it, and each variable's scopes, for the sample document (*Build & Test Workflow*).
 
 **Component files check what they bind.** Usage is a check, not a source: a variable's purpose never depends on which component files are synced. The check reads the token's purpose by 1 to 4, not the scopes Figma holds, which a designer may have changed. In `main/components/resolve.ts`, where a binding's variable type is already checked:
 
@@ -630,21 +630,21 @@ The type never makes a token an opacity. A bare `number` is written as it is, so
 
 ## Build & Test Workflow
 
-`pnpm --filter @toghen/figma expectations` prints what the plugin should produce for the sample document, `test/fixtures/sample.resolver.json`: modes and their creation order, every variable value per mode in hex, and each style's resolved properties. It runs the real planning engines, so the sheet and the plugin cannot drift: any difference between it and what Figma shows is a bug in one of them. It reads a bundled document only (the JSON is parsed, not loaded, so a `$ref` to another file does not resolve), names the base collection `demo`, and prints its watched variables from the sample's paths, so for another document it is a rough preview at best. A dry run of `toghen-figma variables` prints the plan for any document against the real file.
+`pnpm expectations` prints what the plugin should produce for the sample document, `test/fixtures/sample.resolver.json`: modes and their creation order, every variable value per mode in hex, and each style's resolved properties. It runs the real planning engines, so the sheet and the plugin cannot drift: any difference between it and what Figma shows is a bug in one of them. It reads a bundled document only (the JSON is parsed, not loaded, so a `$ref` to another file does not resolve), names the base collection `demo`, and prints its watched variables from the sample's paths, so for another document it is a rough preview at best. A dry run of `toghen-figma variables` prints the plan for any document against the real file.
 
 ```bash
-pnpm --filter @toghen/figma build          # → dist/ (code.js, ui.html, manifest.json, THIRD-PARTY-LICENSES.txt)
-pnpm --filter @toghen/figma build:dist     # the same command, kept as an alias
-pnpm --filter @toghen/figma build:dist:prod   # as above with NODE_ENV=production
-pnpm --filter @toghen/figma build:watch
+pnpm build          # → dist/ (code.js, ui.html, manifest.json, THIRD-PARTY-LICENSES.txt)
+pnpm build:dist     # the same command, kept as an alias
+pnpm build:dist:prod   # as above with NODE_ENV=production
+pnpm build:watch
 
-pnpm --filter @toghen/figma typecheck      # also runs as `pretest`
-pnpm --filter @toghen/figma test
+pnpm typecheck      # also runs as `pretest`
+pnpm test
 ```
 
 `build` and `build:dist` are the **same script**: there is one build, and it writes the importable plugin. Only `build:dist:prod` differs, by setting `NODE_ENV`.
 
-For local plugin testing, import `toghen-figma/dist/manifest.json` into Figma via **Plugins → Development → Import plugin from manifest…**.
+For local plugin testing, import `dist/manifest.json` into Figma via **Plugins → Development → Import plugin from manifest…**.
 
 **Bundle strategy:** uses `esbuild` (not `tsup`) because Figma requires a bundled main file plus a bundled/inlined UI.
 
@@ -1499,7 +1499,7 @@ in two collections does; so does a name two declared libraries hold. A dry run i
 would import among its pending lines. A failed import says *not published, or not this key: publish the library,
 then accept its update in this file*.
 
-**Declared on the command line** (*built 23 October 2026*, .reference/plans/toghen-figma/plan-2026-10-23-figcraft-libraries.md). `--use <library>`
+**Declared on the command line** (*built 23 October 2026*, .reference/plans/plan-2026-10-23-figcraft-libraries.md). `--use <library>`
 on `components` and `sync` declares a library for every file the run builds (`RunOptions.libraries`), in both targets:
 the library's name as the lock holds it, in Figma; its `.figcraft` file, in FigCraft. Where `--use` is absent, nothing
 changes: every name resolves in the file, as before.
@@ -1768,7 +1768,7 @@ toghen-figma lock <library.figcraft> (--figcraft <port> | --figcraft-file <path.
 
 **The file.** FigCraft acts on the file a window shows. The run pins the file shown when it starts; every batch first shows that file again (`doc.switch`) and ends by listing the tabs (`doc.list`). A person who looks at another tab during a run sees the target come back, and the write still lands in the target. A file that is no longer at its tab (a tab before it closed) stops the run: the batch that found out may have written into the file now at that tab, and every later request is refused before it is sent. Where FigCraft has several windows, every request also names the window.
 
-**Headless** (*built 23 October 2026*; .reference/plans/toghen-figma/plan-2026-10-23-figcraft-finish.md, unit 5). `--figcraft-file <path.figcraft>` runs into a file with no app: continuous integration, or a machine with no screen. The command line starts `figcraft-cli mcp` as a child process, a headless FigCraft session with no window, and speaks MCP to it over its stdio. It is a second transport behind the same connection (`Control` in `cli/figcraft.ts`): a request the socket would send as `engine.execute` goes as the `run_command` tool, which runs the same command registry. Everything above the transport is unchanged: the pinned file, the plans, the stamps, the components. The session opens the file, or starts from its untitled file when the path does not exist yet, and has no window, which the pin already allows. Over the socket the file is the person's to save; headless, nobody is there, so the run saves it, and saves it whole or not at all:
+**Headless** (*built 23 October 2026*; .reference/plans/plan-2026-10-23-figcraft-finish.md, unit 5). `--figcraft-file <path.figcraft>` runs into a file with no app: continuous integration, or a machine with no screen. The command line starts `figcraft-cli mcp` as a child process, a headless FigCraft session with no window, and speaks MCP to it over its stdio. It is a second transport behind the same connection (`Control` in `cli/figcraft.ts`): a request the socket would send as `engine.execute` goes as the `run_command` tool, which runs the same command registry. Everything above the transport is unchanged: the pinned file, the plans, the stamps, the components. The session opens the file, or starts from its untitled file when the path does not exist yet, and has no window, which the pin already allows. Over the socket the file is the person's to save; headless, nobody is there, so the run saves it, and saves it whole or not at all:
 - **Saved once the run has completed**, after the stamps are written, so the file saved holds them.
 - **Not saved** by a dry run, or by a run that stopped partway: the file stays as it was, and the next run starts from it. A design half applied is worse than none (*A run*).
 - **The CLI must be 0.19.0 or later**, the first with `--headless`. Without the flag a later CLI may attach to the app that is open, and the run would write into the person's window. The flag asks for the folders the session may read and write, so the run gives it those of the files it was named, and no other: a library the target already uses and the run does not name is refused unless it is in one of them. The version comes from MCP's `initialize`, and an older one is refused before anything is opened.
@@ -1785,7 +1785,7 @@ Rejected for the live app on 19 October (decisions, *Ruled: a FigCraft target*),
 - **One collection of a name, a library's copy included.** FigCraft refuses a new collection named as one the file copied from a library. The variable plan stops on it before the first write, a dry run included.
 - **Shadows and gradients only.** An effect style is drop and inner shadows, a paint style is gradients: what the style plan produces.
 
-**Components and artboards** (*built 23 October 2026*; .reference/plans/toghen-figma/plan-2026-10-22-figcraft-components.md, decisions, *What the build found: components in FigCraft*). Reconciled in place, with stamps, as in Figma, rather than imported whole: a hand edit is kept and reported, and the dry run, the breaking gate and `--overwrite-drift` are Figma's. The run is the plugin's own (`main/components/run.ts`), with two seams:
+**Components and artboards** (*built 23 October 2026*; .reference/plans/plan-2026-10-22-figcraft-components.md, decisions, *What the build found: components in FigCraft*). Reconciled in place, with stamps, as in Figma, rather than imported whole: a hand edit is kept and reported, and the dry run, the breaking gate and `--overwrite-drift` are Figma's. The run is the plugin's own (`main/components/run.ts`), with two seams:
 
 - **The reads go through a view of FigCraft's layers as Figma nodes** (`cli/figcraftScene.ts`), the way `figmaView` gives its variables. Resolution, the snapshot, `reportedOf` and `expectedOf`, the stamps, the copies and the end of a run are then Figma's code, unchanged. The view writes back only what those reads write: shared plugin data (a stamp), a removal, a position and a set's size; the target sends them as one batch.
 - **The writes go through a component writer** (`writeComponentsWith` in `main/components/run.ts`), which turns each step into FigCraft commands, one batch each, `{"$step": n}` standing for what the batch made (`cli/figcraftApply.ts`). A new set is one batch: every member built whole, combined, named, given its properties and wired. The receipts are taken last, as in Figma, from what FigCraft reports once every write is in.
@@ -1804,7 +1804,7 @@ What differs from Figma for components:
 - **A member added to a set that exists is given the set's properties before it joins.** In FigCraft 0.10.0 a component that joins a set holds none of the set's properties, whether it is reparented in or made by `component.addVariant`, and `component.bindProperty` on its layers is refused. One that holds them already keeps them (measured 23 October 2026, found by the live run). So the writer adds the properties to the new member and wires it while it stands alone, then reparents it after the members there, away from the set's top-left corner, whose member FigCraft takes for the set's default.
 - **Refused by name before any write** (`refuses`), a dry run included: a component named by a Figma key, and preferred values by `key=` (FigCraft's keys are `<library id>:<asset id>`, see *Libraries* below; name the components instead); `textTruncation`, since FigCraft's truncation is a text's sizing (`textAutoResize: "truncate"`), not Figma's ending; the line cap `TRIANGLE_FILLED`, FigCraft's one triangle being Figma's `ARROW_EQUILATERAL`; a property whose default is a token; and any field outside the built table (`BUILT`). A property's description is not written: FigCraft's properties have none.
 
-**Libraries** (*built 23 October 2026*; .reference/plans/toghen-figma/plan-2026-10-23-figcraft-libraries.md, decisions, *What the build found: libraries in FigCraft*). The library run is *A run with a library, in FigCraft*, and the lock is *The lock*, *In FigCraft*. A run into a file that uses a library declares it with `--use` and resolves through Figma's locator, unchanged. The FigCraft `figma` answers the four imports:
+**Libraries** (*built 23 October 2026*; .reference/plans/plan-2026-10-23-figcraft-libraries.md, decisions, *What the build found: libraries in FigCraft*). The library run is *A run with a library, in FigCraft*, and the lock is *The lock*, *In FigCraft*. A run into a file that uses a library declares it with `--use` and resolves through Figma's locator, unchanged. The FigCraft `figma` answers the four imports:
 
 - **A component or a set** (`importComponentByKeyAsync`, `importComponentSetByKeyAsync`): `library.import` by the library's id for it. The copy is on no page. It is read by id into the view as a remote main under its key, and its data, the library's stamps among it, is never read as the file's. FigCraft gives no read for what a copy was imported from, so the record on the divider keeps it (`copies`: a copy's id → its key). That is how a dry run, which imports nothing, compares keys for the relink.
 - **A variable** (`importVariableByKeyAsync`): `library.importVariable`. A field binds to the copy by its id.

@@ -2,7 +2,7 @@
 
 > **Audience:** developers and AI coding agents.
 > For the user manual, see [guide.md](./guide.md).
-> For architecture and internals, see [specs.md](./specs.md).
+> For architecture and internals, see [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md).
 
 ---
 
@@ -545,14 +545,14 @@ A token counts as covered when the variable stamped for it, in the collection it
 
 ### Running from the command line
 
-The plugin's UI can also be the other end of a socket, so that a process on the same machine sends these commands instead of a person. It is in `ui/bridge.js`, and the command line's end is in `cli/bridge.ts`. [specs.md](./specs.md#the-command-line) says why.
+The plugin's UI can also be the other end of a socket, so that a process on the same machine sends these commands instead of a person. It is in `ui/bridge.js`, and the command line's end is in `cli/bridge.ts`. [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#the-command-line) says why.
 
 - **The UI connects only when the person asks**, from the Source card of the Load pane, to `ws://localhost:3055`, the one address the manifest names under `devAllowedDomains`. It retries once a second after the socket closes, until the person disconnects or the command line refuses the code.
 - **Pairing.** The UI's first message is `{ "pair": "<code>" }`, the code the person typed from what the command line printed (compared without case, dashes or spaces). A code the command line does not know closes the socket with code `4001`, and the UI stops trying and says so. What is not a message (text that is not a JSON object, or an `ERROR` with no `payload`) closes it with the same code, paired or not, and does not count as a wrong code. An accepted code is answered with `{ "paired": true }`. Nothing else is sent or relayed before that; after five wrong codes in one run the command line stops. A second connection with the right code replaces the first, which is closed with `4002`: a request the first was answering is refused at once, `another plugin window paired with the same code and took the place of the one answering, so its answer will not come`, and the first window's UI stops trying, its Source card offering the code field again, so the two windows do not take the place from each other in turn. A run with `--library` listens for two codes, one per file (`serve(port, { library, target })` in `cli/bridge.ts`): a connection pairs as the file whose code it gave, the five wrong codes are counted across both, and each file's code is kept in its own file (the target's in the pairing file, the library's beside it, with `.library` added).
 - **From the socket to main.** After pairing, every message the socket sends is a `Command` and goes to the main thread exactly as the screen's own commands do: the same dispatcher, the same handlers. The dispatcher runs them one at a time, the screen's and the socket's in the order they came, except `CANCEL_OPERATION` and `RESIZE_UI`, which run at once; the command line asks one question at a time and takes the first answer of the type it expects, which is why a person pressing a button at the screen during a run could confuse it (see specs, *Still open*).
 - **From main to the socket.** Every response the main thread posts goes to the screen, as it always did, and to the socket as well. The command line reads the ones it asked for and ignores the rest (`SELECTION_CHANGED`, `SYNC_STATE`, `RECENTS`, `OPERATION_PROGRESS`). A command is answered by its own response, or by an `ERROR` whose `commandType` names it.
 - **The screen sees what the command line did.** Plans, progress and outcomes of a command the command line sent are in the shared result surface, whose header says `from the command line`; a component run is shown by its counts and a row for each thing that breaks, was left, was noticed or was counted as pending.
-- **No rollback.** A plugin's writes are not rolled back when a run fails, and `figma.triggerUndo()` cannot stand in: it was measured reverting past the last `commitUndo()`, which would take a person's earlier work with it ([measured behaviour](.reference/figma/measured_behaviour.md#a-plugin-reached-from-a-local-process)). `RUN_COMPONENT` stops before its first write for everything the engine can foresee (see *`run`*), so a run that fails after writing leaves what it wrote, and the next run, which reconciles by stamp (Toghen's marker in a node's shared plugin data), completes it.
+- **No rollback.** A plugin's writes are not rolled back when a run fails, and `figma.triggerUndo()` cannot stand in: it was measured reverting past the last `commitUndo()`, which would take a person's earlier work with it ([measured behaviour](https://codeberg.org/Toghen/figma/src/branch/main/.reference/figma/measured_behaviour.md#a-plugin-reached-from-a-local-process)). `RUN_COMPONENT` stops before its first write for everything the engine can foresee (see *`run`*), so a run that fails after writing leaves what it wrote, and the next run, which reconciles by stamp (Toghen's marker in a node's shared plugin data), completes it.
 
 `pendingNames(operations, collections)` in `shared/pendingNames.ts` turns the operations of a variable plan and a style plan, with the existing collections' `{ id, name }` (as `FIGMA_COLLECTIONS` answers), into the `Pending` a component dry run takes:
 
@@ -612,7 +612,7 @@ A plan writes the **sum**: a base collection named after the document with one m
   A reason is one of four: a part token carries the axis together with another folded axis; a part token has no rest value; the shared collection would hold more modes than Figma allows; or the component is `layout=parts`, which keeps every axis in the path for the reason "the component is laid out as one variable per part (layout=parts)".
 - **Symbolic ids** are `$col:<collection>`, `$mode:<collection>/<mode>` and `$var:<collection>/<name>`.
 
-Why, and the rules in full, are in [specs.md](./specs.md#variables-per-modifier-the-sum).
+Why, and the rules in full, are in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#variables-per-modifier-the-sum).
 
 ### Style sync operations
 
@@ -998,7 +998,7 @@ The executor stamps each write as it lands: `CREATE_VARIABLE` (with its scopes),
 
 ## The stamp
 
-What Toghen keeps on each object it writes in a Figma file: a variable, a variable collection, a style or a node. Shared plugin data, namespace `toghen`, one key, `stamp`, holding JSON. `main/components/stamp.ts` reads and writes it. Ruled in [decisions](decisions.md#ruled-the-stamp-one-receipt-per-object-for-every-target-20-october-2026); the variable and style syncs read and write it ([Stamps on variables and styles](#stamps-on-variables-and-styles)), and so does the component sync, on every set, member, layer and artboard frame (see *Component files*, *Stamps*). Collections carry none yet (see [specs](specs.md#the-stamp-module-first-step-of-the-ruling-built-20-october-2026)).
+What Toghen keeps on each object it writes in a Figma file: a variable, a variable collection, a style or a node. Shared plugin data, namespace `toghen`, one key, `stamp`, holding JSON. `main/components/stamp.ts` reads and writes it. Ruled in [decisions](https://codeberg.org/Toghen/figma/src/branch/main/decisions.md#ruled-the-stamp-one-receipt-per-object-for-every-target-20-october-2026); the variable and style syncs read and write it ([Stamps on variables and styles](#stamps-on-variables-and-styles)), and so does the component sync, on every set, member, layer and artboard frame (see *Component files*, *Stamps*). Collections carry none yet (see [specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#the-stamp-module-first-step-of-the-ruling-built-20-october-2026)).
 
 ```typescript
 interface Stamp {
@@ -1041,9 +1041,9 @@ interface Identity {                 // one facet or more; a member's root is a 
 | `keepsNoStamp` | `(copies: { id, name }[]) => string` | what a deletion's row says of the copies it strips: `its copy "Footer" (12:3) keeps no stamp` |
 | `stampedAs` | `(facet) => { namespace, keys }` | the `sharedPluginData` of a `findAllWithCriteria` that finds the nodes of one facet, `component`, `member`, `artboard` or `address`: by the stamp's key or the facet's old key |
 
-**A copy carries the stamp.** Duplicating an object in Figma takes its shared plugin data along, so a person's copy holds the stamp of the object it was made from, `id` included; the `id` tells them apart ([ruled](decisions.md#ruled-a-copy-carries-the-stamp-20-october-2026)). `sortOut` is the one place that decides, and every reader that groups objects by their stamps goes through it. Of the objects whose stamps name one id that is not their own: where the object with that id exists and its stamp is its own, it is Toghen's and they are its copies; where it is gone, the one with the lowest Figma id, in JavaScript's string order, is the original moved, and the rest copies of it. A copy is never written, never deleted, and never counted as Toghen's; the original moved is adopted, and its next write records its own id. A stamp with no `id` is its object's own.
+**A copy carries the stamp.** Duplicating an object in Figma takes its shared plugin data along, so a person's copy holds the stamp of the object it was made from, `id` included; the `id` tells them apart ([ruled](https://codeberg.org/Toghen/figma/src/branch/main/decisions.md#ruled-a-copy-carries-the-stamp-20-october-2026)). `sortOut` is the one place that decides, and every reader that groups objects by their stamps goes through it. Of the objects whose stamps name one id that is not their own: where the object with that id exists and its stamp is its own, it is Toghen's and they are its copies; where it is gone, the one with the lowest Figma id, in JavaScript's string order, is the original moved, and the rest copies of it. A copy is never written, never deleted, and never counted as Toghen's; the original moved is adopted, and its next write records its own id. A stamp with no `id` is its object's own.
 
-**A copy whose original Toghen removes** loses its stamp in the same run ([ruled](decisions.md#a-copy-whose-original-toghen-removes-ruled-20-october-2026)): each step that deletes an object Toghen wrote carries the ids of the person's copies of it, and of the nodes in it, in `strip`, and strips them once the deletion runs, never when it is not taken. A stripped copy is a plain object of the person's, with no stamp: never adopted, never removed.
+**A copy whose original Toghen removes** loses its stamp in the same run ([ruled](https://codeberg.org/Toghen/figma/src/branch/main/decisions.md#a-copy-whose-original-toghen-removes-ruled-20-october-2026)): each step that deletes an object Toghen wrote carries the ids of the person's copies of it, and of the nodes in it, in `strip`, and strips them once the deletion runs, never when it is not taken. A stripped copy is a plain object of the person's, with no stamp: never adopted, never removed.
 
 A receipt never holds a value. A receipt's field names are the caller's, one per thing Toghen owns on the object (a variable's value in one mode, its scopes; a layer's fields), and a variable's modes are named by their Figma mode ids. Those ids, and the stamp's own `id`, live only in the stamp, inside the Figma file they belong to: never in the token file, as a source or in an export. Export writes a stamp out for reading only, and loading a document never reads it back.
 
@@ -1051,7 +1051,7 @@ A receipt never holds a value. A receipt's field names are the caller's, one per
 
 ## Component files
 
-A design system describes each Figma component in a file, `<component>.component.kdl`, in its own repository. The file is a [kdlet](https://codeberg.org/egildo/kdlet) file: kdlet reads it and evaluates it, and Toghen supplies what is Figma's (the layer kinds, the field names, the value rules) and what is design-system logic (the variant matrix, the properties, the checks). The file says what the component is; [specs.md](./specs.md#components-from-files) says why it is built this way, and [guide.md](./guide.md#write-a-component-file) shows how to write one. This section owns the format. The language itself, `guard`, `when`, `else`, `define` and `+call`, is owned by [kdlet's manual](https://codeberg.org/egildo/kdlet/src/branch/main/docs/manual.md).
+A design system describes each Figma component in a file, `<component>.component.kdl`, in its own repository. The file is a [kdlet](https://codeberg.org/egildo/kdlet) file: kdlet reads it and evaluates it, and Toghen supplies what is Figma's (the layer kinds, the field names, the value rules) and what is design-system logic (the variant matrix, the properties, the checks). The file says what the component is; [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files) says why it is built this way, and [guide.md](./guide.md#write-a-component-file) shows how to write one. This section owns the format. The language itself, `guard`, `when`, `else`, `define` and `+call`, is owned by [kdlet's manual](https://codeberg.org/egildo/kdlet/src/branch/main/docs/manual.md).
 
 The reader lives in `shared/components/`, which compiles under both the plugin's and the tests' configuration, so it holds no Figma API and no Node API.
 
@@ -1378,7 +1378,7 @@ Every name is looked up and none falls back: a name that matches nothing stops t
 | `modes Scale=small` | the local collection named `Scale`, and its mode named `small`; or the collection a declared library holds (`RunOptions.libraries`, `--use`), found through the lock as the one whose variables' ids begin `Scale/`. A name found in both, or in two libraries, stops the build. A library's collection is pinned in FigCraft only, which checks the mode name itself; Figma refuses it until measured (the messages are under *The lock*) |
 | `options.page` | the page of that name |
 
-One function, `tokenPathToVariableName()` in `main/utils/tokenPath.ts`, spells the variable name: the token path without the collection segment, `/` between groups, as variable sync writes it. Every search for a stamped node, a set by name, or an instance runs page by page (`main/utils/pageRoots.ts`), after each page's `loadAsync()`: under `documentAccess: dynamic-page` (the manifest setting that makes a plugin load pages one at a time) the plugin may not search the document as a whole without `figma.loadAllPagesAsync()`, which `use_figma` does not support, and the page-by-page search is allowed in both ([measured behaviour §11](.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)).
+One function, `tokenPathToVariableName()` in `main/utils/tokenPath.ts`, spells the variable name: the token path without the collection segment, `/` between groups, as variable sync writes it. Every search for a stamped node, a set by name, or an instance runs page by page (`main/utils/pageRoots.ts`), after each page's `loadAsync()`: under `documentAccess: dynamic-page` (the manifest setting that makes a plugin load pages one at a time) the plugin may not search the document as a whole without `figma.loadAllPagesAsync()`, which `use_figma` does not support, and the page-by-page search is allowed in both ([measured behaviour §11](https://codeberg.org/Toghen/figma/src/branch/main/.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)).
 
 #### Steps
 
@@ -1410,7 +1410,7 @@ A stamped set Figma already reports as broken (`Component set has existing error
 
 #### How a set is built
 
-In this order, each keyed to a measured trap in [measured behaviour](.reference/figma/measured_behaviour.md#7-component-sets-slots-and-layout) or to the typings:
+In this order, each keyed to a measured trap in [measured behaviour](https://codeberg.org/Toghen/figma/src/branch/main/.reference/figma/measured_behaviour.md#7-component-sets-slots-and-layout) or to the typings:
 
 1. Switch to the page, once.
 2. Load the fonts: the default font a new text node starts with, and the font of every text style a member uses.
@@ -1621,7 +1621,7 @@ Read back, `style.list` gives a text style's value under `style` as `{font_famil
 
 #### No printed scripts
 
-The command prints no standalone Plugin API script per component and stores no engine in the Figma file: a component reaches Figma only through the plugin, which holds the reader, kdlet's evaluator and the engine. `--print`, `--stored`, `--out` and `--engine` are unknown options. A file holding an engine from an older version keeps it, unread. Why, and what the scripts cost, is in [specs.md](./specs.md#one-runtime-the-plugin).
+The command prints no standalone Plugin API script per component and stores no engine in the Figma file: a component reaches Figma only through the plugin, which holds the reader, kdlet's evaluator and the engine. `--print`, `--stored`, `--out` and `--engine` are unknown options. A file holding an engine from an older version keeps it, unread. Why, and what the scripts cost, is in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#one-runtime-the-plugin).
 
 The report goes over the socket as a `CompactReport`: the `Report` with each step reduced to a `StepSummary`, `{ kind, member?, address?, property?, from?, to?, changes?, members?, message?, breaks? }` (both in `shared/components/steps.ts`), which is what the result surface's rows read.
 

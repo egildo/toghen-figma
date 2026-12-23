@@ -1,6 +1,6 @@
 /**
  * A library in FigCraft: a `.figcraft` file published as a library, enabled in another file by its path (FigCraft
- * 0.10.0; .reference/plans/toghen-figma/plan-2026-10-23-figcraft-libraries.md, 1.1, and specs.md, *FigCraft*, *Libraries*).
+ * 0.10.0; .reference/plans/plan-2026-10-23-figcraft-libraries.md, 1.1, and specs.md, *FigCraft*, *Libraries*).
  *
  * FigCraft names a library by the id its file keeps, so a moved file is the same library; a run reaches it by its
  * path. An asset is the library's own id for it: a component's or set's node id in the library file, `VariableID:n`,

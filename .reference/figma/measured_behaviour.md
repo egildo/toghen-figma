@@ -358,7 +358,7 @@ Still not measured: whether a waiting binding survives closing and reopening the
 
 ## 15. Library discovery and import by key
 
-Run on 2026-10-22 in `TEST_GROUIND` through `use_figma`, read-only: two scripts, the second on the page `Stepper`. Nothing was created; the import calls that were refused left nothing, and the file held nine local collections before and after. For the lock of the Figma plan of 22 October 2026 (`.reference/plans/toghen-figma/plan-2026-10-22.md`).
+Run on 2026-10-22 in `TEST_GROUIND` through `use_figma`, read-only: two scripts, the second on the page `Stepper`. Nothing was created; the import calls that were refused left nothing, and the file held nine local collections before and after. For the lock of the Figma plan of 22 October 2026 (`.reference/plans/plan-2026-10-22.md`).
 
 - **`figma.teamLibrary` exists, and lists nothing here.** `getAvailableLibraryVariableCollectionsAsync()` resolved to `[]`: the file has no enabled library that publishes variables. Nothing about a listed collection or variable was measured.
 - **`figma.fileKey` reads the file's key** through the connector. The typings say a plugin reads it only with `enablePrivatePluginApi` in its manifest, so the connector is no proof for Toghen's plugin.

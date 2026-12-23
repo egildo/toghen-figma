@@ -6,8 +6,8 @@
  * the plugin is wrong, and the difference between them is the bug.
  *
  * ```sh
- * pnpm --filter @toghen/figma expectations
- * pnpm --filter @toghen/figma expectations ../some/other.resolver.json
+ * pnpm expectations
+ * pnpm expectations ../some/other.resolver.json
  * ```
  */
 import { readFileSync } from 'node:fs';
