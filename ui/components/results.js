@@ -115,6 +115,8 @@ function stepRow(step) {
   switch (step.kind) {
     case 'CREATE_SET':
       return row('CREATE', where || 'set', step.members !== undefined ? countOf(step.members, 'member') : 'set');
+    case 'CREATE_ARTBOARD':
+      return row('CREATE', where, `artboard · ${countOf(step.layers, 'layer')}`);
     case 'REFUSE_FOREIGN':
       return row('FAIL', where, '', { filter: 'breaking', problem: 'err', message: step.message });
     case 'ADD_PROPERTY':
@@ -145,8 +147,11 @@ function stepRow(step) {
       // One row per instance swapped, its from and to in the row (R14).
       return row('UPDATE', where, 'component swapped', { message: step.message });
     case 'DELETE_LAYER':
-      // A removal that strips the stamp from a person's copy says so in its own row (R14).
-      return row('UPDATE', where, 'layer removed', { filter: 'delete', message: step.message });
+      // An artboard's layer goes with whatever a person put in it, so its removal breaks. One that strips the stamp from
+      // a person's copy says so in its own row (R14).
+      return step.breaks
+        ? row('BREAK', where, 'layer removed', { filter: 'breaking', problem: 'err', message: step.breaks })
+        : row('UPDATE', where, 'layer removed', { filter: 'delete', message: step.message });
     case 'RELAYOUT':
       return row('NOTE', 'members laid out again', '', { filter: 'notes' });
     default:
@@ -161,11 +166,8 @@ function componentRows(result) {
   }
   const { report } = result;
   return [
-    // A LEAVE step is reported as a note below, once (R14).
-    ...report.steps
-      .filter((step) => step.kind !== 'LEAVE')
-      .map(stepRow)
-      .filter(Boolean),
+    // A LEAVE step is reported as a note below and an OVERWRITE step as a warning, once (R14).
+    ...report.steps.map(stepRow).filter(Boolean),
     ...report.notes.map((note) => row('NOTE', note, '', { filter: 'notes' })),
     ...report.warnings.map((warning) => row('WARN', '', '', { filter: 'warnings', problem: 'warn', message: warning })),
     ...report.pending.map((name) => row('NOTE', name, 'pending', { filter: 'notes' })),
@@ -203,16 +205,19 @@ export function resultView(state) {
     const by = (filter) => rows.filter((r) => r.filter === filter).length;
     const breaking = by('breaking');
     const dryRun = !result.problems && result.report.dryRun;
+    // What the engine itself asks before it writes: a step left alone, or only said, is no write.
+    const wrote = !result.problems && !dryRun && result.report.steps.some((step) => step.kind !== 'LEAVE' && step.kind !== 'OVERWRITE');
     const execute = state.resultsExecute;
     return {
       source: result.problems ? result.headline : `${dryRun ? 'build plan' : 'build'} · ${result.name}${origin}`,
       time,
-      note: result.problems ? 'nothing written' : dryRun ? 'nothing written' : 'written',
+      note: wrote ? 'written' : 'nothing written',
       chips: result.problems
         ? [count('breaking', breaking, 'problems', 'err', true)]
         : [
             count('patch', by('patch'), 'patch', 'plain', true),
             count('create', by('create'), 'create', 'ok', true),
+            count('update', by('update'), 'update'),
             count('delete', by('delete'), 'delete', 'plain', true),
             count('breaking', breaking, 'breaking', 'err'),
             count('warnings', by('warnings'), 'warnings', 'warn'),

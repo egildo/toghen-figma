@@ -393,6 +393,13 @@ or part of it, is written as its value, the plan's line saying so is the row's
 message, and the row counts under the *written as a value* chip rather than
 *update*.
 
+A component run draws one row for each of its steps (R14), a new artboard's
+saying how many layers it makes. Two kinds have no row of their own, since the
+report already says them: a `LEAVE` is a `NOTE`, and an `OVERWRITE` a `WARN`. A
+layer removed from an artboard goes with whatever a person put in it, so it is a
+`BREAK` row; one removed from a member is an `UPDATE` row, counted as *delete*.
+The header says `written` only when a step wrote something (R11).
+
 A person's copy of something Toghen wrote is one row: a variable's or a
 style's is a `SKIP` whose reason says whose copy it is and that it was left
 alone; a layer's, a member's or a set's is a `NOTE`, as every `LEAVE` is. An

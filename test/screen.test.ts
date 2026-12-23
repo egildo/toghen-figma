@@ -9,6 +9,7 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { draw, fire, make, mount, screen, sent, words } from './support/screen.js';
+import type { StepSummary } from '../shared/components/steps.js';
 
 let state: any;
 let sync: any;
@@ -538,6 +539,79 @@ describe('a skip says the whole of why it was skipped (R4)', () => {
   it('what is unchanged stays one quiet line', () => {
     const row = rowOf({ path: 'color.ink', reason: 'unchanged', cause: 'unchanged' });
     assert.deepEqual([row.message, row.detail, row.quiet], [undefined, 'unchanged', true]);
+  });
+});
+
+describe("a component run's rows and counts say all it did, once (R14)", () => {
+  const STEPS: Record<StepSummary['kind'], Omit<StepSummary, 'kind'>> = {
+    CREATE_SET: { members: 4 },
+    CREATE_ARTBOARD: { member: 'Overview', layers: 7 },
+    REFUSE_FOREIGN: { message: 'a set named "Badge" is not one Toghen made' },
+    ADD_PROPERTY: { property: 'label' },
+    EDIT_PROPERTY: { property: 'label', changes: ['defaultValue'] },
+    DELETE_PROPERTY: { property: 'icon' },
+    RENAME_AXIS: { from: 'kind', to: 'tone' },
+    CREATE_MEMBER: { member: 'size=lg' },
+    DELETE_MEMBER: { member: 'size=xs', breaks: 'the member "size=xs" is gone' },
+    CREATE_LAYER: { member: 'size=sm', address: 'root/icon' },
+    REPLACE_LAYER: { member: 'size=sm', address: 'root/icon', breaks: 'overrides on it are lost' },
+    MOVE_LAYER: { member: 'size=sm', address: 'root/icon' },
+    PATCH_LAYER: { member: 'size=sm', address: 'root', changes: ['fills'] },
+    SWAP_COMPONENT: { member: 'size=sm', address: 'root/icon', message: 'swaps' },
+    DELETE_LAYER: { member: 'size=sm', address: 'root/dot' },
+    OVERWRITE: { member: 'size=sm', address: 'root', message: 'the fill set by hand is written over' },
+    REMOVE_STRAY: { breaks: 'a member outside any set' },
+    LEAVE: { message: 'a layer of yours, left alone' },
+    RELAYOUT: {},
+  };
+  const steps = Object.entries(STEPS).map(([kind, step]) => ({ kind, ...step }) as StepSummary);
+  const viewOf = (report: object) =>
+    results.resultView({
+      resultsSource: 'component',
+      componentResult: {
+        name: 'Badge',
+        report: {
+          dryRun: false,
+          steps: [],
+          created: [],
+          updated: [],
+          deleted: [],
+          notes: [],
+          breaking: [],
+          warnings: [],
+          pending: [],
+          ...report,
+        },
+      },
+    });
+
+  it('every step gives one row, but the two the report tells as a note or a warning', () => {
+    for (const step of steps)
+      assert.equal(viewOf({ steps: [step] }).rows.length, ['LEAVE', 'OVERWRITE'].includes(step.kind) ? 0 : 1, step.kind);
+  });
+
+  it("and the chips' counts add up to the rows", () => {
+    const view = viewOf({ steps, notes: ['left alone'], warnings: ['written over'], pending: ['{space.xl}'] });
+    const counted = view.chips.filter(Boolean).reduce((sum: number, chip: { n: number }) => sum + chip.n, 0);
+    assert.equal(counted, view.rows.length);
+  });
+
+  it("an artboard's new frame is counted with its layers", () => {
+    const [row] = viewOf({ steps: [{ kind: 'CREATE_ARTBOARD', member: 'Overview', layers: 7 }] }).rows;
+    assert.deepEqual([row.kind, row.path, row.detail], ['CREATE', 'Overview', 'artboard · 7 layers']);
+  });
+
+  it('a layer removed with what a person put in it is a breaking row that says so', () => {
+    const breaks = 'artboard "Overview", layer "root/dot" is no longer in the file: it is removed, with whatever it holds';
+    const [row] = viewOf({ steps: [{ kind: 'DELETE_LAYER', member: 'Overview', address: 'root/dot', breaks }] }).rows;
+    assert.deepEqual([row.kind, row.filter, row.problem, row.message], ['BREAK', 'breaking', 'err', breaks]);
+  });
+
+  it('a build that wrote nothing says nothing was written (R11)', () => {
+    const noteOf = (...kinds: string[]) => viewOf({ steps: steps.filter((step) => kinds.includes(step.kind)) }).note;
+    assert.equal(noteOf(), 'nothing written');
+    assert.equal(noteOf('LEAVE', 'OVERWRITE'), 'nothing written');
+    assert.equal(noteOf('LEAVE', 'PATCH_LAYER'), 'written');
   });
 });
 
