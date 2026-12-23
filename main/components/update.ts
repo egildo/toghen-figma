@@ -402,7 +402,7 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       const node = createNode(b, layer) as SceneNode;
       made.push(node);
       if (layer.kind === 'SLOT') madeSlot = true;
-      keepTracks(b.regrid!, parent as SceneNode);
+      if (layer.fields.grid) keepTracks(b.regrid!, parent as SceneNode);
       placeAfter(parent, node, after ? layers.get(after) : undefined, after !== undefined);
       node.name = nameOfLayer(layer);
       stampNew(b, node, layer);
@@ -461,13 +461,15 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       const b = build(owner);
       const stays = moving.parent?.id === parent.id;
       const cells = cellsOf(moving as GridChild);
-      keepTracks(b.regrid!, parent as SceneNode);
+      const layer = layerAt(context.members, step.member, step.address);
+      // A grid the file does not call one, which it dropped or a person made, gets no cell from it, and has the tracks
+      // Figma gives it.
+      const own = layer?.fields.grid as GridPlacement | undefined;
+      if (own) keepTracks(b.regrid!, parent as SceneNode);
       placeAfter(parent, moving, step.after ? layers.get(step.after) : undefined, step.after !== undefined);
       // Figma gives a child put in a grid the first free cell. unmeasured: whether one that only changes place in its own
-      // parent keeps the cells it has
-      const layer = layerAt(context.members, step.member, step.address);
-      // A grid the file does not call one, which it dropped or a person made, gets no cell from it.
-      const cell = stays ? cells : (layer?.fields.grid as GridPlacement | undefined);
+      // parent keeps the cells it has. One that was in the frame before a person made it a grid has none to keep.
+      const cell = !stays ? own : cells.row < 0 ? undefined : cells;
       if ((parent as FrameNode).layoutMode === 'GRID' && layer && cell) {
         placeInCells(b, moving, cell);
         if (!stays) b.written.push({ node: moving, layer, fields: ['grid'] });

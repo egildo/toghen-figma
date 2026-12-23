@@ -563,6 +563,38 @@ ${layers.join('\n')}
     }
   });
 
+  it('are for Figma to choose in a frame a person made a grid, whatever the file does in it', async () => {
+    const box = (...names: string[]): string =>
+      `    FRAME Box {\n${names.map((name) => (name === 'T' ? '        TEXT T characters="t"\n' : `        FRAME ${name}\n`)).join('')}    }`;
+    const CHANGES: Array<[before: string, after: string]> = [
+      [box(), box('A', 'B')],
+      [box('A', 'B'), box('B', 'A')],
+      [box('A', 'B'), box('B', 'A', 'C')],
+      [box('A', 'B'), box('B', 'T')],
+      [`${box('A', 'B')}\n    FRAME C`, box('B', 'C', 'A')],
+    ];
+    for (const target of TARGETS)
+      for (const [before, after] of CHANGES)
+        for (const placed of [false, true]) {
+          const mock = createFigmaMock().install();
+          const { setId } = await write(mock, target, before);
+          const node = rootOf(mock, target, setId!).children[0];
+          node.layoutMode = 'GRID';
+          if (placed)
+            node.children.forEach((child: Node, at: number) => {
+              node.gridColumnCount = Math.max(node.gridColumnCount, at + 1);
+              child.setGridChildPosition(0, at);
+            });
+          await write(mock, target, after);
+          const names = [...after.matchAll(/^ {8}\w+ (\w)/gm)].map(([, name]) => name);
+          assert.deepEqual(
+            node.children.map((child: Node) => child.name),
+            names,
+          );
+          assert.deepEqual(planned(await write(mock, target, after)), []);
+        }
+  });
+
   it("leaves a person's layer in its cell, and the layers the file moves where they were, when one is to go there", async () => {
     const mock = createFigmaMock().install();
     const { setId } = await write(mock, 'artboard', grid('AB.'));
