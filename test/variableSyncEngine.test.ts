@@ -933,6 +933,33 @@ describe('VariableSyncEngine — a name another token’s variable holds', () =>
     }
   });
 
+  it('names back what a person exchanged with no rename to a name still taken, and only the ones in the way step aside', async () => {
+    const mock = createFigmaMock().install();
+    const resolver = documentOf({ gap: px(4), pad: px(8), inset: px(12), edge: px(16) });
+    await sync(resolver);
+    const [gap, pad, inset] = mock.variables();
+    // Two exchanged, and one renamed to a name nobody asks for.
+    [gap.name, pad.name, inset.name] = ['pad', 'gap', 'margin'];
+
+    const { plan: built, failures } = await sync(resolver);
+
+    assert.deepEqual(failures, []);
+    assert.deepEqual(
+      built.operations.flatMap((op) => (op.kind === 'RENAME_VARIABLE' ? [[op.path, op.name]] : [])),
+      [
+        ['Demo.gap', 'gap (being renamed)'],
+        ['Demo.pad', 'pad (being renamed)'],
+        ['Demo.gap', 'gap'],
+        ['Demo.pad', 'pad'],
+        ['Demo.inset', 'inset'],
+      ],
+    );
+    assert.deepEqual(
+      mock.variables().map((variable) => variable.name),
+      ['gap', 'pad', 'inset', 'edge'],
+    );
+  });
+
   it('refuses the new token while the variable’s own token is skipped, since nothing renames it back', async () => {
     const color = (value: unknown) => ({ $type: 'color', $value: value });
     const ink = color({ colorSpace: 'srgb', components: [0, 0, 0] });

@@ -665,6 +665,11 @@ export async function startFakeFigcraft(
       }
       case 'variable.update': {
         const v = variable(params.variable);
+        // Measured on 0.20.0 and 0.21.0: a rename to a name another variable of the collection holds is refused.
+        if (f.variables.some((other) => other !== v && other.collection === v.collection && other.name === params.name))
+          throw new Error(
+            `invalid parameters for \`variable.update\`: a variable named \`${params.name}\` already exists in this collection`,
+          );
         if (params.name !== undefined) v.name = params.name;
         if (params.scopes !== undefined) v.scopes = params.scopes;
         if (params.codeSyntax !== undefined) v.codeSyntax = { ...v.codeSyntax, ...params.codeSyntax };

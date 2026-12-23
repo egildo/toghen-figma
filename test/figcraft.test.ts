@@ -354,6 +354,20 @@ describe('the stamps in FigCraft, kept on a page', () => {
     }
   });
 
+  it('gives back the names two variables exchanged in FigCraft, which refuses a rename to a taken one', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      await sync(fake.port);
+      const [one, other] = [variableNamed(fake, 'spacing/md'), variableNamed(fake, 'spacing/lg')];
+      [one.name, other.name] = [other.name, one.name];
+      const second = await sync(fake.port);
+      assert.equal(second.code, 0, second.stdout);
+      assert.deepEqual([one.name, other.name], ['spacing/md', 'spacing/lg']);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('adopts by name when the page is gone, and makes it again', async () => {
     const fake = await startFakeFigcraft();
     try {

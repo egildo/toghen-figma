@@ -1,7 +1,7 @@
 import type { Resolver } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { countSkipsByCause, type Operation, type SkipCounts, type SyncPlan } from '../../shared/operations.js';
-import { indexFigmaCollections } from '../utils/figmaCollectionIndex.js';
+import { indexFigmaCollections, type FigmaCollectionIndex } from '../utils/figmaCollectionIndex.js';
 import { flatMap } from '../utils/lists.js';
 import {
   compareToken,
@@ -73,6 +73,21 @@ function createsBeforeSets(operations: Operation[]): Operation[] {
   });
 
   return [...rest.slice(0, firstCreate), ...renames, ...others.slice(0, lastCreate + 1), ...sets, ...others.slice(lastCreate + 1)];
+}
+
+/**
+ * A collection holds one variable of a name, and FigCraft refuses a rename to a taken one (measured on 0.20.0 and
+ * 0.21.0). So a variable whose name another rename asks for, as when a person exchanged two, steps aside first.
+ */
+function stepAside(operations: Operation[], { variableById }: FigmaCollectionIndex): Operation[] {
+  const renames = operations.filter((op) => op.kind === 'RENAME_VARIABLE');
+  const at = (id: string, name: string) => `${variableById[id].variableCollectionId} ${name}`;
+  const asked = new Set(renames.map((op) => at(op.variableId, op.name)));
+  const inTheWay = renames.filter((op) => asked.has(at(op.variableId, variableById[op.variableId].name)));
+  if (inTheWay.length === 0) return operations;
+  const first = operations.indexOf(renames[0]);
+  const aside = inTheWay.map((op) => ({ ...op, name: `${op.name} (being renamed)` }));
+  return [...operations.slice(0, first), ...aside, ...operations.slice(first)];
 }
 
 function scopesOperation(variableId: string, scopes: VariableScope[], path: string): Operation {
@@ -494,7 +509,7 @@ export class VariableSyncEngine {
       });
     }
 
-    return { operations: [...createsBeforeSets(operations), ...deletions] };
+    return { operations: [...createsBeforeSets(stepAside(operations, figmaIndex)), ...deletions] };
   }
 
   /**
