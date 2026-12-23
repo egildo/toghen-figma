@@ -664,7 +664,7 @@ A text layer takes `color` as its fill and `font` as its text style, and skips t
 - **What you write wins.** A field on the layer, or in a `when`, is kept, member by member; inference fills only what the member does not already say.
 - **Parts follow by themselves.** A member pins the mode of each folded axis on its root, and the bound variable takes that mode's value. A part left in the path binds its own variable; see [Choose how parts become variables](#choose-how-parts-become-variables).
 - **What Figma cannot hold is skipped into the notes**: `transition`, `cursor`, `gap` on a layer with no layout, `backgroundColor` on a text. Layout values (`layoutMode`, alignment) stay in the file, since no token type carries them.
-- **A border token binds through its members.** A member written as a reference binds that token's variable; a literal member has no variable to bind, and is skipped with a warning. A dashed or dotted border is refused.
+- **A border token binds through its members.** A member written as a reference binds that token's variable; a literal member has no variable to bind, and is skipped with a warning. A dashed or dotted border is refused: leave `tokens=` off that layer and write its fields, `dashPattern` among them.
 - **Nothing is matched by name.** A layer binds only the group it names, so renaming a layer never changes what it binds.
 
 A file that takes anything from the tokens is read against a resolver document: `components` takes `--resolver <file>`, and `sync` reads its own. Without one, it stops and says so.

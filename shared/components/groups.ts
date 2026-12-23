@@ -272,13 +272,13 @@ function lookup(
   }
 }
 
-/** A border whose style is not solid cannot be bound: Figma's dash pattern is not in this design. */
+/** A border whose style is not solid is refused: a group binds its color and width, and dashes are the layer's `dashPattern`. */
 function unsolid(info: GroupInfo, path: string, loc: Loc | undefined, problems: Problem[]): void {
   for (const [key, border] of Object.entries(info.borders ?? {})) {
     if (border.unsolid) {
       problems.push({
         severity: 'error',
-        message: `tokens="{${path}}": the border "${path}.${key}" has a style other than solid, and Figma's dash pattern is not in this design; it cannot be bound`,
+        message: `tokens="{${path}}": the border "${path}.${key}" has a style other than solid, and tokens= binds only its color and its width: a layer's dashes are its dashPattern, written on the layer itself`,
         ...(loc ?? {}),
       });
     }
