@@ -1,23 +1,31 @@
 # Draft: a request to FigCraft, to report what a layer keeps and `node.get` leaves out, and to refuse an unknown binding
 
-Drafted 22 October 2026, extended 23 October 2026, for Egildo to post to the FigCraft repository (storytold/figcraft) if he chooses. **Not posted.** Cut down 23 December 2026: FigCraft has reported a layer's component property bindings, a frame's variable modes, an exposed instance, a line's caps and a text's paragraph spacing and indent since 0.19.0, and a text's maximum lines at least since 0.20.0. What is left was measured again on 0.20.0 and 0.21.0 that day.
+Drafted 22 October 2026, extended 23 October 2026, for Egildo to post to the FigCraft repository (storytold/figcraft) if he chooses. **Not posted.** Cut down 23 December 2026: FigCraft has reported a layer's component property bindings, a frame's variable modes, an exposed instance, a line's caps and a text's paragraph spacing and indent since 0.19.0, and a text's maximum lines at least since 0.20.0. What is left was measured again on 0.20.0 and 0.21.0 that day, and the fields a layer keeps while it does not show them were added.
 
 ---
 
-**Title:** `node.get`: report corner smoothing, and `normal` against `pass through`
+**Title:** `node.get`: report what a layer keeps while it does not show it, and `normal` against `pass through`
 
 **What happens now (0.21.0)**
 
-`node.set` takes these and `node.get` reports neither:
+`node.set` takes these, the layer keeps them, and `node.get` lists none of them until something else about the layer changes:
 
-- `cornerSmoothing` (0.6 written, no key read back);
-- `blend` on a frame: `normal` and `pass through` both read back as no `blend` key, so a read cannot tell them apart.
+| Field | Left out while |
+|---|---|
+| `strokeWeight`, `strokeSides`, `strokeAlign`, `strokeJoin`, `startCap`, `endCap`, `dashes` | the layer has no stroke |
+| `gridCell` (the cell, the spans and the two alignments) | a grid's child is hidden or absolute |
+| `cornerSmoothing` | every corner's radius is 0 |
+| `constraints` | the layer is in the flow of an auto layout, or at the top of the page |
 
-A slot (`component.makeSlot`) takes a name, preferred components and, since 0.21.0, settings. Figma's slots also carry a description, for which `component.editProperty` has no parameter.
+Each comes back as it was written once the layer has a stroke, is shown, is rounded, or is absolute.
+
+One field is never told: `blend` on a layer, where `normal` and `pass through` both read back as no `blend` key, so a read cannot tell them apart.
+
+A slot (`component.makeSlot`) takes a name, preferred components and, since 0.21.0, settings, which `componentPropertyDefinitions` lists. Figma's slots also carry a description, for which `component.editProperty` has no parameter.
 
 **What would help**
 
-`node.get` (the command, the control method and MCP `get_node`) would report `cornerSmoothing` when it is not 0, and `blend` when it is not the layer's default, the way it reports every other field. A slot's property would take a `description` and list it in `componentPropertyDefinitions`.
+`node.get` (the command, the control method and MCP `get_node`) would report a field that is not at its default whether or not the layer shows it now, and `blend` when it is not the layer's default. Where a caller does not want the hidden ones, a parameter could ask for them. A slot's property would take a `description` and list it in `componentPropertyDefinitions`.
 
 **A second ask: refuse a binding to a field that does not exist**
 
