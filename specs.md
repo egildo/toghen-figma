@@ -1,6 +1,6 @@
 # @toghen/figma — Technical Specifications
 
-> **Audience:** developers, AI coding agents, and contributors.
+> **Audience:** developers and contributors.
 > For the user manual and examples, see [guide.md](./guide.md).
 > For the API surface, see [reference.md](./reference.md).
 > For the UI/UX specification, see [ui.md](./ui.md). What each region of the screen is *for*, and the rules constraining it, live in [ux-map.md](./ux-map.md) and [ux-rulebook.md](./ux-rulebook.md); read those before moving anything.
