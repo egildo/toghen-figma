@@ -887,6 +887,9 @@ export async function startFakeFigcraft(
           // A name without `=` becomes "Property 1=Default" (measured).
           if (!member.name.includes('=')) member.name = 'Property 1=Default';
         }
+        // Each member then holds the properties of all of them (measured 23 December 2026).
+        const definitions = Object.assign({}, ...members.map((member: Layer) => member.componentPropertyDefinitions));
+        for (const member of members) member.componentPropertyDefinitions = structuredClone(definitions);
         return { id: set.id };
       }
       case 'component.addProperty': {
@@ -942,13 +945,20 @@ export async function startFakeFigcraft(
             'invalid parameters for `component.makeSlot`: only a frame inside a main component (not inside an instance) can become a slot',
           );
         const frame = layer(f, params.id);
-        frame.slot = params.name ?? frame.name;
-        rewire(frame, 'slot', frame.slot!);
-        main.componentPropertyDefinitions = {
-          ...main.componentPropertyDefinitions,
-          [frame.slot]: { type: 'slot', preferred: params.preferred ?? [] },
-        };
-        return { id: frame.id, name: frame.slot };
+        const name: string = params.name ?? frame.name;
+        // In a set the property is every member's, and is made once (measured 23 December 2026, 0.20.0 and 0.21.0).
+        const set = ancestorsOf(f, main.id).find((above) => above.type === 'COMPONENT_SET');
+        const holders = set ? membersOf(f, set.id) : [main];
+        if (holders.some((holder) => holder.componentPropertyDefinitions?.[name]))
+          throw new Error(`invalid parameters for \`component.makeSlot\`: a property named \`${name}\` already exists`);
+        frame.slot = name;
+        rewire(frame, 'slot', name);
+        for (const holder of holders)
+          holder.componentPropertyDefinitions = {
+            ...holder.componentPropertyDefinitions,
+            [name]: { type: 'slot', preferred: params.preferred ?? [] },
+          };
+        return { id: set?.id ?? main.id, name };
       }
       case 'instance.slotInsert': {
         const at = layer(f, params.id);
@@ -978,6 +988,9 @@ export async function startFakeFigcraft(
         if (params.property && !holder.componentPropertyDefinitions?.[params.property])
           throw new Error(`invalid parameters for \`component.bindProperty\`: the component has no property \`${params.property}\``);
         rewire(node, params.field, params.property);
+        // A frame given a slot's property is that slot, and taken off it a frame again (measured 23 December 2026).
+        if (params.field === 'slot' && params.property) node.slot = params.property;
+        else if (params.field === 'slot') delete node.slot;
         return { ok: true };
       }
       case 'variable.bind': {
@@ -1021,13 +1034,13 @@ export async function startFakeFigcraft(
         return { deleted: params.ids };
       }
       case 'node.reparent': {
-        for (const id of params.ids) {
-          const node = layer(f, id);
-          detach(f, id);
-          const parent = layer(f, params.parent);
-          parent.children = parent.children ?? [];
-          parent.children.splice(params.index ?? parent.children.length, 0, node);
-        }
+        // Several go in together, in the order they have in the file (measured 23 December 2026, 0.20.0 and 0.21.0).
+        for (const id of params.ids) layer(f, id);
+        const moving = allLayers(f).flatMap(({ node }) => (params.ids.includes(node.id) ? [node] : []));
+        for (const { id } of moving) detach(f, id);
+        const into = layer(f, params.parent);
+        into.children ??= [];
+        into.children.splice(params.index ?? into.children.length, 0, ...moving);
         return { ok: true };
       }
       case 'node.reorder': {

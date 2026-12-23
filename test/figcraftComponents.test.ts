@@ -567,6 +567,52 @@ FRAME Sheet layoutMode=VERTICAL {
     }
   });
 
+  it('adds a slot to a set that has members, renames it, and gives it to the members that take their place', async () => {
+    const fake = await startFakeFigcraft();
+    const RACK = join(here, 'fixtures/figcraft/rack.component.kdl');
+    const rack = (tones: string, ...slots: string[]) => `component Rack
+properties {
+    VARIANT Tone ${tones}
+${slots.map((slot) => `    SLOT ${slot}\n`).join('')}}
+FRAME Rack layoutMode=VERTICAL {
+${slots.map((slot) => `    SLOT ${slot} layoutMode=VERTICAL\n`).join('')}}
+`;
+    const settles = async (text: string) => {
+      const run = async (flags: string[]) => {
+        const ran = await sync(fake, flags, { [RACK]: text }, ['fixtures/figcraft/rack.component.kdl']);
+        assert.equal(ran.code, 0, ran.stdout + ran.stderr);
+        return ran.stdout;
+      };
+      await run(['--allow-breaking']);
+      const members = named(fake, 'COMPONENT_SET', 'Rack').children!.map((member) => [
+        member.name,
+        ...member.children!.map((node) => node.slot),
+        'of',
+        ...Object.keys(member.componentPropertyDefinitions ?? {}).sort(),
+      ]);
+      assert.match(await run([]), /Rack: 0 steps/);
+      return members.map((member) => member.join(' '));
+    };
+    try {
+      await settles(rack('soft loud', 'Body'));
+      assert.deepEqual(await settles(rack('soft loud', 'Body', 'Extra')), [
+        'Tone=soft Body Extra of Body Extra',
+        'Tone=loud Body Extra of Body Extra',
+      ]);
+      assert.deepEqual(await settles(rack('soft loud mild', 'Body', 'More')), [
+        'Tone=soft Body More of Body More',
+        'Tone=loud Body More of Body More',
+        'Tone=mild Body More of Body More',
+      ]);
+      assert.deepEqual(await settles(rack('wide tall', 'Body', 'Edge')), [
+        'Tone=wide Body Edge of Body Edge',
+        'Tone=tall Body Edge of Body Edge',
+      ]);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('writes preferred values by name as the ids of the components and sets they name, and plans no change on a second run', async () => {
     const fake = await startFakeFigcraft();
     const path = join(here, 'fixtures/figcraft/picker.component.kdl');

@@ -667,8 +667,15 @@ const preferredIds = (resolved: Resolved, property: Property): number[] =>
   preferredOf(property).map((value) => Number(resolved.preferred(value)!.id));
 
 /** The frames made into slots, each with its property, by the slot's name: FigCraft makes a slot only inside a main. */
-const slotsMade = (batch: Batch, build: Build): void => {
+const slotsMade = (batch: Batch, build: Build, held?: Set<string>): void => {
   for (const { ref, name } of build.slots.splice(0)) {
+    // In a set the first makes the property for every member, and FigCraft refuses to make it twice: each further frame,
+    // and one whose property the set `held` already, is given it (measured 23 December 2026, 0.20.0 and 0.21.0).
+    if (held?.has(name)) {
+      batch.add('component.bindProperty', { layer: ref, property: name, field: 'slot' });
+      continue;
+    }
+    held?.add(name);
     const property = build.spec.properties.find((p) => p.type === 'SLOT' && p.name === name);
     const preferred = property ? preferredIds(build.resolved, property) : [];
     batch.add('component.makeSlot', { id: ref, name, ...(preferred.length > 0 ? { preferred } : {}) });
@@ -694,7 +701,6 @@ function propertyCommands(batch: Batch, build: Build, set: Ref, property: Proper
 }
 
 const wireCommands = (batch: Batch, build: Build): void => {
-  slotsMade(batch, build);
   for (const { ref, field, property } of build.wires.splice(0)) batch.add('component.bindProperty', { layer: ref, property, field });
   for (const { ref, exposed } of build.exposes.splice(0)) batch.add('component.exposeInstance', { id: ref, exposed });
 };
@@ -981,6 +987,14 @@ export function figcraftWriter(to: Target) {
       plan.push(...again, ...left.filter((next) => next.kind === 'DELETE_LAYER' || !('nodeId' in next && went.has(next.nodeId))));
     };
 
+    // The slots whose property the set holds, as the steps leave them.
+    const held = new Set(
+      artboard
+        ? []
+        : Object.entries((root as unknown as ComponentSetNode).componentPropertyDefinitions)
+            .filter(([, { type }]) => type === 'SLOT')
+            .map(([name]) => name),
+    );
     let createdMembers = false;
     for (const step of plan) {
       const batch = new Batch();
@@ -1009,6 +1023,7 @@ export function figcraftWriter(to: Target) {
         case 'DELETE_PROPERTY':
           batch.add('component.deleteProperty', { id: Number(rootId), name: step.name });
           await send(`Delete property ${step.name}`, batch);
+          held.delete(step.name);
           break;
         case 'RENAME_AXIS': {
           batch.add('component.editProperty', { id: Number(rootId), name: step.from, newName: step.to });
@@ -1069,6 +1084,7 @@ export function figcraftWriter(to: Target) {
             batch.add('edit.delete', { ids: [Number(step.nodeId)] });
             goes(step.nodeId);
           }
+          slotsMade(batch, build, held);
           wireCommands(batch, build);
           const results = await send(`${step.kind === 'CREATE_LAYER' ? 'Add' : 'Replace'} ${step.layer.address}`, batch);
           if (step.kind === 'REPLACE_LAYER') stripAll(step.strip);
