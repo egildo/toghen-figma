@@ -1,6 +1,6 @@
 /**
  * One run gives the file, and a second run plans nothing: whatever changed between two versions of a file, in a set and
- * on an artboard. The files are made up, and the changes drawn from a fixed seed.
+ * on an artboard. The files are made up. `randomEdits.test.ts` draws its changes; each kind that went wrong is here.
  */
 
 import { describe, it } from 'node:test';
