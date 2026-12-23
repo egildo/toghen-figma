@@ -14,7 +14,8 @@
  * shard boundary. The index is cleared first, the shards written, then the
  * index: a write interrupted part-way leaves no index, which reads as nothing
  * stored, never as a mixture of old and new shards. A value too big for the
- * shards allowed is refused before any of that, and the older value stays.
+ * shards allowed is refused before any of that, and the older value stays. When
+ * Figma refuses a write part-way, the older value is written back.
  *
  * The kept templates (`templateStore.ts`) and the lock (`lockStore.ts`) are kept this way. So was the sync
  * record of older builds, which `rootRecord.ts` reads once and deletes.
@@ -35,7 +36,7 @@ export interface ShardedWrite {
   ok: boolean;
   /** Set when the payload needed more shards than allowed; nothing was written, and the older value stays. */
   tooBig?: boolean;
-  /** Set when Figma refused a write. */
+  /** Set when Figma refused a write; the older value was put back, unless Figma refused that too. */
   reason?: string;
   bytes: number;
   shards: number;
@@ -68,24 +69,40 @@ export function readSharded(key: string): string {
 /**
  * Writes `payload` (already ASCII, see `toAsciiJson`) under `key`. Returns rather
  * than throws: a caller that has just written to Figma must not have that work
- * reported as failed because its record could not be kept.
+ * reported as failed because its record could not be kept. The older value is
+ * put back when Figma refuses a write after its index was cleared.
  */
 export function writeSharded(key: string, payload: string, maxShards: number): ShardedWrite {
   const shards = chunk(payload, SHARD_CAPACITY);
   if (shards.length > maxShards) return { ok: false, tooBig: true, bytes: payload.length, shards: 0 };
+  let older = '';
   try {
-    // Clearing the index first is the commit protocol: see the note at the top.
-    write(key, '');
-
-    shards.forEach((shard, index) => {
-      write(`${key}.${index}`, shard);
-    });
-    clearShardsFrom(key, shards.length);
-    write(key, toAsciiJson({ v: FORMAT_VERSION, shards: shards.length }));
+    older = readSharded(key);
+  } catch {
+    // A damaged index names nothing to put back.
+  }
+  try {
+    writeShards(key, shards);
     return { ok: true, bytes: payload.length, shards: shards.length };
   } catch (error) {
+    try {
+      // An index still there was never cleared, and what it names is whole.
+      if (older && !read(key)) writeShards(key, chunk(older, SHARD_CAPACITY));
+    } catch {
+      // Figma refuses this too: the reason below is the first refusal's.
+    }
     return { ok: false, bytes: payload.length, shards: 0, reason: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Clearing the index first is the commit protocol: see the note at the top. */
+function writeShards(key: string, shards: readonly string[]): void {
+  write(key, '');
+  shards.forEach((shard, index) => {
+    write(`${key}.${index}`, shard);
+  });
+  clearShardsFrom(key, shards.length);
+  write(key, toAsciiJson({ v: FORMAT_VERSION, shards: shards.length }));
 }
 
 /** Removes the value kept under `key`: the index first, then every shard. */

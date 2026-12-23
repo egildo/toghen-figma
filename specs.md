@@ -1387,7 +1387,8 @@ it was kept, keyed by the component's name. One file of a few dozen members
 can pass Figma's 100 kB per entry, so it is sharded, through
 `main/utils/shardedData.ts`, as the sync record of older builds was. A file that
 would take the record past its eight entries is refused, and the files already
-kept stay as they were.
+kept stay as they were. They stay too when Figma refuses one of the writes: the
+older record is written back.
 
 A kept file is read again each time it is listed or built, with the same pure
 reader the command line uses, against the loaded design system
