@@ -280,6 +280,12 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
   return result;
 }
 
+/** Whether a node is still inside another, at any depth. */
+function isInside(node: BaseNode, outer: BaseNode): boolean {
+  for (let up = node.parent; up; up = up.parent) if (up.id === outer.id) return true;
+  return false;
+}
+
 /** Whether a layer replaced by `layer` hands what is inside it to the new node, so the layers under it outlive it. */
 export const keepsChildren = (layer: Layer, old: BaseNode): boolean =>
   (layer.kind === 'FRAME' || layer.kind === 'SLOT') && 'children' in old && old.type !== 'INSTANCE';
@@ -371,6 +377,11 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       // What was inside comes along, so the layers under it stay the same nodes. A text or an instance holds none.
       if (keepsChildren(step.layer, old)) {
         for (const child of [...(old as BaseNode & ChildrenMixin).children]) node.appendChild(child as SceneNode);
+      }
+      for (const id of step.rescue ?? []) {
+        const wanted = await figma.getNodeByIdAsync(id);
+        // One a step before this moved out is where it belongs already.
+        if (wanted && isInside(wanted, old)) parent.appendChild(wanted as SceneNode);
       }
       old.remove();
       await stripNodes(step.strip);

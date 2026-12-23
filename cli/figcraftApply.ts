@@ -32,7 +32,7 @@ import { reportedOf, stampReceipts, type Written } from '../main/components/rece
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
 import { receiptOf, stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
-import type { Updated } from '../main/components/update.js';
+import { keepsChildren, type Updated } from '../main/components/update.js';
 import { reportedBy, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
 import { splitKey } from './figcraftLibrary.js';
@@ -896,10 +896,8 @@ export function figcraftWriter(to: Target) {
     // What a delete or a replace took with it: a later delete of a layer in there finds nothing, and is done already,
     // as the plugin's writer takes it (`applyArtboardUpdate`).
     const gone = new Set<string>();
-    const idsIn = (node: SceneNode | undefined): string[] =>
-      node ? [node.id, ...('children' in node ? node.children.flatMap(idsIn) : [])] : [];
     const goes = (id: string): void => {
-      for (const inside of idsIn(scene.byId(id))) gone.add(inside);
+      for (const inside of idsIn(Number(id))) gone.add(String(inside));
     };
     const page = (() => {
       let up: BaseNode | null = root;
@@ -939,16 +937,21 @@ export function figcraftWriter(to: Target) {
     };
     // Each parent's children as the run's steps have left them, since the scene is read before them.
     const orders = new Map<number, number[]>();
-    const orderOf = (parent: number): number[] => {
+    const childrenOf = (parent: number): number[] => {
       const node = scene.byId(String(parent)) as unknown as { children?: SceneNode[] } | undefined;
-      const order = orders.get(parent) ?? (node?.children ?? []).map((child) => Number(child.id));
+      return orders.get(parent) ?? (node?.children ?? []).map((child) => Number(child.id));
+    };
+    const orderOf = (parent: number): number[] => {
+      const order = childrenOf(parent);
       orders.set(parent, order);
       return order;
     };
-    const takeOut = (id: string): void => {
-      const parent = scene.byId(id)?.parent;
+    /** A layer and what is inside it now: one a step moved out is not. */
+    const idsIn = (id: number): number[] => [id, ...childrenOf(id).flatMap(idsIn)];
+    const takeOut = (id: number): void => {
+      const parent = scene.byId(String(id))?.parent;
       if (parent) orderOf(Number(parent.id));
-      for (const order of orders.values()) if (order.includes(Number(id))) order.splice(order.indexOf(Number(id)), 1);
+      for (const order of orders.values()) if (order.includes(id)) order.splice(order.indexOf(id), 1);
     };
     /**
      * Where a layer goes among its parent's children: after the layer before it in the file, or first. FigCraft counts
@@ -971,7 +974,7 @@ export function figcraftWriter(to: Target) {
       const layer = layerAt(step.member, address);
       if (!instance || !layer || (layer.children.length === 0 && !slotNodesOf(instance).some((slot) => slot.children.length > 0))) return;
       const layers = await layersOf(step.memberId);
-      const held = idsIn(instance);
+      const held = idsIn(Number(instance.id)).map(String);
       scene = await target.scene();
       const went = new Set(held.filter((id) => !scene.byId(id)));
       const lost = [...layers].filter(([, id]) => went.has(String(id))).map(([key]) => key);
@@ -1080,7 +1083,16 @@ export function figcraftWriter(to: Target) {
           if (step.layer.kind === 'SLOT' && !artboard) slotRecord(batch, Number(rootId), spec);
           const index = indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined);
           batch.add('node.reorder', { id: ref, index });
+          // What was inside the old layer comes along where the new kind holds it; else what the file still wants of it
+          // waits beside the new layer, unless a step has moved it out already.
+          const old = step.kind === 'REPLACE_LAYER' ? scene.byId(step.nodeId) : undefined;
+          const holds = old !== undefined && keepsChildren(step.layer, old);
+          let stays: number[] = [];
           if (step.kind === 'REPLACE_LAYER') {
+            const inside = new Set(idsIn(Number(step.nodeId)));
+            stays = holds ? [...childrenOf(Number(step.nodeId))] : (step.rescue ?? []).map(Number).filter((id) => inside.has(id));
+            if (stays.length > 0) batch.add('node.reparent', { ids: stays, parent: holds ? ref : parent });
+            for (const id of stays) takeOut(id);
             batch.add('edit.delete', { ids: [Number(step.nodeId)] });
             goes(step.nodeId);
           }
@@ -1093,7 +1105,11 @@ export function figcraftWriter(to: Target) {
             layers.set(layer.address, idOf(results, made_));
           }
           orderOf(parent).splice(index, 0, idOf(results, ref));
-          if (step.kind === 'REPLACE_LAYER') takeOut(step.nodeId);
+          if (step.kind === 'REPLACE_LAYER') {
+            takeOut(Number(step.nodeId));
+            if (holds) orders.set(idOf(results, ref), stays);
+            else orderOf(parent).push(...stays);
+          }
           // What fills a new instance's slot comes in steps of its own, with the slot as their parent, which has an id
           // only once the instance is made: the plugin's run registers it the same way (`registerSlots`).
           const instances = made.filter(({ layer }) => layer.kind === 'INSTANCE');
@@ -1111,7 +1127,7 @@ export function figcraftWriter(to: Target) {
           const layers = await layersOf(step.memberId);
           const parent = layers.get(step.parent);
           if (parent === undefined) throw new Error(`"${step.member}": cannot move "${step.address}"`);
-          takeOut(step.nodeId);
+          takeOut(Number(step.nodeId));
           const index = indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined);
           batch.add('node.reparent', { ids: [Number(step.nodeId)], parent, index });
           orderOf(parent).splice(index, 0, Number(step.nodeId));

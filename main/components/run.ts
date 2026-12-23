@@ -89,13 +89,18 @@ function describe(steps: Step[]): Pick<Report, 'notes' | 'breaking' | 'warnings'
  */
 async function withStrips(steps: Step[]): Promise<void> {
   let copiesOf: ReturnType<typeof copiesFinder> | undefined;
+  // A layer the file moved out of one it removes stays, and what is in it goes by steps of its own.
+  const moved = new Set<string>();
+  for (const step of steps) if (step.kind === 'MOVE_LAYER') moved.add(step.nodeId);
   const named = new Set<string>();
   for (const step of steps) {
     if (step.kind !== 'DELETE_MEMBER' && step.kind !== 'DELETE_LAYER' && step.kind !== 'REPLACE_LAYER') continue;
     const node = (await figma.getNodeByIdAsync(step.kind === 'DELETE_MEMBER' ? step.memberId : step.nodeId)) as SceneNode | null;
     if (!node) continue;
     copiesOf ??= copiesFinder();
-    const copies = copiesOf(node, step.kind !== 'REPLACE_LAYER' || !keepsChildren(step.layer, node)).filter((copy) => !named.has(copy.id));
+    const copies = copiesOf(node, step.kind !== 'REPLACE_LAYER' || !keepsChildren(step.layer, node), moved).filter(
+      (copy) => !named.has(copy.id),
+    );
     if (copies.length === 0) continue;
     for (const copy of copies) named.add(copy.id);
     step.strip = copies.map((copy) => copy.id);

@@ -90,6 +90,7 @@ export type Step =
 
   // Layers of a member that exists. `layer` never carries children: they are steps of their own.
   | { kind: 'CREATE_LAYER'; member: string; memberId: string; layer: Layer; parent: string; after?: string }
+  /** `rescue`: where the new kind holds no children, the ids of the outermost layers inside the old one that the file still wants; they wait beside the new layer until their own steps place them. */
   | {
       kind: 'REPLACE_LAYER';
       member: string;
@@ -99,6 +100,7 @@ export type Step =
       parent: string;
       after?: string;
       breaks: string;
+      rescue?: string[];
       strip?: string[];
     }
   | { kind: 'MOVE_LAYER'; member: string; memberId: string; nodeId: string; address: string; parent: string; after?: string }
