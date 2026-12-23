@@ -113,11 +113,28 @@ export const CONSTRAINT: Record<'horizontal' | 'vertical', Record<string, string
 };
 
 /**
- * Fields FigCraft takes and does not report (measured 23 October 2026, and again with 0.20.0 and 0.21.0 on 23 December
- * 2026): normal against pass-through, corner smoothing, constraints where FigCraft leaves them out, and the cap of a line
- * with no stroke. What Toghen wrote of them is kept beside the stamp, and read back from there wherever FigCraft reports nothing.
+ * Fields FigCraft takes and does not always report (measured 23 October 2026, and again with 0.20.0 and 0.21.0 on 23
+ * December 2026): normal against pass-through, corner smoothing, constraints where FigCraft leaves them out, a stroke's
+ * fields on a layer with no stroke, and the cell of a grid's child that is hidden or absolute. What Toghen wrote of them
+ * is kept beside the stamp, and read back from there wherever FigCraft reports nothing.
  */
-export const UNREPORTED_FIELDS = ['blendMode', 'cornerSmoothing', 'strokeCap', 'constraints'];
+export const UNREPORTED_FIELDS = [
+  'blendMode',
+  'cornerSmoothing',
+  'constraints',
+  'strokeWeight',
+  'strokeTopWeight',
+  'strokeRightWeight',
+  'strokeBottomWeight',
+  'strokeLeftWeight',
+  'strokeAlign',
+  'strokeJoin',
+  'strokeCap',
+  'dashPattern',
+  'grid',
+  'gridChildHorizontalAlign',
+  'gridChildVerticalAlign',
+];
 
 /** A dimension: its `node.set` name, and the field `variable.bind` binds. */
 const DIMENSION: Record<string, string> = {
@@ -276,6 +293,12 @@ function paintFor(build: Build, paint: Value): { paint: unknown; binds: Array<[s
   return { paint: { type: 'solid', color: '#000000' }, binds: [['color', variable.id]] };
 }
 
+/** A dash pattern's lengths, a token's or the file's own. */
+const dashesOf = (build: Build, dashes: Value[]): unknown =>
+  dashes[0]?.kind === 'token'
+    ? build.resolved.valueOf(dashes[0].path)!.value
+    : dashes.map((dash) => Number((dash as { value: unknown }).value));
+
 /** A grid track as FigCraft takes one: Figma's `FIXED`, `FLEX` and `HUG` are FigCraft's `fixed`, `fill` and `hug`. */
 const trackFor = (track: Track): { sizing: string; value?: number } =>
   track.type === 'HUG' ? { sizing: 'hug' } : { sizing: track.type === 'FLEX' ? 'fill' : 'fixed', value: track.value ?? 1 };
@@ -386,6 +409,16 @@ function fieldCommands(
   }
 
   for (const name of ['width', 'height']) if (has(name) && value(name).kind !== 'token') writeDimension(name);
+  // A text that hugs its width hugs its height too in FigCraft, whatever is written, so where the file gives the height
+  // alone, or HEIGHT, which is a fixed width, the width is fixed first (measured 23 December 2026, 0.20.0 and 0.21.0).
+  const given = (name: string): unknown => has(name) && plainOf(value(name));
+  if (
+    layer.kind === 'TEXT' &&
+    (given('layoutSizingVertical') === 'FIXED' || given('textAutoResize') === 'HEIGHT') &&
+    !('layoutSizingHorizontal' in f) &&
+    (held as TextNode | undefined)?.layoutSizingHorizontal !== 'FILL'
+  )
+    set({ sizingH: 'fixed' });
   // An instance carries its main's bound size, and FigCraft keeps a bound size fixed whatever sizing is set beside it, so
   // an instance that hugs or fills lets that binding go first; the main keeps it (measured 25 October 2026, 0.10.0).
   // A size written fixes its axis, so the sizing the file declares is written again after it.
@@ -488,12 +521,7 @@ function fieldCommands(
   }
   if (has('strokeAlign') || (anySide && aligns && 'strokeAlign' in f)) writePlain('strokeAlign');
   for (const name of ['strokeJoin', 'strokeCap']) if (has(name)) writePlain(name);
-  if (has('dashPattern')) {
-    const dashes = f.dashPattern as Value[];
-    set({
-      dashes: dashes[0]?.kind === 'token' ? build.resolved.valueOf(dashes[0].path)!.value : dashes.map((dash) => Number(plainOf(dash))),
-    });
-  }
+  if (has('dashPattern')) set({ dashes: dashesOf(build, f.dashPattern as Value[]) });
   if (has('clipsContent')) writePlain('clipsContent');
   if (has('blendMode')) writePlain('blendMode');
   if (has('constraints')) {
@@ -526,7 +554,8 @@ function fieldCommands(
       } else batch.add('variable.setMode', { ids: [ref], collection: pin.collection.id, mode: pin.modeId });
     }
   }
-  if (UNREPORTED_FIELDS.some(has)) set({ pluginData: { [UNREPORTED_KEY]: JSON.stringify(unreportedOf(build, layer)) } });
+  // Whatever is written, for what it may hide: a stroke that goes, a layer no longer shown.
+  if (UNREPORTED_FIELDS.some((name) => name in f)) set({ pluginData: { [UNREPORTED_KEY]: JSON.stringify(unreportedOf(build, layer)) } });
 }
 
 /** A library mode's pin, by its command's params, as the file wrote it: FigCraft's error about the mode names no line. */
@@ -589,11 +618,13 @@ function unreportedOf(build: Build, layer: Layer): Unreported {
     const v = layer.fields[field] as Value | undefined;
     if (v === undefined || (v.kind === 'token' && FIELDS[field]?.token?.bind)) continue;
     const held =
-      field === 'constraints'
-        ? { ...(v as unknown as Constraints) }
-        : v.kind === 'token'
-          ? build.resolved.valueOf(v.path)?.value
-          : (v as { value: unknown }).value;
+      field === 'constraints' || field === 'grid'
+        ? { ...(v as unknown as Constraints | GridPlacement) }
+        : field === 'dashPattern'
+          ? dashesOf(build, v as unknown as Value[])
+          : v.kind === 'token'
+            ? build.resolved.valueOf(v.path)?.value
+            : (v as { value: unknown }).value;
     out.fields = { ...out.fields, [field]: held };
   }
   return out;
@@ -955,8 +986,8 @@ export function figcraftWriter(to: Target) {
    * artboard; a set's members are found by their ids.
    */
   async function updateSteps(rootId: string, steps: Step[], desired: Desired, resolved: Resolved, artboard: boolean): Promise<Updated> {
-    const result: Updated = { created: [], updated: [], deleted: [], warnings: [] };
     const spec = desired.component;
+    const result: Updated = { created: [], updated: [], deleted: [], warnings: [] };
     const build = buildOf(resolved, spec);
     const wrote: Wrote[] = [];
     let scene = await target.scene();

@@ -633,3 +633,40 @@ describe('a size given to an axis that fills or hugs', () => {
     });
   }
 });
+
+// Measured 23 December 2026, 0.20.0 and 0.21.0: what a stroke is like is not listed on a layer with no stroke, nor a cell on
+// a grid's child that is hidden or absolute, though FigCraft holds them; a text that hugs its width hugs its height too.
+describe('what FigCraft holds and does not list', () => {
+  const stroke = (join: string): string =>
+    `    FRAME Box strokeWeight=(literal)3 strokeTopWeight=(literal)1 strokeAlign=CENTER strokeJoin=${join} {
+        dashPattern (literal)4 (literal)2
+    }`;
+  const child = 'width=(literal)10 height=(literal)10 gridChildHorizontalAlign=CENTER gridChildVerticalAlign=MAX';
+  const grid = (layer: string): string => `    FRAME Box layoutMode=GRID width=(literal)90 height=(literal)90 {
+        gridRowSizes { FLEX; FLEX; }
+        gridColumnSizes { FLEX; FLEX; }
+        FRAME Dot ${child} ${layer} {
+            grid row=1 column=1
+        }
+    }`;
+  const files: Array<[what: string, layers: string, then?: string]> = [
+    ['a stroke of a layer with none', stroke('ROUND'), stroke('BEVEL')],
+    ['the cell of a hidden child', grid('visible=#false'), grid('visible=#true')],
+    ['the cell of an absolute child', grid('layoutPositioning=ABSOLUTE'), grid('layoutPositioning=AUTO')],
+    ['the height of a text that names no width', '    TEXT Box characters="One" layoutSizingVertical=FIXED'],
+    ['a text that grows downwards and names no width', '    TEXT Box characters="One" textAutoResize=HEIGHT'],
+  ];
+  for (const target of TARGETS)
+    for (const [what, first, then = first] of files)
+      it(`plans nothing in a second run: ${what}: ${target}`, async () => {
+        const fake = await startFakeFigcraft();
+        try {
+          for (const layers of [first, then, first]) {
+            await send(fake, target, layers);
+            assert.match(await send(fake, target, layers), /Card: 0 steps/);
+          }
+        } finally {
+          await fake.close();
+        }
+      });
+});

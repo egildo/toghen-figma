@@ -510,7 +510,17 @@ function viewerOf(
     const corners = Array.isArray(node.cornerRadius)
       ? node.cornerRadius
       : [0, 1, 2, 3].map(() => (node.cornerRadius as number | undefined) ?? 0);
-    const sides = node.strokeSides ?? [0, 1, 2, 3].map(() => node.strokeWeight ?? 0);
+    // FigCraft says nothing of a stroke's fields on a layer with no stroke, nor of its cell on one the grid does not place,
+    // hidden or absolute, and keeps both (measured 23 December 2026, 0.20.0 and 0.21.0): what Toghen wrote answers there.
+    const ofStroke = (field: string, reported: unknown, otherwise: unknown): any =>
+      reported ?? (node.strokes?.length ? undefined : recorded(field)) ?? otherwise;
+    const weight = ofStroke('strokeWeight', node.strokeWeight, 0);
+    const sides = node.strokeSides ?? SIDES.map((side) => ofStroke(side, node.strokeWeight, weight));
+    const cell: NonNullable<FcNode['gridCell']> =
+      node.gridCell ??
+      (node.visible === false || node.absolute
+        ? { ...recorded('grid'), alignH: recorded('gridChildHorizontalAlign'), alignV: recorded('gridChildVerticalAlign') }
+        : {});
     let x = node.x ?? 0;
     let y = node.y ?? 0;
     const out: Record<string, unknown> = {
@@ -560,9 +570,9 @@ function viewerOf(
       maxHeight: node.maxHeight ?? null,
       cornerRadius: corners.every((corner) => corner === corners[0]) ? corners[0] : Symbol.for('figma.mixed'),
       ...Object.fromEntries(CORNERS.map((corner, at) => [corner, corners[at]])),
-      strokeWeight: node.strokeWeight ?? 0,
+      strokeWeight: weight,
       ...Object.fromEntries(SIDES.map((side, at) => [side, sides[at]])),
-      strokeAlign: upper(node.strokeAlign ?? 'inside'),
+      strokeAlign: ofStroke('strokeAlign', upper(node.strokeAlign), 'INSIDE'),
       clipsContent: node.clip ?? false,
       fills: (node.fills ?? []).map((paint, at) => paintOf(paint, paintBinding(node, 'fills', at))),
       strokes: (node.strokes ?? []).map((paint, at) => paintOf(paint, paintBinding(node, 'strokes', at))),
@@ -573,14 +583,14 @@ function viewerOf(
       gridRowSizes: (layout.rowTracks ?? []).map(trackOf),
       gridColumnGap: layout.gap ?? 0,
       gridRowGap: layout.crossGap ?? 0,
-      gridRowAnchorIndex: node.gridCell?.row ?? 0,
-      gridColumnAnchorIndex: node.gridCell?.column ?? 0,
-      gridRowSpan: node.gridCell?.rowSpan ?? 1,
-      gridColumnSpan: node.gridCell?.columnSpan ?? 1,
-      gridChildHorizontalAlign: upper(node.gridCell?.alignH ?? 'auto'),
-      gridChildVerticalAlign: upper(node.gridCell?.alignV ?? 'auto'),
-      dashPattern: node.dashes ?? [],
-      strokeJoin: upper(node.strokeJoin ?? 'miter'),
+      gridRowAnchorIndex: cell.row ?? 0,
+      gridColumnAnchorIndex: cell.column ?? 0,
+      gridRowSpan: cell.rowSpan ?? 1,
+      gridColumnSpan: cell.columnSpan ?? 1,
+      gridChildHorizontalAlign: upper(cell.alignH ?? 'auto'),
+      gridChildVerticalAlign: upper(cell.alignV ?? 'auto'),
+      dashPattern: ofStroke('dashPattern', node.dashes, []),
+      strokeJoin: ofStroke('strokeJoin', upper(node.strokeJoin), 'MITER'),
       // Reported where FigCraft reports them; else what Toghen wrote (`Unreported`).
       constraints: node.constraints
         ? { horizontal: CONSTRAINT_OF[node.constraints.horizontal ?? 'left'], vertical: CONSTRAINT_OF[node.constraints.vertical ?? 'top'] }

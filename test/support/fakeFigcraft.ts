@@ -492,8 +492,11 @@ function shown(f: File, node: Layer, above: Layer[]): Record<string, unknown> {
       paint.color = hexOf(colour);
     });
   }
-  // A cap is listed only on a layer with a stroke (measured 23 December 2026).
-  if (!node.strokes?.length) for (const end of ['startCap', 'endCap']) delete out[end];
+  // What a stroke is like is listed only on a layer with one, and a cell only on a layer its grid places: not on one
+  // that is hidden or absolute, which keeps it (measured 23 December 2026, 0.20.0 and 0.21.0).
+  if (!node.strokes?.length)
+    for (const field of ['strokeWeight', 'strokeSides', 'strokeAlign', 'strokeJoin', 'dashes', 'startCap', 'endCap']) delete out[field];
+  if (node.visible === false || node.absolute) delete out.gridCell;
   // A bound property shows its variable's value, whatever is written to it (measured 23 December 2026, 0.20.0 and 0.21.0).
   for (const name of Object.keys(out.componentProperties ?? {})) {
     const variable = bound[`componentProperties/${name}`];
@@ -511,6 +514,24 @@ function shown(f: File, node: Layer, above: Layer[]): Record<string, unknown> {
   return out;
 }
 
+/**
+ * A text's sizing after a write to it: its resizing follows from it, and a text that hugs its width hugs its height, or
+ * fills it (every pair of writes measured in a vertical frame, 23 December 2026, 0.20.0 and 0.21.0).
+ */
+function sizeText(node: Layer, key: string, value: unknown): void {
+  const { horizontal, vertical } = node.sizing;
+  let [h, v] = [horizontal, vertical];
+  const unless = (kept: string, held: string, wanted: string): string => (held === kept ? held : wanted);
+  if (key === 'sizingH') [h, v] = [value, value === 'hug' ? unless('fill', v, 'hug') : v];
+  else if (key === 'sizingV') v = value === 'fixed' && h === 'hug' ? 'hug' : value;
+  else if (key === 'width') h = 'fixed';
+  else if (key === 'height') [h, v] = [unless('fill', h, 'fixed'), 'fixed'];
+  else if (value === 'none') [h, v] = [unless('fill', h, 'fixed'), unless('fill', v, 'fixed')];
+  else [h, v] = [value === 'height' ? h : unless('fill', h, 'hug'), unless('fill', v, 'hug')];
+  node.sizing = { horizontal: h, vertical: v };
+  node.textAutoResize = h === 'hug' && v === 'hug' ? 'widthAndHeight' : h === 'hug' || v === 'hug' ? 'height' : 'none';
+}
+
 /** `node.set`'s names into `node.get`'s shapes. An edit of a bound field lets its variable go (FigCraft's docs), but for `unmoved`. */
 function setProps(node: Layer, props: Record<string, any>): void {
   const unbind = (field: string): void => {
@@ -521,7 +542,9 @@ function setProps(node: Layer, props: Record<string, any>): void {
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
   for (const [key, value] of Object.entries(props)) {
     if (WORDS[key]?.includes(value) === false) throw new Error(`invalid parameters for \`node.set\`: ${key}: ${WORDS[key].join('|')}`);
+    if (node.type === 'TEXT' && ['sizingH', 'sizingV', 'width', 'height', 'textAutoResize'].includes(key)) sizeText(node, key, value);
     if (key === 'pluginData') node.pluginData = { ...node.pluginData, ...(value as object) };
+    else if (node.type === 'TEXT' && ['sizingH', 'sizingV', 'textAutoResize'].includes(key)) continue;
     else if (key === 'layout') {
       if (value === null) delete node.layout;
       else layout().mode = value;
@@ -591,7 +614,7 @@ function setProps(node: Layer, props: Record<string, any>): void {
       node[key] = value;
       unbind(key);
       // A size written fixes its axis, the other's sizing as it was (measured 23 December 2026, 0.20.0 and 0.21.0).
-      if (node.sizing && (key === 'width' || key === 'height'))
+      if (node.sizing && node.type !== 'TEXT' && (key === 'width' || key === 'height'))
         node.sizing = { ...node.sizing, [key === 'width' ? 'horizontal' : 'vertical']: 'fixed' };
     }
   }
@@ -915,6 +938,7 @@ export async function startFakeFigcraft(
           letterSpacing: '0%',
           textAlign: 'left',
           textAutoResize: 'widthAndHeight',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
           fills: [{ type: 'solid', color: '#000000' }],
         };
         place(f, node, params.parent);
