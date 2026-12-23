@@ -23,7 +23,7 @@ import type { Operation, SkipCause } from '../shared/operations.js';
 import { pendingNames } from '../shared/pendingNames.js';
 import type { Command, LockedLibrary, Overrides, PlanPayload, Response } from '../shared/protocol.js';
 import { PORT, newCode, pairing, serve, type Bridge } from './bridge.js';
-import { bridgeOn, closeTab, openFigcraft, pinPath, readShallow, type FigcraftBridge } from './figcraft.js';
+import { bridgeOn, closeTab, openFigcraft, pinPath, readShallow, real, type FigcraftBridge } from './figcraft.js';
 import { counted, describeTarget, enable, libraryName, lockedFrom, publish } from './figcraftLibrary.js';
 
 export interface Io {
@@ -392,9 +392,9 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
           ? await openFigcraft(
               {
                 file: resolve(io.cwd, args.figcraftFile),
-                folders: [...(args.library !== undefined ? [args.library] : []), ...(args.uses ?? [])].map((path) =>
-                  dirname(resolve(io.cwd, path)),
-                ),
+                folders: [...(args.library !== undefined ? [args.library] : []), ...(args.uses ?? [])]
+                  .map((path) => resolve(io.cwd, path))
+                  .flatMap((path) => [dirname(path), dirname(real(path))]),
               },
               io,
             )
@@ -409,7 +409,7 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
       if (args.library !== undefined) {
         const path = resolve(io.cwd, args.library);
         figcraft = { target: opened, path };
-        if (opened.pin.path === path)
+        if (opened.pin.path !== undefined && real(opened.pin.path) === real(path))
           throw new Error(`The target is the library ${args.library} itself: show, or name, the file that uses it.`);
         // `lock` builds nothing, so it needs only the target; a build happens in the library file.
         if (args.entry !== undefined || args.files.length > 0) {

@@ -6,7 +6,7 @@
 
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,6 +119,19 @@ describe('a headless run into a .figcraft file', () => {
     const made = calls();
     assert.deepEqual(made[0], { tool: 'open_file', arguments: { path: file } });
     assert.deepEqual(made.at(-1), { tool: 'save_file', arguments: { path: file } });
+  });
+
+  it('writes into a file that is a link to one in another folder, by the path as typed', async () => {
+    mkdirSync(join(folder, 'links'));
+    const link = join(folder, 'links', 'linked.figcraft');
+    symlinkSync(file, link);
+    fake.tabs[1].path = link;
+    const result = await sync('--figcraft-file', link);
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.stdout.endsWith(`Saved ${link}.\n`), result.stdout);
+    const made = calls();
+    assert.deepEqual(made[0], { tool: 'open_file', arguments: { path: link } });
+    assert.deepEqual(made.at(-1), { tool: 'save_file', arguments: { path: link } });
   });
 
   it('saves nothing in a dry run', async () => {

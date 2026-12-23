@@ -17,7 +17,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { connect as connectSocket, type Socket } from 'node:net';
@@ -201,6 +201,9 @@ const before = (a: string, b: string): boolean => {
  */
 export const HEADLESS_WAITS = { start: 60_000, request: 600_000 };
 
+/** The file a path leads to, its links followed; the path itself where nothing is there. */
+export const real = (path: string): string => (existsSync(path) ? realpathSync(path) : path);
+
 /**
  * A headless FigCraft session on `file`: `figcraft-cli mcp` (`FIGCRAFT_CLI`, else the one on the PATH) as a child
  * process, MCP's JSON-RPC over its stdio. `engine.execute` goes as the `run_command` tool, which runs the same command
@@ -209,7 +212,8 @@ export const HEADLESS_WAITS = { start: 60_000, request: 600_000 };
  * within `waits`, or a line on the child's standard output that is not JSON, ends the session, and every request with it.
  *
  * The session reads and writes only under the folders it is given (required from 0.20.0): the file's own, and `folders`,
- * those of the other files the run names. One that is not on disk is left out, since FigCraft refuses to start on it.
+ * those of the other files the run names. FigCraft follows links before it looks, so a file that is a link needs the
+ * folder it leads to as well. A folder that is not on disk is left out, since FigCraft refuses to start on it.
  */
 export function headless(
   file: string,
@@ -217,7 +221,7 @@ export function headless(
   waits = HEADLESS_WAITS,
   folders: string[] = [],
 ): Promise<Control> {
-  const roots = [...new Set([dirname(resolve(file)), ...folders])].filter((folder) => existsSync(folder));
+  const roots = [...new Set([dirname(resolve(file)), dirname(real(resolve(file))), ...folders])].filter((folder) => existsSync(folder));
   const child = spawn(
     cli,
     ['mcp', '--headless', ...roots.flatMap((root) => ['--automation-read-root', root, '--automation-write-root', root])],
