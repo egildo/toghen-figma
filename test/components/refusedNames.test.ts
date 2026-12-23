@@ -3,7 +3,8 @@
  *
  * Two tokens can have one name in Figma: `s.a.b` and `s."a/b"` are both `s/a/b`. The sync writes the first and skips
  * the second, by name. A component file that names the second must not be built with the first one's variable or style,
- * so the check refuses it. Synthetic tokens in the W3C structured shapes.
+ * so the check refuses it. A token whose value or type no variable holds is skipped too, and is refused where the file
+ * needs its variable. Synthetic tokens in the W3C structured shapes.
  */
 
 import { beforeEach, describe, it } from 'node:test';
@@ -15,7 +16,9 @@ import { EXECUTE_STYLE_SYNC } from '../../main/handlers/executeStyleSync.js';
 import { EXECUTE_VARIABLE_SYNC } from '../../main/handlers/executeVariableSync.js';
 import { PLAN_STYLE_SYNC } from '../../main/handlers/planStyleSync.js';
 import { PLAN_VARIABLE_SYNC } from '../../main/handlers/planVariableSync.js';
+import { CHECK_COMPONENTS } from '../../main/handlers/runComponent.js';
 import { resetState } from '../../main/runtimeState.js';
+import { saveLock } from '../../main/utils/lockStore.js';
 import { createFigmaMock, useFigmaMock } from '../support/figmaMock.js';
 import { oneFile } from '../support/oneFile.js';
 import { runFile } from './support.js';
@@ -68,6 +71,84 @@ describe('a component file that names the second token of one Figma name', () =>
   });
 });
 
+/** A token no variable is made for: the name finds nothing, or what an earlier sync left. */
+describe('a component file that names a token with no variable', () => {
+  const color = (components: number[]) => ({ colorSpace: 'srgb', components });
+  const document = {
+    version: '2025-11-01',
+    name: 'Demo',
+    sets: {
+      base: {
+        sources: [
+          {
+            ink: {
+              $type: 'color',
+              solid: { $value: color([0, 0, 0]) },
+              follow: { $value: 'currentColor' },
+              led: { $value: '{ink.follow}' },
+              given: { $value: 'currentColor', $extensions: { 'com.toghen': { figma: { value: '{ink.solid}' } } } },
+            },
+            track: {
+              $type: 'letterSpacing',
+              em: { $value: { value: 0.1, unit: 'em' } },
+              mixed: { $value: { value: 1, unit: 'px' } },
+            },
+            pace: { $type: 'duration', $value: { value: 100, unit: 'ms' } },
+            soft: px(4),
+            glow: { $type: 'shadow', $value: { ...shadow(4).$value, color: '{ink.solid}' } },
+            ramp: {
+              $type: 'gradient',
+              $value: [
+                { color: '{ink.solid}', position: 0 },
+                { color: color([1, 1, 1]), position: 1 },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    modifiers: {
+      density: {
+        default: 'roomy',
+        contexts: { roomy: [], tight: [{ track: { mixed: { $type: 'letterSpacing', $value: { value: 0.1, unit: 'em' } } } }] },
+      },
+    },
+    resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/density' }],
+  };
+  const check = (lines: string, overrides?: Record<string, string>) =>
+    checkComponents(
+      [{ fileName: 'card.kdl', text: `component Card\nFRAME Card layoutMode=HORIZONTAL {\n    ${lines}\n}\n` }],
+      { names: true, ...(overrides ? { overrides } : {}) },
+      new Resolver(document as unknown as ResolverDocument),
+    ).errors;
+
+  it("is refused with the sync's reason: a colour that only CSS holds, itself or behind a reference, and a type no variable has", () => {
+    assert.deepEqual(check('fills "{ink.follow}"'), [
+      'card.kdl:3:5 token {ink.follow} is skipped by the sync: "Demo.ink.follow" is currentColor, which Figma cannot hold; skipped.',
+    ]);
+    assert.match(check('strokes "{ink.led}"').join(), /token \{ink\.led\} is skipped by the sync: "Demo\.ink\.led" is currentColor/);
+    assert.match(
+      check('TEXT Label fontSize="{pace}"').join(),
+      /token \{pace\} is skipped by the sync: No Figma variable can hold a token of type "duration"\.$/,
+    );
+  });
+
+  it('passes where the file needs no variable of it: a value Figma is given, a gradient, a shadow, a blur, a spacing in em', () => {
+    assert.deepEqual(check('fills "{ink.given}" "{ramp}"\n    effects "{glow}" "{soft}"\n    TEXT Label letterSpacing="{track.em}"'), []);
+  });
+
+  it('is refused for a letter spacing in pixels at the defaults, which is bound, and in em in another context', () => {
+    assert.match(
+      check('TEXT Label letterSpacing="{track.mixed}"').join(),
+      /token \{track\.mixed\} is skipped by the sync: .*letter spacing in em/,
+    );
+  });
+
+  it('passes a token the overrides map of the file replaces, which is not looked for by its own name', () => {
+    assert.deepEqual(check('fills "{ink.follow}"', { 'ink.follow': '(key)"abc"' }), []);
+  });
+});
+
 /** The plugin builds a template with no check of its names first, so the lookup says it too. */
 describe('a build with no check before it', () => {
   useFigmaMock();
@@ -91,6 +172,18 @@ describe('a build with no check before it', () => {
   it('stops at a style the sync made for the other token of the name', async () => {
     const mock = await synced();
     await assert.rejects(runFile(mock, card('effectStyle="{fx.a.b}"')), /effect style \{fx\.a\.b\}.*"fx\/a\/b" was made for \{fx\.a\/b\}/s);
+  });
+
+  it("reads the lock's overrides in the plugin's own check, whose name the run looks for", async () => {
+    const mock = await synced();
+    const answer = async () => {
+      await CHECK_COMPONENTS({ files: [{ fileName: 'card.kdl', text: card('itemSpacing="{s.a.b}"') }], names: true });
+      return (mock.calls('ui.postMessage').at(-1)!.args[0] as { type: string }).type;
+    };
+    assert.equal(await answer(), 'ERROR');
+    saveLock({ libraries: {}, overrides: { 's.a.b': 's.c' } });
+    assert.equal(await answer(), 'COMPONENTS_CHECKED');
+    assert.ok((await runFile(mock, card('itemSpacing="{s.a.b}"'))).setId);
   });
 
   it('binds the first token of the name', async () => {

@@ -17,7 +17,9 @@ import { referencePath, type Collection, type Part, type Resolver } from '@toghe
 import { readBlueprint, readComponentFile } from '../../shared/components/index.js';
 import type { Blueprint, ComponentFile, Desired, Layer, Problem, RunOptions, Step } from '../../shared/components/index.js';
 import type { CompactReport, StepSummary } from '../../shared/components/steps.js';
+import type { Overrides } from '../../shared/protocol.js';
 import { getState } from '../runtimeState.js';
+import { describeRouting } from '../utils/correspondence.js';
 import { designSourceOf } from '../utils/designSource.js';
 import { defaultTokenTypeMap } from '../../shared/tokenTypeMap.js';
 import { setUnfolded } from '../utils/folds.js';
@@ -25,7 +27,7 @@ import { figmaCollectionNameFor, resolveSumModes } from '../utils/resolverModes.
 import { buildSum, type Sum } from '../utils/sum.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import { ComponentRunError } from './errors.js';
-import { namedComponents, namedTokens } from './resolve.js';
+import { coreAtDefaults, metricOf, namedComponents, namedTokens } from './resolve.js';
 import { run } from './run.js';
 
 // kdlet reads a record's fields with Object.hasOwn (ES2022), and the plugin sandbox is built for ES2017: make sure it is there.
@@ -195,12 +197,15 @@ export function checkComponentFiles(
  * plugin's check says the errors; the command with no plugin (`toghen-figma check`) says both. Given the resolver, it reads
  * nothing from the plugin's state.
  *
+ * With `names`, a token the sync skips is an error that gives the sync's reason, where the file needs its variable or its
+ * style. A name `overrides`, the lock's map, replaces is not held against the sum: the run looks for the other name.
+ *
  * With `names`, a token the parts fold took into its rest's variable (`folds.ts`) is an error that names the rest and the
  * mode to pin: it has no variable of its own. The sum is built once, after every file's `layout=parts` is known.
  */
 export function checkComponents(
   files: { fileName: string; text: string }[],
-  options: { names: boolean; inputs?: Record<string, unknown> },
+  options: { names: boolean; inputs?: Record<string, unknown>; overrides?: Overrides },
   resolver: Resolver | null,
 ): { errors: string[]; warnings: string[]; components: string[]; artboards: string[] } {
   const problems: string[] = [];
@@ -240,11 +245,21 @@ export function checkComponents(
     const axes = sum.layouts.find((layout) => layout.group === component)?.axes ?? [];
     return parts.find((part) => axes.some((axis) => axis.axis === part.axis && axis.folded));
   };
-  // Two tokens of one name in Figma: the sync skips the later one, and a lookup by name would find the other's object.
-  const nameTaken = (path: string): string | undefined => {
+  // A line height or a letter spacing in another unit than pixels is written as its value: it needs no variable.
+  const core = coreAtDefaults(resolver);
+  const isWritten = (field: string, path: string): boolean => {
+    try {
+      return metricOf(field, core?.raw(path)).unit !== 'PIXELS';
+    } catch {
+      return false;
+    }
+  };
+  // A token the sync skips has no variable: for its value, its type, or its name, which an earlier token has. A lookup by
+  // name would find nothing, or the other's object. A gradient and a shadow are styles, and are read from the design system.
+  const skipped = (path: string, field: string | undefined): string | undefined => {
     const token = sum?.tokenByPath.get(`${sum.dsName}.${path}`);
-    if (token?.routing.kind === 'refused' && token.routing.skip) return token.routing.reason;
-    if (token?.routing.kind !== 'style') return undefined;
+    if (!token || token.routing.kind === 'variable') return undefined;
+    if (token.routing.kind !== 'style') return field !== undefined && isWritten(field, path) ? undefined : describeRouting(token.routing);
     const name = tokenPathToVariableName(path);
     const first = sum?.tokens.find((other) => other.type === token.type && tokenPathToVariableName(referencePath(other.path)) === name);
     return first && first !== token ? `"${first.path}" is "${name}" too. Rename one of them.` : undefined;
@@ -267,9 +282,10 @@ export function checkComponents(
           problems.push(`${place} ${what} {${path}} is not in the design system "${dsCollectionName}"${via}`);
           continue;
         }
-        const taken = nameTaken(path);
-        if (taken) {
-          problems.push(`${place} ${what} {${path}}${via} is skipped by the sync: ${taken}`);
+        if (options.overrides?.[path] !== undefined) continue;
+        const reason = skipped(path, 'field' in where ? where.field : undefined);
+        if (reason) {
+          problems.push(`${place} ${what} {${path}}${via} is skipped by the sync: ${reason}`);
           continue;
         }
         const part = foldedPart(path);

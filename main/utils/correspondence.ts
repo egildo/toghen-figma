@@ -595,7 +595,7 @@ export function describeRouting(routing: TokenRouting): string {
         `(${routing.types.join(', ')}). A Figma variable has one type.`
       );
     case 'unsupported':
-      return `No Figma variable can hold a token of type "${routing.tokenType ?? 'unknown'}".`;
+      return `No Figma variable can hold a token of type "${routing.tokenType || 'unknown'}".`;
     case 'missing-route':
       return `Type "${routing.tokenType}" is routed to a variable with no variable type to use.`;
     case 'refused':

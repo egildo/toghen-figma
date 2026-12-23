@@ -223,10 +223,13 @@ function references(layer: Layer, into: References, member?: Member): void {
 export function namedTokens(
   members: Member[],
   properties: readonly Property[] = [],
-): Pick<References, 'floats' | 'colors' | 'textStyles' | 'effectStyles' | 'effects'> & { others: Map<string, Wanted> } {
+): Pick<References, 'floats' | 'colors' | 'textStyles' | 'effectStyles' | 'effects'> & {
+  others: Map<string, Wanted & { field?: string }>;
+} {
   const wanted = wantedOf(members, properties);
   // The tokens of the text fields, `visible` and `characters`, of a property's default and of what an instance sets, once each.
-  const others = new Map(wanted.set);
+  // `field` is the line height or the letter spacing a token is on, which may be written as its value (`metricOf`).
+  const others = new Map<string, Wanted & { field?: string }>(wanted.set);
   for (const entry of [...wanted.typed.values(), ...wanted.metrics.values()]) if (!others.has(entry.path)) others.set(entry.path, entry);
   return { ...wanted, others };
 }
@@ -733,7 +736,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     }
     let figmaValue: LineHeight | LetterSpacing;
     try {
-      figmaValue = field === 'lineHeight' ? toFigmaLineHeight(token.value) : toFigmaLetterSpacing(token.value);
+      figmaValue = metricOf(field, token.value);
     } catch (error) {
       problems.push(`token ${pathKey(path)}${at(where)} on "${field}": ${(error as Error).message}`);
       continue;
@@ -1098,11 +1101,15 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   };
 }
 
+/** A line height's or a letter spacing's value as Figma holds it: bound to its variable in pixels, written in any other unit. */
+export const metricOf = (field: string, value: unknown): LineHeight | LetterSpacing =>
+  field === 'lineHeight' ? toFigmaLineHeight(value) : toFigmaLetterSpacing(value);
+
 /**
  * The loaded document's tokens at the declared defaults: the core's default mode, the same in every member. `valueOf`
  * is undefined for a path the document does not have; its `value` is undefined when Figma cannot take it.
  */
-export function coreAtDefaults():
+export function coreAtDefaults(resolver = getState().resolver):
   | {
       context: string;
       valueOf(path: string): { type: string; value?: VariableValue | number[] } | undefined;
@@ -1112,7 +1119,6 @@ export function coreAtDefaults():
       references(path: string): Record<string, string>;
     }
   | undefined {
-  const { resolver } = getState();
   if (!resolver) return undefined;
   let sum: MultiModeResolution;
   try {

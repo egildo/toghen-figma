@@ -4,6 +4,7 @@ import { beginRun, findOrphans, findStrays, finishRun, notePruning, orphanLine, 
 import { checkComponents, runComponentFile } from '../components/file.js';
 import { brokenSetProblems } from '../components/snapshot.js';
 import { getState } from '../runtimeState.js';
+import { loadLock } from '../utils/lockStore.js';
 
 type RunComponentCommand = Extract<Command, { type: 'RUN_COMPONENT' }>;
 type CheckComponentsCommand = Extract<Command, { type: 'CHECK_COMPONENTS' }>;
@@ -34,7 +35,7 @@ export async function RUN_COMPONENT(payload: RunComponentCommand['payload']): Pr
 export async function CHECK_COMPONENTS(payload: CheckComponentsCommand['payload']): Promise<void> {
   const { errors, components, artboards } = checkComponents(
     payload.files,
-    { names: payload.names === true, ...(payload.inputs ? { inputs: payload.inputs } : {}) },
+    { names: payload.names === true, ...(payload.inputs ? { inputs: payload.inputs } : {}), overrides: loadLock().overrides },
     getState().resolver,
   );
   const problems = [...errors, ...(await brokenSetProblems(components))];
