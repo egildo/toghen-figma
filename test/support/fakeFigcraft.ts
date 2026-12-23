@@ -419,14 +419,14 @@ function ancestorsOf(f: File, id: number): Layer[] {
   return [];
 }
 
-/** A colour variable's value where a layer is: in the mode the layer or its nearest ancestor pins, else the collection's first; an alias followed. */
-function colourAt(f: File, id: string, at: Layer[]): { r: number; g: number; b: number; a?: number } | undefined {
+/** A variable's value where a layer is: in the mode the layer or its nearest ancestor pins, else the collection's first; an alias followed. */
+function valueAt(f: File, id: string, at: Layer[]): any {
   const v = f.variables.find((candidate) => candidate.id === id);
   if (!v) return undefined;
   const collection = f.collections.find((c) => c.id === v.collection)!;
   const mode = at.map((node) => node.variableModes?.[collection.id]).find((pinned) => pinned !== undefined) ?? collection.modes[0].id;
   const held = v.values[mode] ?? v.values[collection.modes[0].id];
-  return held.type === 'alias' ? colourAt(f, held.value, at) : held.value;
+  return held.type === 'alias' ? valueAt(f, held.value, at) : held.value;
 }
 
 const hexOf = ({ r, g, b, a = 1 }: { r: number; g: number; b: number; a?: number }): string =>
@@ -438,6 +438,28 @@ const hexOf = ({ r, g, b, a = 1 }: { r: number; g: number; b: number; a?: number
     )
     .join('')
     .toUpperCase()}`;
+
+/**
+ * The bindings `props` leave on a layer though they write the field: those whose variable shows the very value written
+ * (measured 23 December 2026, 0.20.0 and 0.21.0). A side's is not one of them: any side written lets all four go.
+ */
+function unmoved(f: File, node: Layer, props: Record<string, any>): Record<string, string> {
+  const corners = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
+  const written = (field: string): unknown => {
+    if (corners.includes(field)) return Array.isArray(props.cornerRadius) ? props.cornerRadius[corners.indexOf(field)] : props.cornerRadius;
+    const [list, at, part] = field.split('/');
+    if (part !== 'color') return /^stroke.+Weight$/.test(field) && field !== 'strokeWeight' ? undefined : props[field];
+    const paint = props[list]?.[at];
+    return String(paint?.color ?? paint).toUpperCase();
+  };
+  const shows = (field: string, value: any): unknown =>
+    typeof value === 'object' ? hexOf(value) : field === 'opacity' ? value / 100 : value;
+  return Object.fromEntries(
+    Object.entries((node.boundVariables ?? {}) as Record<string, string>).filter(
+      ([field, id]) => written(field) === shows(field, valueAt(f, id, [node, ...ancestorsOf(f, node.id)])),
+    ),
+  );
+}
 
 /**
  * A layer as `node.get` lists it among its parent's children: its fields, and how many children it has, not what they
@@ -460,13 +482,18 @@ function shown(f: File, node: Layer, above: Layer[]): Record<string, unknown> {
   for (const list of ['fills', 'strokes']) {
     (out[list] as Record<string, any>[] | undefined)?.forEach((paint, at) => {
       const variable = bound[`${list}/${at}/color`];
-      const colour = variable === undefined || paint.type !== 'solid' ? undefined : colourAt(f, variable, [node, ...above]);
+      const colour = variable === undefined || paint.type !== 'solid' ? undefined : valueAt(f, variable, [node, ...above]);
       if (!colour) return;
       paint.color = hexOf(colour);
     });
   }
   // A cap is listed only on a layer with a stroke (measured 23 December 2026).
   if (!node.strokes?.length) for (const end of ['startCap', 'endCap']) delete out[end];
+  // A bound property shows its variable's value, whatever is written to it (measured 23 December 2026, 0.20.0 and 0.21.0).
+  for (const name of Object.keys(out.componentProperties ?? {})) {
+    const variable = bound[`componentProperties/${name}`];
+    if (variable !== undefined) out.componentProperties[name] = valueAt(f, variable, [node, ...above]);
+  }
   const text = node.type === 'TEXT';
   if (bound.height !== undefined) {
     out.sizing = { horizontal: 'fixed', ...out.sizing, vertical: 'fixed', ...(text ? { horizontal: 'fixed' } : {}) };
@@ -479,7 +506,7 @@ function shown(f: File, node: Layer, above: Layer[]): Record<string, unknown> {
   return out;
 }
 
-/** `node.set`'s names into `node.get`'s shapes. An edit of a bound field lets its variable go (FigCraft's docs). */
+/** `node.set`'s names into `node.get`'s shapes. An edit of a bound field lets its variable go (FigCraft's docs), but for `unmoved`. */
 function setProps(node: Layer, props: Record<string, any>): void {
   const unbind = (field: string): void => {
     if (node.boundVariables) delete node.boundVariables[field];
@@ -811,7 +838,9 @@ export async function startFakeFigcraft(
           if (page && params.props.pluginData) page.pluginData = { ...page.pluginData, ...params.props.pluginData };
           else if (!page) {
             const node = layer(f, id);
+            const stay = unmoved(f, node, params.props);
             setProps(node, params.props);
+            if (Object.keys(stay).length > 0) node.boundVariables = { ...node.boundVariables, ...stay };
             // A visibility written to a layer wired to a property is the property's: its default, and every other layer
             // wired to it. Characters and an instance's component stay the layer's own (measured 23 December 2026, 0.20.0
             // and 0.21.0).

@@ -150,6 +150,12 @@ const DIMENSION: Record<string, string> = {
   maxLines: 'maxLines',
 };
 const CORNERS = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
+const SIDES = ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'];
+/** The fields FigCraft keeps as one with their parts: to write one is to write them all. */
+const WHOLES = [
+  ['cornerRadius', ...CORNERS],
+  ['strokeWeight', ...SIDES],
+];
 const TEXT = ['fontFamily', 'fontStyle', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'paragraphIndent'];
 const OTHER = [
   'modes',
@@ -419,12 +425,7 @@ function fieldCommands(
       set({ cornerRadius: corners.map((corner) => corner.value) });
       for (const { part, variable } of corners) if (variable) bind(part, variable);
     }
-  } else if (has('cornerRadius')) {
-    // Bound over a corner that was bound on its own, `cornerRadius` leaves that corner's variable; a value written first
-    // lets it go (measured 20 December 2026, 0.20.0).
-    if (value('cornerRadius').kind === 'token') set({ cornerRadius: 0 });
-    writeDimension('cornerRadius');
-  }
+  } else if (has('cornerRadius')) writeDimension('cornerRadius');
 
   // A list is written whole, then its parts bound: written after a binding, a value lets it go.
   for (const list of ['fills', 'strokes'] as const) {
@@ -464,23 +465,22 @@ function fieldCommands(
   if (has('effectStyle')) applyStyle(batch, ref, build.resolved.effectStyle((value('effectStyle') as { path: string }).path).id);
 
   // Per-side strokes take strokeAlign INSIDE, after the weight (Figma's order, kept so both targets draw alike).
-  const sides = ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'];
-  const anySide = sides.some(has);
+  const anySide = SIDES.some(has);
   const aligns = !kept.includes('strokeAlign');
   if (anySide && aligns) set({ strokeAlign: 'inside' });
   // FigCraft keeps the four sides as one field: a side written as a value lets every side's variable go, and the bound
   // `strokeWeight`'s too (measured 23 October 2026, 0.10.0). So with any side of its own, as with the corners, the four
   // are written as one list, a side the file does not name taking `strokeWeight` (`partsOf`), then each side that follows
   // a token is bound on its own, and `strokeWeight` never is.
-  if (sides.some((side) => side in f)) {
+  if (SIDES.some((side) => side in f)) {
     if (has('strokeWeight') || anySide) {
-      const weights = partsOf('strokeWeight', sides);
+      const weights = partsOf('strokeWeight', SIDES);
       set(Object.fromEntries(weights.map(({ part, value }) => [part, value])));
       for (const { part, variable } of weights) if (variable) bind(part, variable);
     }
   } else if (has('strokeWeight')) {
-    // Four sides an earlier file drew stay over a `strokeWeight` written or bound after them: the list goes first, and
-    // every side's variable with it (measured 20 December 2026, 0.20.0).
+    // Four sides an earlier file drew stay over a `strokeWeight` written or bound after them: the list goes first
+    // (measured 20 December 2026, 0.20.0).
     set({ strokeSides: null });
     writeDimension('strokeWeight');
   }
@@ -539,23 +539,28 @@ function withPins(error: unknown, commands: readonly Command[]): Error {
     : new Error(`${message}; this batch pinned a library collection's mode at ${wheres.join(', ')}`);
 }
 
+/** The names FigCraft binds a field under, before any `/`: the first fill's colour may be bound as `fill`. */
+const boundUnder = (name: string): string[] =>
+  WHOLES.find((whole) => whole.includes(name)) ??
+  (name === 'fills' || name === 'strokes' ? [name, name.slice(0, -1)] : [DIMENSION[name] ?? name]);
+
 /**
  * Lets go what a layer holds and a write of these fields would leave (measured 23 December 2026, 0.20.0 and 0.21.0): a
- * variable bound under `effects` or `layoutGrids` stays bound when the list is written, over a value and for an effect
- * the list no longer has, and a mode pinned to one collection stays beside the mode of another. `held` is the layer as
- * FigCraft reports it, none for one made here. An instance shows its component's variables, and another variant's once
- * it changes, so those are let go on it too.
+ * variable stays bound when the value written is the one it shows, and any bound under `effects` or `layoutGrids` stays
+ * when the list is written, for an effect the list no longer has too; a mode pinned to one collection stays beside the
+ * mode of another. `held` is the layer as FigCraft reports it, none for one made here. An instance shows its component's
+ * variables, and another variant's once it changes, so those are let go on it too.
  */
 function letGo(batch: Batch, build: Build, ref: Ref, layer: Layer, held?: FcNode, only?: ReadonlySet<string>): void {
   const has = (name: string): boolean => name in layer.fields && (!only || only.has(name));
   if (has('modes'))
     for (const collection of Object.keys(held?.variableModes ?? {})) batch.add('variable.setMode', { ids: [ref], collection, mode: null });
-  const lists = ['effects', 'layoutGrids'].filter(has);
-  if (lists.length === 0) return;
+  const written = new Set(Object.keys(layer.fields).filter(has).flatMap(boundUnder));
+  if (written.size === 0) return;
   const main = layer.kind === 'INSTANCE' ? componentOf(build, layer) : undefined;
   const variants = main?.parent?.type === 'COMPONENT_SET' ? [...main.parent.children] : main ? [main] : [];
   const bound = new Set([...(held ? [held] : []), ...variants.map(reportedBy)].flatMap((node) => Object.keys(node.boundVariables ?? {})));
-  for (const field of bound) if (lists.includes(field.split('/')[0])) batch.add('variable.bind', { ids: [ref], field, variable: null });
+  for (const field of bound) if (written.has(field.split('/')[0])) batch.add('variable.bind', { ids: [ref], field, variable: null });
 }
 
 /** The fields a property drives, by the name each has in FigCraft's `propertyReferences` and `component.bindProperty`. */
@@ -592,14 +597,20 @@ function unreportedOf(build: Build, layer: Layer): Unreported {
   return out;
 }
 
-/** An instance's properties, by the names its component gives them: a token's variable bound, a swap by its component. */
-function instanceCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, only?: ReadonlySet<string>): void {
+/**
+ * An instance's properties, by the names its component gives them: a token's variable bound, a swap by its component.
+ * One `held` has bound goes on showing its variable, whatever value is written to it, until the variable is let go
+ * (measured 23 December 2026, 0.20.0 and 0.21.0).
+ */
+function instanceCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, only?: ReadonlySet<string>, held?: FcNode): void {
   const entries = Object.entries((layer.fields.set as SetField | undefined) ?? {}).filter(([name]) => !only || only.has(`set ${name}`));
   if (layer.kind !== 'INSTANCE' || entries.length === 0) return;
   const properties: Record<string, unknown> = {};
   for (const [name, { value }] of entries) {
+    const field = `componentProperties/${name}`;
+    if (held?.boundVariables?.[field]) batch.add('variable.bind', { ids: [ref], field, variable: null });
     if (typeof value === 'object' && 'token' in value)
-      batch.add('variable.bind', { ids: [ref], field: `componentProperties/${name}`, variable: build.resolved.variable(value.token).id });
+      batch.add('variable.bind', { ids: [ref], field, variable: build.resolved.variable(value.token).id });
     else if (typeof value === 'string' && componentNamed(build, value)) properties[name] = Number(componentNamed(build, value));
     else properties[name] = value;
   }
@@ -809,11 +820,8 @@ const pageSelect = (batch: Batch, page: { id: string }): void => void batch.add(
  * are written again, but those in `kept`, which a person changed.
  */
 function figcraftResets(layer: Layer, fields: Set<string>, kept: readonly string[]): Set<string> {
-  for (const group of [
-    ['cornerRadius', ...CORNERS],
-    ['strokeWeight', 'strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'],
-  ]) {
-    if (group.some((name) => fields.has(name))) for (const name of group) if (name in layer.fields) fields.add(name);
+  for (const whole of WHOLES) {
+    if (whole.some((name) => fields.has(name))) for (const name of whole) if (name in layer.fields) fields.add(name);
   }
   for (const name of kept) fields.delete(name);
   return fields;
@@ -1219,7 +1227,7 @@ export function figcraftWriter(to: Target) {
             batch.add('instance.swap', { ids: [id], component: Number(variant.id) });
           }
           // Its properties, then its fields: the sizing a variant switch may undo is among them (`withResets`).
-          instanceCommands(batch, build, id, layer, only);
+          instanceCommands(batch, build, id, layer, only, reportedBy(held));
           letGo(batch, build, id, layer, reportedBy(held), only);
           fieldCommands(batch, build, id, layer, isRoot, only, held, kept);
           if (kept.length > 0) giveBack(batch, id, layer, only, held, kept);

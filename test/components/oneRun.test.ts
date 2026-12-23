@@ -42,7 +42,7 @@ const send = (fake: FakeFigcraft, target: Target, layers: string, properties?: s
     '--allow-breaking',
   );
 const heldRoot = (fake: FakeFigcraft): Held => {
-  const top = fake.tabs[0].pages[0].children![0];
+  const top = fake.tabs[0].pages[0].children!.find((node) => node.name === 'Card')!;
   return top.type === 'COMPONENT_SET' ? top.children![0] : top;
 };
 
@@ -303,6 +303,52 @@ describe('a field that followed a token given a value', () => {
       assert.deepEqual(planned(await write(mock, target, own)), []);
       await write(mock, target, box('"{space.md}"', '"{on}"'));
       assert.equal(Object.keys(node.boundVariables).length, 14);
+    });
+
+  // FigCraft leaves a variable on a field written with the very value it shows (measured 23 December 2026, 0.20.0 and 0.21.0).
+  for (const target of TARGETS)
+    it(`lets its variable go in FigCraft, also for the value the variable shows: ${target}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        fake.tabs[0].collections.push({ id: 'VariableCollectionId:1', name: 'Demo', modes: [{ id: 'm', name: 'light' }] });
+        const variables = {
+          md: ['number', 16],
+          on: ['boolean', true],
+          ink: ['color', { r: 1, g: 0, b: 0, a: 1 }],
+          word: ['string', 'Hello'],
+        };
+        for (const [at, [name, [type, value]]] of Object.entries(variables).entries())
+          fake.tabs[0].variables.push({
+            id: `VariableID:${at + 1}`,
+            name,
+            resolvedType: String(type),
+            description: '',
+            collection: 'VariableCollectionId:1',
+            values: { m: { type: String(type), value } },
+          });
+        const layers = (size: string, visible: string, ink: string, word: string, label: string): string => `${box(size, visible)} {
+        fills ${ink}
+        strokes ${ink}
+    }
+    TEXT Line characters=${word} fontSize=${size}
+    INSTANCE Chip component=Chip width=${size} {
+        set Label=${label}
+    }`;
+        const files = (text: string) => ({
+          'chip.component.kdl':
+            'component Chip\nproperties {\n    TEXT Label default="Chip"\n}\nFRAME Chip layoutMode=HORIZONTAL width="{md}" height=(literal)10 {\n    TEXT Name characters=(property)Label\n}\n',
+          [target === 'set' ? 'card.component.kdl' : 'card.artboard.kdl']: card(target, text),
+        });
+        await sendFiles(fake, files(layers('"{md}"', '"{on}"', '"{ink}"', '"{word}"', '"{word}"')));
+        const bound = (): number[] => heldRoot(fake).children!.map((node) => Object.keys(node.boundVariables ?? {}).length);
+        assert.deepEqual(bound(), [16, 2, 2]);
+        const own = files(layers('(literal)16', '#true', '(literal)"#ff0000"', '(literal)"Hello"', '"Hello"'));
+        await sendFiles(fake, own);
+        assert.deepEqual(bound(), [0, 0, 0]);
+        assert.match(await sendFiles(fake, own), /Card: 0 steps/);
+      } finally {
+        await fake.close();
+      }
     });
 
   for (const target of TARGETS)
