@@ -367,6 +367,94 @@ describe('StyleSyncEngine — the stamp on a style', () => {
   });
 });
 
+describe('StyleSyncEngine — a name another token’s style or variable holds', () => {
+  useFigmaMock();
+
+  const px = (value: number) => ({ value, unit: 'px' });
+  const shadow = (blur: unknown) => ({
+    $type: 'shadow',
+    $value: { color: { colorSpace: 'srgb', components: [0, 0, 0] }, offsetX: px(0), offsetY: px(1), blur, spread: px(0) },
+  });
+  const documentOf = (tokens: Record<string, unknown>) =>
+    new Resolver({
+      version: '2025-11-01',
+      name: 'Demo',
+      sets: { base: { sources: [tokens] } },
+      resolutionOrder: [{ $ref: '#/sets/base' }],
+    } as unknown as ResolverDocument);
+  const plan = (tokens: Record<string, unknown>) => new StyleSyncEngine().buildPlan(documentOf(tokens), defaultTokenTypeMap);
+  const sync = async (tokens: Record<string, unknown>) => {
+    const { operations } = await plan(tokens);
+    assert.equal((await runOperations(operations, { onProgress: () => {} })).failed, 0);
+    return operations;
+  };
+
+  it('gives the one a person renamed its own name back, and makes the new token a style of its own', async () => {
+    const low = shadow(px(2));
+    const high = shadow(px(8));
+    // Whichever comes first in the document.
+    for (const tokens of [{ fx: { low, high } }, { fx: { high, low } }]) {
+      const mock = createFigmaMock().install();
+      await sync({ fx: { low } });
+      const style = mock.styles('EFFECT')[0];
+      style.name = 'fx/high';
+
+      const operations = await sync(tokens);
+
+      assert.deepEqual(
+        operations.flatMap((op) => (op.kind === 'WARNING' ? [[op.path, op.message]] : [])),
+        [
+          [
+            'Demo.fx.low',
+            'The style of "Demo.fx.low" was renamed "fx/high" in Figma, the name of the style of "Demo.fx.high", so it is named "fx/low" again.',
+          ],
+        ],
+      );
+      assert.equal(style.name, 'fx/low');
+      assert.deepEqual(
+        mock.styles('EFFECT').map((held) => [held.name, stampOf(held)?.is.token]),
+        [
+          ['fx/low', 'Demo.fx.low'],
+          ['fx/high', 'Demo.fx.high'],
+        ],
+      );
+      assert.deepEqual(
+        (await plan(tokens)).operations.map((op) => op.kind === 'SKIP' && op.reason),
+        ['unchanged', 'unchanged'],
+      );
+    }
+  });
+
+  it('still adopts one whose token is gone', async () => {
+    const mock = createFigmaMock().install();
+    await sync({ fx: { low: shadow(px(2)) } });
+    const style = mock.styles('EFFECT')[0];
+    style.name = 'fx/high';
+
+    await sync({ fx: { high: shadow(px(8)) } });
+
+    assert.equal(mock.styles('EFFECT').length, 1);
+    assert.deepEqual(stampOf(style)?.is, { token: 'Demo.fx.high' });
+  });
+
+  it('does not bind a member to the variable of another token', async () => {
+    const mock = createFigmaMock().withCollection('Demo', ['default']).withVariable('Demo', 'pad', 'FLOAT', { default: 4 }).install();
+    stampAs(mock.variable('Demo', 'pad')!, 'Demo.gap');
+
+    const size = (value: number) => ({ $type: 'dimension', $value: px(value) });
+    const { operations } = await plan({ gap: size(4), pad: size(8), raised: shadow('{pad}') });
+
+    assert.deepEqual(
+      operations.flatMap((op) => (op.kind === 'CREATE_STYLE' ? [op.bindings] : [])),
+      [undefined],
+    );
+    assert.deepEqual(
+      operations.flatMap((op) => (op.kind === 'WARNING' ? [op.message] : [])),
+      ['"Demo.raised.blur" refers to "Demo.pad", which has no variable yet; sync variables first, then styles, to bind it.'],
+    );
+  });
+});
+
 describe('StyleSyncEngine — a member becomes a binding', () => {
   useFigmaMock();
 

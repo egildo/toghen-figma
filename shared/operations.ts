@@ -31,13 +31,13 @@ export type SkipCause =
   | 'copy'
   /** No variable or style holds a token of this type. */
   | 'unsupported-type'
-  /** The token's purpose asks for something a variable cannot hold: a list of scopes, an opacity. */
+  /** The token's purpose asks for something a variable cannot hold (a list of scopes, an opacity), or its name is another token's in its collection. */
   | 'refused-routing'
   /** The token's collection is one nothing may be written to: built by an earlier sync, or its default mode removed. */
   | 'closed-collection'
   /** A variable the token links to has another type, which Figma cannot change. */
   | 'type-conflict'
-  /** A value of the token no Figma variable can hold, in one context. */
+  /** A value of the token no Figma variable can hold, in one context, or a name another token's variable holds. */
   | 'cannot-write'
   /** A style the token's value cannot be built into. */
   | 'cannot-build'
@@ -125,6 +125,8 @@ export type Operation =
       kind: 'CREATE_STYLE';
       styleType: 'TEXT' | 'EFFECT' | 'PAINT';
       name: string;
+      /** The style of another token, renamed in Figma to this name: it is given its own `name` back before this one is made. */
+      frees?: { styleId: string; name: string };
       props: StyleProps;
       tokenPath: string;
       bindings?: StyleBinding[];

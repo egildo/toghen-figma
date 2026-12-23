@@ -675,7 +675,9 @@ export async function startFakeFigcraft(
         return { id };
       }
       case 'style.update':
-        style(params.style).value = params.value;
+        // Measured on 0.20.0 and 0.21.0: a name alone leaves the value. Two styles may share a name.
+        if (params.name !== undefined) style(params.style).name = params.name;
+        if (params.value !== undefined) style(params.style).value = params.value;
         return { ok: true };
       case 'style.bind': {
         const s = style(params.style);

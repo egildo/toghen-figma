@@ -9,6 +9,7 @@ import { flatMap } from '../utils/lists.js';
 import { isPlainObject } from '../utils/shardedData.js';
 import { editedFields, localStyles, reportOf, type StyleKind } from '../utils/tokenStamps.js';
 import { toEffectStyleProps, toPaintStyleProps, toTextStyleProps } from '../utils/figmaStyleAdapter.js';
+import { ownerOf } from '../utils/correspondence.js';
 import { figmaCollectionNameFor, resolveSumModes, snapshotModes, type SnapshotToken } from '../utils/resolverModes.js';
 import { closedBecause, standingOf } from '../utils/standing.js';
 import { buildSum } from '../utils/sum.js';
@@ -273,9 +274,9 @@ export class StyleSyncEngine {
    * member's variable is looked for in the collection its token lives in
    * (`utils/sum.ts`), by its stamp, else by name.
    *
-   * A style is found by its stamp, and by name only to adopt one: an adopted
-   * style is written whole, whatever its stamp says, since that receipt is not
-   * this token's. A stamped style whose fields Figma reports otherwise than the
+   * A style is found by its stamp, and by name only to adopt one, never one that
+   * is another token's: an adopted style is written whole, whatever its stamp
+   * says, since that receipt is not this token's. A stamped style whose fields Figma reports otherwise than the
    * receipt was changed in Figma: drift, kept and said unless `overwriteDrift`.
    */
   async buildPlan(
@@ -311,16 +312,17 @@ export class StyleSyncEngine {
     const sum = buildSum(resolver, collectionName, conversionMap);
     const standing = standingOf(sum, figmaIndex);
     // The head of the target's variables, as the variable plan links a token:
-    // its stamp first, then the name in the collection the variable lives in.
+    // its stamp first, then the name in the collection the variable lives in, unless that is another token's variable.
     const variableFor = (to: string): IndexedVariable | undefined => {
       const head = sum.tokenByPath.get(to)?.variables[0];
       if (!head) return undefined;
       const home = standing.get(head.collection);
       // A collection nothing may be written to (see `closedBecause`) is not bound to either.
       if (!home || closedBecause(home)) return undefined;
+      const named = home.existing && getIndexedVariableByCollectionAndName(figmaIndex, home.existing.id, head.name);
       return (
         figmaIndex.variablesByToken[head.key]?.find((stamped) => stamped.variableCollectionId === home.existing?.id) ??
-        (home.existing ? getIndexedVariableByCollectionAndName(figmaIndex, home.existing.id, head.name) : undefined)
+        (named && ownerOf(named, head.key, sum, figmaIndex) === undefined ? named : undefined)
       );
     };
 
@@ -425,7 +427,14 @@ export class StyleSyncEngine {
       );
 
       const stamped = styleIndex.byToken[keyOf(route.styleType, path)];
-      const found = stamped ?? styleIndex.byNameAndType[keyOf(route.styleType, styleName)];
+      const named = styleIndex.byNameAndType[keyOf(route.styleType, styleName)];
+      // The style of another token of the document, renamed in Figma to this one's name, is still that token's: this one gets its own.
+      const owner = named?.stamp?.is.token;
+      const owned =
+        owner !== undefined &&
+        styleIndex.byToken[keyOf(route.styleType, owner)] === named &&
+        conversionMap[snapshot.pathToToken.get(owner)?.type ?? '']?.styleType === route.styleType;
+      const found = stamped ?? (owned ? undefined : named);
       const styleId = found?.id;
       if (stamped) {
         const reported = reportOf(stamped.style);
@@ -465,10 +474,20 @@ export class StyleSyncEngine {
           changes: changedFields(reportOf(found.style), wantedOf(route.styleType, props, written)),
         });
       } else {
+        // Two styles of one name are ambiguous to a component file, so the other one takes its own name back first.
+        const frees =
+          owned && tokenPathToStyleName(owner) !== styleName ? { styleId: named.id, name: tokenPathToStyleName(owner) } : undefined;
+        if (frees)
+          operations.push({
+            kind: 'WARNING',
+            message: `The style of "${owner}" was renamed "${styleName}" in Figma, the name of the style of "${path}", so it is named "${frees.name}" again.`,
+            path: owner,
+          });
         operations.push({
           kind: 'CREATE_STYLE',
           styleType: route.styleType,
           name: styleName,
+          ...(frees ? { frees } : {}),
           props,
           tokenPath: path,
           ...(written.length > 0 ? { bindings: written } : {}),

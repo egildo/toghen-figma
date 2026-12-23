@@ -428,17 +428,20 @@ export function translate(op: Operation, held?: FcStyle): Translation {
         steps: [{ command: 'variable.update', params: { variable: op.variableId, codeSyntax: { [op.platform]: op.value } } }],
         idOf: fixed(op.variableId),
       };
-    case 'CREATE_STYLE':
+    case 'CREATE_STYLE': {
+      const freed = op.frees ? [{ command: 'style.update', params: { style: op.frees.styleId, name: op.frees.name } }] : [];
       return {
         steps: [
+          ...freed,
           {
             command: 'style.create',
             params: { type: op.styleType.toLowerCase(), name: op.name, value: styleValue(op.styleType, op.props) },
           },
-          ...binds({ $step: 0 }, op.styleType, op.bindings),
+          ...binds({ $step: freed.length }, op.styleType, op.bindings),
         ],
-        idOf: idAt(0),
+        idOf: idAt(freed.length),
       };
+    }
     case 'UPDATE_STYLE': {
       if (!held) throw new Error(`Style not found: ${op.styleId}`);
       const styleType = held.type.toUpperCase() as 'TEXT' | 'EFFECT' | 'PAINT';

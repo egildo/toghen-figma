@@ -585,7 +585,7 @@ Operations are the atomic units of work executed by the `BatchRunner` and `Opera
 | `DELETE_MODE` | Delete a mode its modifier no longer has (`removeMode`); planned only when the request allows breaking, last in the plan, after every value is written. Refuses the collection's first (default) mode | `collectionId`, `modeId` |
 | `BREAKING` | A row that runs nothing (`moved` marks a variable move, `"checkbox/background" moves from "Demo" to "state"; the old variable is removed.`): a step that would lose something in Figma, listed whether or not the plan carries it. The batch runner treats it like a warning; the summary counts it as `breaking` | — |
 | `SET_CODE_SYNTAX` | Write a variable's web code syntax, `var(<name>)`, the name from lib's `cssPropertyName` (a chain link's from the CSS link rule); on every created variable, and on an existing one that lacks it. Not counted in the plan summary | `variableId` |
-| `RENAME_VARIABLE` | Give an existing variable the name the document now gives its token, when the value is unchanged but the name is not (the collection-prefixed name of an earlier sync, say). Counted as `renames` | `variableId` |
+| `RENAME_VARIABLE` | Give an existing variable the name the document now gives its token, when the value is unchanged but the name is not (the collection-prefixed name of an earlier sync, say). Every one runs before the first `CREATE_VARIABLE`, which may take the name it frees. Counted as `renames` | `variableId` |
 | `STAMP` | `{ target: 'variable' \| 'style', id, path }`: write the stamp of a variable or style Toghen wrote that moved (its stamp names another id) again, with the object's own id, and change nothing else. Planned, in the variable and the style plan, only where nothing else the plan writes to the object stamps it. Counted as `updates` | — |
 
 
@@ -622,7 +622,7 @@ Why, and the rules in full, are in [specs.md](./specs.md#variables-per-modifier-
 
 | Operation | Description |
 |---|---|
-| `CREATE_STYLE` | Create a new text, effect, or paint style; optional `bindings` bind its fields to existing variables |
+| `CREATE_STYLE` | Create a new text, effect, or paint style; optional `bindings` bind its fields to existing variables. `frees`, `{ styleId, name }`, is the style of another token that a person renamed to this one's name: it is given its own `name` back first, and a `WARNING` on its token says so |
 | `UPDATE_STYLE` | Update an existing style's properties; a text style's bindable fields are unbound first, then optional `bindings` are made. `changes` names the fields that differ, for `--verbose` |
 
 `bindings` is `Array<{ field: string; variableId: string; index?: number }>`, beside `props`, which still carry every resolved value. `field` is a `VariableBindableTextField`, or a `VariableBindableEffectField` on effect layer `index`. Every `variableId` is a real Figma id, never symbolic: a style plan binds only to variables that already exist. When a variable is missing at execute time, the operation fails before the style is touched.
@@ -678,10 +678,10 @@ Never executed. They carry the plan's findings to the UI.
 | `drifted` | both | Figma holds something else than the last sync wrote, a local edit left alone: `drifted`, with its `message` | `drifted` |
 | `copy` | both | a person's copy of a variable or style the sync wrote (reported) | `copies` |
 | `unsupported-type` | both | no variable or style holds a token of this type: `"<path>": unsupported token type <type>`, `none` for a token with no type | `unsupported type` |
-| `refused-routing` | variables | the token's purpose asks for what a variable cannot hold, a list of scopes or an opacity (reported) | `refused` |
+| `refused-routing` | variables | the token's purpose asks for what a variable cannot hold, a list of scopes or an opacity; or its name in its collection is an earlier token's (reported): `"<path>" and "<other>" are both "<name>" in the collection "<collection>", which holds one variable of a name; "<path>" is skipped. Rename one of them.` | `refused` |
 | `closed-collection` | variables | the token's collection is one nothing may be written to: `"<path>" is not written: <why>` | `in a closed collection` |
 | `type-conflict` | variables | `"<path>" is not written: a variable it links to has another type` | `type conflict` |
-| `cannot-write` | variables | a value no Figma variable can hold, one row per context: `"<path>" cannot be written in <collection> / <mode>: <why>` | `cannot be written` |
+| `cannot-write` | variables | a value no Figma variable can hold, one row per context: `"<path>" cannot be written in <collection> / <mode>: <why>`; or the variable of another token, which is skipped and so not renamed back, holds its name: `"<path>" is not written: its name is held by the variable of another token`, after a `WARNING` that names both | `cannot be written` |
 | `cannot-build` | styles | a style the token's value cannot be built into: `"<path>" cannot be built in <mode>: <why>` | `cannot be built` |
 | `no-font` | styles | a text style whose stack names no family Figma lists (reported) | `no font` |
 | `font-not-loaded` | styles, at execute | a family listed and then not loaded (reported) | `font not loaded` |
@@ -714,7 +714,7 @@ Drift is a field Figma reports otherwise than right after Toghen wrote it: its h
 
 Where Figma reports what the stamp says, it holds exactly what was written, and the plan compares the document with it: a variable's mode by `figmaValuesEqual()`, a style by every field it writes, both with float32's relative tolerance. It writes where they disagree.
 
-A receipt counts only for the object it is on, and only for one found by its stamp: a variable or style adopted by name is written whole, and so is a mode Figma holds no value in. The first write under a token to an object stamped for another starts its stamp again.
+A receipt counts only for the object it is on, and only for one found by its stamp: a variable or style adopted by name is written whole, and so is a mode Figma holds no value in. The variable or style another token of the document is linked to is never adopted ([specs](./specs.md#sync-state-persistence)). The first write under a token to an object stamped for another starts its stamp again.
 
 Scopes drift the same way. The stamp holds a receipt for the scopes Figma reported after Toghen wrote them, sorted, since Figma stores them in an order of its own. Figma's as the receipt says: rewritten where the plan's differ. Figma's otherwise: kept, and the path's drift message says `The scopes were changed in Figma since the last sync (Figma holds …; the document asks for …). They are left alone rather than overwritten; pass --overwrite-drift to write the document's scopes.` No receipt for them: rewritten when Figma holds `ALL_SCOPES` (or `LETTER_SPACING` for a `letterSpacing` token), what older Toghen wrote; anything else counts as drift.
 

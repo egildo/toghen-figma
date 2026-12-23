@@ -47,27 +47,32 @@ export interface PlanOptions {
 export type VariablePlan = SyncPlan;
 
 /**
- * Moves every `SET_VARIABLE_VALUE` after every `CREATE_VARIABLE`, keeping each
- * group's order.
+ * Moves every `SET_VARIABLE_VALUE` after every `CREATE_VARIABLE`, and every
+ * `RENAME_VARIABLE` before the first, keeping each group's order.
  *
  * Paths are planned in document order, so an alias can be planned before the
  * variable it points at is created, and the runner resolves a symbolic id only
- * once its producer has run. A stable partition is all that fixes: the one
- * dependency between those two kinds is set-after-create, and everything else
- * stays where document order put it. A general sort would reorder rows for no
- * dependency at all.
+ * once its producer has run. A new variable may take the name a person gave
+ * another token's, which Figma refuses until that one is renamed back. A stable
+ * partition is all that fixes: those are the two dependencies between the kinds,
+ * and everything else stays where document order put it. A general sort would
+ * reorder rows for no dependency at all.
  */
 function createsBeforeSets(operations: Operation[]): Operation[] {
   const sets = operations.filter((op) => op.kind === 'SET_VARIABLE_VALUE');
   const rest = operations.filter((op) => op.kind !== 'SET_VARIABLE_VALUE');
 
-  let lastCreate = -1;
-  rest.forEach((op, index) => {
+  const firstCreate = rest.findIndex((op) => op.kind === 'CREATE_VARIABLE');
+  if (firstCreate < 0) return operations;
+  const renames = rest.slice(firstCreate).filter((op) => op.kind === 'RENAME_VARIABLE');
+  const others = rest.slice(firstCreate).filter((op) => op.kind !== 'RENAME_VARIABLE');
+
+  let lastCreate = 0;
+  others.forEach((op, index) => {
     if (op.kind === 'CREATE_VARIABLE') lastCreate = index;
   });
-  if (lastCreate < 0) return operations;
 
-  return [...rest.slice(0, lastCreate + 1), ...sets, ...rest.slice(lastCreate + 1)];
+  return [...rest.slice(0, firstCreate), ...renames, ...others.slice(0, lastCreate + 1), ...sets, ...others.slice(lastCreate + 1)];
 }
 
 function scopesOperation(variableId: string, scopes: VariableScope[], path: string): Operation {
@@ -295,11 +300,12 @@ export class VariableSyncEngine {
       if (refused && refused.link.action === 'refuse') {
         operations.push({ kind: 'WARNING', message: refused.link.reason, path });
         const closed = closedBecause(standing.get(refused.collection) as CollectionStanding);
+        const held = refused.link.held;
         operations.push({
           kind: 'SKIP',
-          reason: `"${path}" is not written: ${closed?.skip ?? 'a variable it links to has another type'}`,
+          reason: `"${path}" is not written: ${closed?.skip ?? (held ? 'its name is held by the variable of another token' : 'a variable it links to has another type')}`,
           path,
-          cause: closed ? 'closed-collection' : 'type-conflict',
+          cause: closed ? 'closed-collection' : held ? 'cannot-write' : 'type-conflict',
         });
         continue;
       }

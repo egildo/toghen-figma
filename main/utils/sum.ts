@@ -338,6 +338,21 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
   };
   const warnings = assignPurposes({ collection, ds, baseName, tokens: folded.tokens, partsOf, declared, referrers, typeOf });
 
+  // A path's dots and a key's slashes both become `/`, so two tokens can ask one collection for one name, which it holds once.
+  const byName = new Map<string, string>();
+  for (const token of folded.tokens) {
+    const nameOf = (variable: SumVariable) => `"${variable.name}" in the collection "${variable.collection}"`;
+    const same = token.variables.find((variable) => byName.has(nameOf(variable)));
+    if (same) {
+      const reason =
+        `"${token.path}" and "${byName.get(nameOf(same))}" are both ${nameOf(same)}, which holds one variable of a name; ` +
+        `"${token.path}" is skipped. Rename one of them.`;
+      token.routing = { kind: 'refused', reason, skip: true };
+      token.variables = [];
+    }
+    for (const variable of token.variables) byName.set(nameOf(variable), token.path);
+  }
+
   for (const token of folded.tokens) {
     tokenByPath.set(token.path, token);
     for (const variable of token.variables) variableByKey.set(variable.key, variable);

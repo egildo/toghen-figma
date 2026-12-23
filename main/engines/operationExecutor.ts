@@ -374,6 +374,11 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
 
     case 'CREATE_STYLE': {
       const bound = await variablesFor(op.bindings);
+      if (op.frees) {
+        const holder = await figma.getStyleByIdAsync(op.frees.styleId);
+        if (!holder) throw new Error(`Style not found: ${op.frees.styleId}`);
+        holder.name = op.frees.name;
+      }
       const style = (() => {
         switch (op.styleType) {
           case 'TEXT':
