@@ -2483,3 +2483,21 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Not measured:** Figma itself, and the running FigCraft app.
 
 **Closes:** the first and the third *Noticed, not fixed* lines of the entry above.
+
+## A computed value wrong only where two modifiers act together is said (24 December 2026)
+
+**Status:** decided by Egildo and built, not released. Tight points `u` at `v`, night changes `v`, and `pad` is `calc({u} * 2)`: neither context alone changes `pad`, both together do, and no collection has a mode for the two. The variable was written with no warning.
+
+**Now:** the warning a computed value already had names the pair: `"ds.pad" is computed from "ds.u", which has another value in theme=night with density=tight. The variable keeps the value computed at the defaults there.` It gives no way out, since writing the token again in either context would not give the value there. So does the sentence at the end of the warning of a reference written as its value.
+
+**Two warnings change their words.** Where the token's cell is for `theme=night` and tight changes the source only beside night, the warning named `density=tight` alone, where the source has its usual value. It names the two.
+
+**Also found, and closed:** a cell of an earlier modifier that a later modifier's default covers and its other context uncovers had no warning at all, because the search for the source started from the covering definition. It starts from the cell's own.
+
+**What is asked.** Only pairs of the modifiers lib says the token depends on, and only where what the cell refers to has another value in the pair; the values are shared between tokens. No product of all the contexts is walked.
+
+**Measured:** 43,513 random documents of two or three modifiers, against lib: no value wrong at one context or at two without a warning, where 11,972 with the released code had 1616 such values. A document with some 1800 tokens, 300 of them computed, and seven modifiers of 2 to 10 contexts: the sum took 1.1 s before and 1.4 s after where each computed token has two sources and 258 warnings are due, and 1.8 s before and 3.2 s after where each has seven and 300 are. At worst, seven sources that every context changes and a product with zero that never does, 1.8 s and 6.2 s.
+
+**Not covered:** a value that only three contexts together change, 153 of the 43,933 wrong values met at three contexts in 29,755 of those documents, is written with no warning. In a chain, a pair can be named where a third modifier's default hides the wrong value, and one pair in some 8500 was named where the value was right.
+
+**Not measured:** Figma itself, and FigCraft. Only warnings change, and no value written does.

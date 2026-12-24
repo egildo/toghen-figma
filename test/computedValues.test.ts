@@ -5,7 +5,7 @@
  * Synthetic tokens in the W3C structured shapes, the Figma mock.
  */
 
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeColorToSRGB01, Resolver, type ResolverDocument } from '@toghen/lib';
 import { VariableSyncEngine } from '../main/engines/variableSyncEngine.js';
@@ -406,7 +406,8 @@ describe('a value computed from a token that a context changes', () => {
       },
     });
     assert.deepEqual(found, [
-      '"Demo.pad" is computed from "Demo.u", which has another value in density=tight. The variable keeps the value computed at the defaults there.',
+      '"Demo.pad" is computed from "Demo.u", which has another value in theme=night with density=tight. ' +
+        'The variable keeps the value computed at the defaults there.',
     ]);
   });
 
@@ -504,7 +505,8 @@ describe('a value computed from a token that a context changes', () => {
       'the source has another value only beside the context that computes the token',
       { u: px(1), v: px(1), pad: px(3) },
       { theme: { light: {}, night: { v: px(5), pad: twice('u') } }, brand: { a: {}, b: { u: { $type: 'dimension', $value: '{v}' } } } },
-      '"Demo.pad" is computed from "Demo.u", which has another value in brand=b. The variable keeps the value computed at the defaults there.',
+      '"Demo.pad" is computed from "Demo.u", which has another value in theme=night with brand=b. The variable keeps the value computed at ' +
+        'the defaults there.',
     ],
     [
       'one of its contexts can write the token again and another cannot',
@@ -514,21 +516,126 @@ describe('a value computed from a token that a context changes', () => {
         `${again}brand=b.`,
     ],
   ];
+  /** The parts of a document with these tokens and modifiers, a modifier's first context its default. */
+  const madeOf = (base: object, contexts: Record<string, Record<string, object>>) => ({
+    sets: { base: { sources: [base] } },
+    modifiers: Object.fromEntries(
+      Object.entries(contexts).map(([name, of]) => [
+        name,
+        {
+          default: Object.keys(of)[0],
+          contexts: Object.fromEntries(Object.entries(of).map(([context, tokens]) => [context, [tokens]])),
+        },
+      ]),
+    ),
+    resolutionOrder: [{ $ref: '#/sets/base' }, ...Object.keys(contexts).map((name) => ({ $ref: `#/modifiers/${name}` }))],
+  });
   for (const [what, base, contexts, message] of combined)
     it(`is said where another modifier defines the token too, with the way out only where it is one: ${what}`, async () => {
-      const found = await warnings({
-        sets: { base: { sources: [base] } },
-        modifiers: Object.fromEntries(
-          Object.entries(contexts).map(([name, of]) => [
-            name,
-            {
-              default: Object.keys(of)[0],
-              contexts: Object.fromEntries(Object.entries(of).map(([context, tokens]) => [context, [tokens]])),
-            },
-          ]),
-        ),
-        resolutionOrder: [{ $ref: '#/sets/base' }, ...Object.keys(contexts).map((name) => ({ $ref: `#/modifiers/${name}` }))],
-      });
-      assert.deepEqual(found, [message]);
+      assert.deepEqual(await warnings(madeOf(base, contexts)), [message]);
     });
+
+  const V = { $type: 'dimension', $value: '{v}' };
+  const jointly = (source: string, where: string) =>
+    `"Demo.pad" is computed from "Demo.${source}", which has another value in ${where}. The variable keeps the value computed at the defaults there.`;
+  const together: Array<[what: string, base: object, modifiers: Record<string, Record<string, object>>, messages: string[]]> = [
+    [
+      'neither context changes it alone',
+      { u: px(1), v: px(1), pad: twice('u') },
+      { theme: { light: {}, night: { v: px(5) }, dusk: {} }, density: { roomy: {}, tight: { u: V } } },
+      [jointly('u', 'theme=night with density=tight')],
+    ],
+    [
+      'the two contexts both write the token',
+      { u: px(1), pad: px(3) },
+      { density: { roomy: {}, tight: { u: px(5), pad: px(9) } }, theme: { light: {}, night: { pad: twice('u') } } },
+      [jointly('u', 'density=tight with theme=night')],
+    ],
+    [
+      'the default of a later modifier covers the token, and its other context does not',
+      { u: px(1), pad: px(3) },
+      { density: { roomy: {}, tight: { pad: twice('u') } }, theme: { light: { pad: px(9) }, night: { u: px(5) } } },
+      [jointly('u', 'theme=night')],
+    ],
+    [
+      'it lives in the collection of a third',
+      { u: px(1), v: px(1), w: px(3), pad: { $type: 'dimension', $value: 'calc({u} * 2 + {w})' } },
+      { size: { m: {}, l: { w: px(4), pad: px(8) } }, theme: { light: {}, night: { v: px(5) } }, density: { roomy: {}, tight: { u: V } } },
+      [jointly('u', 'theme=night with density=tight')],
+    ],
+    [
+      'the two give the value it has already',
+      { u: px(1), v: px(1), w: px(2), pad: { $type: 'dimension', $value: 'calc({u} * {n})' }, n: { $type: 'number', $value: 2 } },
+      { theme: { light: {}, night: { v: px(1), w: px(7) } }, density: { roomy: {}, tight: { u: V } } },
+      [],
+    ],
+    [
+      'a later context writes the token, and Figma shows that',
+      { u: px(1), v: px(1), pad: twice('u') },
+      { density: { roomy: {}, tight: { u: V } }, theme: { light: {}, night: { v: px(5), pad: px(10) } } },
+      [],
+    ],
+    [
+      'the default of a later modifier covers it',
+      { u: px(1), v: px(1), pad: px(1) },
+      {
+        density: { roomy: { pad: twice('u') }, tight: { u: V, pad: px(2) } },
+        size: { m: {}, l: { u: V } },
+        theme: { light: {}, night: { v: px(5) } },
+        brand: { a: { pad: px(3) }, b: {} },
+      },
+      [],
+    ],
+  ];
+  for (const [what, base, contexts, messages] of together)
+    it(`names the combination where only two contexts together change it, and nothing where the value is right: ${what}`, async () => {
+      assert.deepEqual(await warnings(madeOf(base, contexts)), messages);
+    });
+
+  it('says it of a reference written as its value too', async () => {
+    createFigmaMock().install();
+    const text = (value: string) => ({ $type: 'string', $value: value });
+    const pad = { $type: 'dimension', $value: '{u}' };
+    const operations = await planOf({
+      ...document,
+      ...madeOf(
+        { u: text('8px'), v: text('8px'), pad },
+        { theme: { light: {}, night: { v: text('9px') } }, density: { roomy: {}, tight: { u: text('{v}') } } },
+      ),
+    });
+    assert.deepEqual(
+      operations.flatMap((op) => (op.kind === 'WARNING' && op.path === 'Demo.pad' ? [op.message] : [])),
+      [
+        '"Demo.pad" refers to "Demo.u", but they become different variable types (FLOAT, STRING), so the value is written instead of an ' +
+          'alias. The document gives it another value in theme=night with density=tight.',
+      ],
+    );
+  });
+
+  it('asks only of the modifiers the token depends on', async () => {
+    const others = Object.fromEntries(
+      Array.from({ length: 8 }, (_, i) => [
+        `m${i}`,
+        Object.fromEntries(Array.from({ length: 8 }, (_, k) => [`c${k}`, { [`other${i}`]: px(k) }])),
+      ]),
+    );
+    const asked = mock.method(Resolver.prototype, 'valueAt');
+    try {
+      const found = await warnings(
+        madeOf(
+          { u: px(1), v: px(1), pad: twice('u'), ...Object.fromEntries(Object.keys(others).map((_, i) => [`other${i}`, px(0)])) },
+          { ...others, theme: { light: {}, night: { v: px(5) } }, density: { roomy: {}, tight: { u: V } } },
+        ),
+      );
+      assert.equal(found.length, 1);
+      const pairs = new Set(
+        asked.mock.calls
+          .map(({ arguments: [, input] }) => Object.keys(input ?? {}))
+          .flatMap((names) => (names.length > 1 ? [names.join()] : [])),
+      );
+      assert.deepEqual([...pairs], ['theme,density']);
+    } finally {
+      asked.mock.restore();
+    }
+  });
 });
