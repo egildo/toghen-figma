@@ -4,7 +4,29 @@
 > For user tutorials, see [guide.md](./guide.md).
 > For architecture and internals, see [specs.md](./specs.md).
 > For the message protocol, see [reference.md](./reference.md).
-> What each area of the screen is for is in [ux-map.md](./ux-map.md); the rules that bind every change are in [ux-rulebook.md](./ux-rulebook.md). Read those before moving anything.
+> What each area of the screen is for is in [ux-map.md](./ux-map.md); the rules that bind every change are in [ux-rulebook.md](./ux-rulebook.md). Read those before moving anything. A mark such as (R5) names the rule of that number in the rulebook.
+
+- [Design Principles](#design-principles)
+- [The shell](#the-shell)
+- [The window](#the-window)
+- [The five panes](#the-five-panes)
+  - [Load](#load)
+  - [Sync](#sync)
+  - [Tokens](#tokens)
+  - [Apply](#apply)
+  - [Build](#build)
+- [The result surface](#the-result-surface)
+- [The drift popover](#the-drift-popover)
+- [The inner design system](#the-inner-design-system)
+  - [The build step](#the-build-step)
+  - [What the fonts cost](#what-the-fonts-cost)
+- [Vocabularies](#vocabularies)
+  - [Dots](#dots)
+  - [Glyphs](#glyphs)
+- [Components](#components)
+- [State](#state)
+- [The preview page](#the-preview-page)
+- [File reference](#file-reference)
 
 ---
 
@@ -29,9 +51,9 @@
    `--figma-color-*` variables. Light and dark are the two contexts of a
    `theme` modifier in that document; Figma's choice of theme only selects
    between them, through the `figma-light` or `figma-dark` class it puts on
-   `<html>` because the window is shown with `themeColors: true`. Mapping onto
-   Figma's variables gave the screen no way to say "drift" or "a sunken ground"
-   in both themes, and the plugin is a Toghen consumer like any other.
+   `<html>` because the window is shown with `themeColors: true`.
+
+   Mapping onto Figma's variables gave the screen no way to say "drift" or "a sunken ground" in both themes, and the plugin is a Toghen consumer like any other.
 
 ---
 
@@ -56,16 +78,9 @@ grip. Every element draws itself from the state; `render(state)` hands the
 state to each and decides only which pane is in front. A pane behind is not
 drawn until it comes forward.
 
-**The result surface is shared.** Every command from every pane reports into
-it, rendered once (R2). Its label is permanently "Results"; what produced the
-contents is said beside it, with the time (`build plan · Stepper · 10:02`),
-and `from the command line` when the command line asked (R6). Its height is
-relative to the window, `44vh` and `62vh` once there are rows; dragging the
-splitter, or Up and Down on it, writes `--results-height` inline, which beats
-both, so a size someone chose is never overridden by a later result. The
-splitter is a separator the keyboard reaches, and says how much of the window
-the surface takes. The bar's toggle is a button holding the chevron, the name
-and the source; the count chips sit beside it, not inside it.
+**The result surface is shared.** Every command from every pane reports into it, rendered once (R2). Its label is permanently "Results"; what produced the contents is said beside it, with the time (`build plan · Stepper · 10:02`), and `from the command line` when the command line asked (R6). The bar's toggle is a button holding the chevron, the name and the source; the count chips sit beside it, not inside it.
+
+Its height is relative to the window, `44vh` and `62vh` once there are rows. Dragging the splitter, or Up and Down on it, writes `--results-height` inline, which beats both, so a size someone chose is never overridden by a later result. The splitter is a separator the keyboard reaches, and says how much of the window the surface takes.
 
 **The status bar is the plugin's own condition**, one line: on the left the
 busy dot and the word (`idle`, `running`, `error`) with any error; on the
@@ -107,18 +122,9 @@ Build is in front, since it needs no document.
 What the design system is made of: the files it reads and how they combine.
 Two states, and they look different (R8).
 
-**Nothing loaded.** A placeholder identity card, then one way in: drop a
-resolver document or token files on the dashed row or choose them (several at
-once), or **Choose a folder…**, or load one of the documents loaded before. A
-folder pick gives each file its path inside the folder, and that path is what
-the core reads by, so a resolver document's `$ref`s to sibling folders
-resolve; only its `.json` files are kept, in the order of their paths. When the
-file's variables or styles carry a sync's stamps, an information callout names
-whose they are (the leading segment of the tokens they name, which is the
-synced document's name) and how many, with **Load it**, which opens the
-picker. A recent whose name matches theirs says "this file's record" instead of
-its date. The Source card at the foot holds the command line's code field,
-because the command line is how a document may also arrive.
+**Nothing loaded.** A placeholder identity card, then one way in: drop a resolver document or token files on the dashed row or choose them (several at once), or **Choose a folder…**, or load one of the documents loaded before. A folder pick gives each file its path inside the folder, and that path is what the core reads by, so a resolver document's `$ref`s to sibling folders resolve; only its `.json` files are kept, in the order of their paths.
+
+When the file's variables or styles carry a sync's stamps, an information callout names whose they are (the leading segment of the tokens they name, which is the synced document's name) and how many, with **Load it**, which opens the picker. A recent whose name matches theirs says "this file's record" instead of its date. The Source card at the foot holds the command line's code field, because the command line is how a document may also arrive.
 
 **Picking does not load.** What was picked waits in a *To load* card, with
 **Load** beside what it needs (R3, R10):
@@ -172,40 +178,23 @@ The state of the design system in this file, and the commands that act on the
 whole of it. Needs a document: its tab is inert with nothing loaded. Reading
 down:
 
-- **Identity:** a monogram (initials from the first two words, a hue from a
-  hash of the name, the one colour computed rather than taken from a token),
-  the name, the version the system declares for itself, when this window saw
-  it load, the description, and counters for tokens, modifiers and modes,
-  styles and kept templates.
-- **In this Figma file:** the sync line, `Written by a sync · 43 of 45
-  recorded`, and a drift note borrowed from the checks that looked, each named
-  (R11): a variable plan and the Tokens pane compare the variables, so of those
-  two the more recent answers; a style plan compares the styles, so it answers
-  beside them, and the one that found drift wins. A style plan alone that found
-  none says `no drift in styles`, and a last look that tokens have left, because the document changed, says what drifted and never that nothing did. Below it one row per collection the document
-  would build: the base collection first, then one per modifier, then one per
-  folded part axis, named after the axis (see
-  [Parts](./specs.md#parts-axes-from-subgroups-folded-into-modes-or-one-variable-each)).
-  A modifier's row says *modifier* after its name and a part axis's says *part
-  axis*, from the payload's `modifier` and `axis`; the base collection's says
-  nothing more. Each row sits beside what Figma holds of it by name: the modes,
-  the variable count (`22 / 23` where Figma has fewer, `0 / 4` and *not in
-  Figma* where it has none), and the worst dot of its tokens from the last look,
-  each the dot the Tokens pane draws for it, so an adopted or uninspected token
-  counts as not looked at; or the grey ring when nothing has looked, or when
-  tokens have left the last look because the document changed (R16). A
-  last row counts the style tokens. It always reads *not compared*, with the
-  grey ring: the Tokens pane's look compares variables alone, and what a style
-  plan found is said in the sync line. The label row says when the collections
-  were read and, once somebody has looked, when the tokens were inspected
-  (`looked 11:33 · tokens inspected 11:31`): the counts are of the first, the
-  dots of the second (R15).
-- **Sync:** Variables and Styles, Plan and Execute each; Export with one
-  context picker per modifier that has more than one context, each starting at
-  the modifier's default, again with each document loaded, and on screen before
-  Export runs (R10), and `$extensions`. The pickers come from the document's
-  modifiers; a part axis has no picker, and needs none: the export writes the
-  document's own tokens, every part's among them, whatever the sync folded.
+**Identity.** A monogram (initials from the first two words, a hue from a hash of the name, the one colour computed rather than taken from a token), the name, the version the system declares for itself, when this window saw it load, the description, and counters for tokens, modifiers and modes, styles and kept templates.
+
+**In this Figma file.** First the sync line, `Written by a sync · 43 of 45 recorded`, with a drift note borrowed from the checks that looked, each named with its time (R11):
+
+- A variable plan and the Tokens pane both compare the variables, so of those two the more recent answers.
+- A style plan compares the styles, so it answers beside them. The one that found drift wins; when both did, their counts are added.
+- A style plan alone that found none says `no drift in styles`.
+- A last look that tokens have left, because the document changed, says what drifted and never that nothing did.
+
+Below it, one row per collection the document would build: the base collection first, then one per modifier, then one per folded part axis, named after the axis (see [Parts](./specs.md#parts-axes-from-subgroups-folded-into-modes-or-one-variable-each)). A modifier's row says *modifier* after its name and a part axis's says *part axis*, from the payload's `modifier` and `axis`; the base collection's says nothing more. Then come the modes the document gives it, and what Figma holds of it by name:
+
+- **The variable count:** `22 / 23` where Figma has fewer, `0 / 4` and *not in Figma* where it has none. Until the file's collections are read, the count is the document's, and its tooltip says so.
+- **The worst dot of its tokens** from the last look, each the dot the Tokens pane draws for it, so an adopted or uninspected token counts as not looked at. It is the grey ring when nothing has looked; when tokens have left the last look, because the document changed, it is the grey ring or a worse dot, never silence (R16).
+
+A last row counts the style tokens. It always reads *not compared*, with the grey ring: the Tokens pane's look compares variables alone, and what a style plan found is said in the sync line. The label row says when the collections were read and, once somebody has looked, when the tokens were inspected (`looked 11:33 · tokens inspected 11:31`): the counts are of the first, the dots of the second (R15).
+
+**Sync.** Variables and Styles, Plan and Execute each, then Export with `$extensions`. Export has one context picker per modifier that has more than one context, on screen before it runs (R10), each starting at the modifier's default, again with each document loaded. The pickers come from the document's modifiers; a part axis has no picker, and needs none: the export writes the document's own tokens, every part's among them, whatever the sync folded.
 
 ### Tokens
 
@@ -218,7 +207,7 @@ survives every run, so it may be older than the file, and its time says so: a
 run looks again only with the pane in front, and the old picture stays until the
 answer. A component build does not look again. Another document clears it.
 
-The document that is loaded, loaded again, from the screen or by the command line, keeps the picture with its time, and what is open in it. A token that changed in the document since, or that refers, at any distance, to one that did, leaves the picture and reads *not inspected*, so an old value never stands beside the new one. With **Differences** on and none to show, the pane then says `Nothing differs among the tokens inspected.` The others are as they were at that time. With the pane in front the load looks again, as a run does.
+The same document loaded again, from the screen or by the command line, keeps the picture with its time, and what is open in it. A token that changed in the document since, or that refers, at any distance, to one that did, leaves the picture and reads *not inspected*, so an old value never stands beside the new one. With **Differences** on and none to show, the pane then says `Nothing differs among the tokens inspected.` The others are as they were at that time. With the pane in front the load looks again, as a run does.
 
 The header holds the search (path or value), the **Differences** filter and
 the look-again button, then the counts: total, drifted, absent, not inspected.
@@ -240,20 +229,21 @@ default mode's value, the dot. A group row: its count and the worst dot of what
 it holds; a group with tokens nothing compared says how many in its band and
 its tooltip, never folding them into the quiet ones (R16).
 
-The **detail** opens in place under its row in a narrow window, and as a panel
-to the right in a wide one: panel when two columns and 300px of panel fit. Both
-have the sunken ground; the chosen row's tint is for its line alone. It
-holds a one-sentence callout when the token is not current, the table
-of modes (document beside Figma, swatches, the drifted value in amber), and
-the edges: the variable it lives in, what it points to and what points to it
-(each a link that moves the browser there), its CSS name,
-and how many layers on this page are bound to it (*could not count* when the
-count failed, until the next look; *no variable to be bound to* for a token that has none, such as a folded part; *not looked* when nothing has looked, or when tokens have left the last look and it does not hold this one). The count is asked again after a run, a
-component build and a change of page. Then **Select bound layers**,
-**Copy path**, and the words "revert needs a pin", since putting a value back
-needs the pin model, which is not built (R8: no dead button). Narrow, when the
-parent column has become a spine, the groups beside the open one are listed
-under it.
+The **detail** opens in place under its row in a narrow window, and as a panel to the right in a wide one: panel when two columns and 300px of panel fit. Both have the sunken ground; the chosen row's tint is for its line alone. Narrow, when the parent column has become a spine, the groups beside the open one are listed under it. The detail holds, reading down:
+
+- a one-sentence callout when the token is not current;
+- the table of modes: document beside Figma, swatches, the drifted value in amber;
+- the edges: the variable it lives in, what it points to and what points to it (each a link that moves the browser there), its CSS name, and how many layers on this page are bound to it;
+- **Select bound layers**, **Copy path**, and the words "revert needs a pin", since putting a value back needs the pin model, which is not built (R8: no dead button).
+
+The count of bound layers is asked again after a run, a new look, a component build and a change of page. Where there is no count, the edge says why:
+
+| Words | When |
+|---|---|
+| *counting…* | the count is asked and not answered yet |
+| *could not count* | the count failed; it says so until one of the events above asks for it again |
+| *no variable to be bound to* | the token has none, such as a folded part |
+| *not looked* | nothing has looked, or tokens have left the last look and it does not hold this one |
 
 A token that agrees while something it points to, at any distance, has drifted
 carries the amber ring: *drift upstream*.
@@ -266,43 +256,24 @@ chooses the layers, for the rows and for every command in the pane; the token
 query chooses the tokens. The query is over tokens, never layer names: the
 selection already says which layers.
 
-With nothing selected: one sentence and the scope control, above the same two
-cards of commands. Otherwise a header naming the layer (or `n layers`, and "built from *file*" when a kept template
-built its set), the counts (bound, drifted, plain), when the tokens were inspected, which is
-what the dots go by, and when the layers were read. Then a
-band per layer and a row per field the field table lists for the layer's kind
-(`READ_SELECTION_BINDINGS`' `fields`), named as the table names it: the template
-glyph when the template's file sets that field, then either the token it is bound
-to (a link into Tokens), its swatch, a note (the contexts in which the token
-differs, the template that declares it, "yours, not in the file", or the value)
-and the dot from the Tokens pane's last look; or *plain* and what it holds. A
-variable that carries no token's stamp is named as Figma names it, with *not in
-the record* and the grey ring. A
-value Apply wrote is plain too: Apply writes no stamp, so nothing on the layer
-says it came from a token, and the row says only what it can see (R11). A plain
-row shows **Bind *token*** when the loaded conventions would bind it: that plans
-the one binding and executes it, and both reports go to the result surface (R2).
-The pane acts from a standing picture only through the surface, which R15
-allows. A property the conventions read that has no field row keeps a row of its
-own, so its Bind is not lost. After any run, the pane in front reads its layers
-again, a command line's run of files once, at its end; and with the scope on
-Page, after a change of page.
+With nothing selected: one sentence and the scope control, above the same two cards of commands. Otherwise a header: the layer's name (or `n layers`, and "built from *file*" when a kept template built its set), the counts (bound, drifted, plain), when the tokens were inspected, which is what the dots go by, and when the layers were read. Then a band per layer and a row per field the field table lists for the layer's kind (`READ_SELECTION_BINDINGS`' `fields`), named as the table names it, with the template glyph when the template's file sets that field. A row is one of two:
 
-Below the rows, Apply's command group (R3): **Tokens**, a field with every
-token's and group's path as suggestions, and under it what the query names (*a
-dimension token*, *a group: its tokens reach fields by their last keys*, or
-that it names nothing, which holds Plan); **Field**, only for one token, picking
-from the fields its type reaches (`applyFieldsFor`), or *by its last key*; the
-kinds (Frames, Instances, Component definitions); one line saying that a field
-Figma cannot bind takes the token's value in the declared defaults, named (R10),
-and that Apply writes no stamp, so on a component a file built what it wrote
-reads as drift at the next build; then Plan and Execute on the scope.
-**Plan** sends `PLAN_APPLY`; the plan, named `apply plan`, goes to the result
-surface, one row per layer and field, each value written in place of a binding
-naming its context before Execute. **Execute** is on only while the settings on
-screen are the ones the plan was made with (R10): another token, field, scope or
-kind turns it off, and putting it back turns it on. A change of Figma's selection
-does not: the plan names its layers.
+- **Bound:** the token (a link into Tokens), its swatch, a note (the template that declares it, "yours, not in the file", the contexts in which the token differs, or the value) and the dot from the Tokens pane's last look. A variable that carries no token's stamp is named as Figma names it, with *not in the record* and the grey ring.
+- **Plain:** what the field holds. A value Apply wrote is plain too: Apply writes no stamp, so nothing on the layer says it came from a token, and the row says only what it can see (R11).
+
+A plain row shows **Bind *token*** when the loaded conventions would bind it: that plans the one binding and executes it, and both reports go to the result surface (R2). The pane acts from a standing picture only through the surface, which R15 allows. A property the conventions read that has no field row keeps a row of its own, so its Bind is not lost.
+
+After any run, the pane in front reads its layers again, a command line's run of files once, at its end; and with the scope on Page, after a change of page.
+
+Below the rows, Apply's command group (R3):
+
+- **Tokens**, a field with every token's and group's path as suggestions, and under it what the query names: *a dimension token*, *a group: its tokens reach fields by their last keys*, or that it names nothing, which holds Plan.
+- **Field**, only for one token, picking from the fields its type reaches (`applyFieldsFor`), or *by its last key*.
+- **The kinds:** Frames, Instances, Component definitions.
+- **One line of warning:** a field Figma cannot bind takes the token's value in the declared defaults, named (R10), and Apply writes no stamp, so on a component a file built what it wrote reads as drift at the next build.
+- **Plan** and **Execute**, on the scope.
+
+**Plan** sends `PLAN_APPLY`; the plan, named `apply plan`, goes to the result surface, one row per layer and field, each value written in place of a binding naming its context before Execute. **Execute** is on only while the settings on screen are the ones the plan was made with (R10): another token, field, scope or kind turns it off, and putting it back turns it on. A change of Figma's selection does not: the plan names its layers.
 
 At the foot, the conventions card: the file and its patterns with **Audit**
 and **Replace…** (or **Load…**), then *Bind what the patterns match* and
@@ -317,31 +288,13 @@ and building from them. The header says how many files are kept, then counts the
 components, the blueprints, the files not built and those not compared, with
 when the store was read.
 
-**The rows.** A row per kept file, one open in place. A component file's row:
-the set glyph, the name, `n members · n axes`, where it is built, and the dot:
-red ring when no set is stamped as built from it, grey when it is built but
-nothing has compared the set with its file. A kept file that no longer reads
-against the loaded design system has the red ring and *does not read*; open, it
-says why, and its **Plan build** and **Build** are off. The comparison of a set
-with its file does not exist yet
-(a dry run could make it, since it plans a patch only where a receipt says so,
-but nothing asks), so the row says *not compared* rather than guessing. Open, it
-shows the file, the axes, the properties, the token groups and the page it
-builds into, then **Plan build** (to the result surface, where its Execute
-waits behind *Allow breaking steps on this build* when a step breaks
-instances), **Build**, **Replace file…** and **Forget**.
+**The rows.** A row per kept file, one open in place. A component file's row: the set glyph, the name, `n members · n axes`, where it is built, and the dot: red ring when no set is stamped as built from it, grey when it is built but nothing has compared the set with its file. The comparison of a set with its file does not exist yet (a dry run could make it, since it plans a patch only where a receipt says so, but nothing asks), so the row says *not compared* rather than guessing.
 
-A blueprint's row: the template glyph, its page's name, `blueprint · n
-members`, and what its needs come to: `n needs not looked` with the grey ring
-before anything looked, then what the last look found, missing ones in red,
-`tokens differ` and `would swap` in amber, and a key nothing could check counted
-apart as `not checked` (R16). Only a look that found everything says *every need
-found*; a blueprint that names nothing outside itself *needs nothing outside it*.
-Open, it says that a blueprint is not built as a whole yet and that each
-component builds from its own file; it has no **Plan build** or **Build**, since
-a button that can only be refused is not shown (R10's corollary). Then the file,
-the page it builds into, and its **needs**, a row each, with **Look up** (later
-**Look again**) and when it looked (R15):
+Open, it shows the file, the axes, the properties, the token groups and the page it builds into, then **Plan build** (to the result surface, where its Execute waits behind *Allow breaking steps on this build* when a step breaks instances), **Build**, **Replace file…** and **Forget**. A kept file that no longer reads against the loaded design system has the red ring and *does not read*; open, it says why, and its **Plan build** and **Build** are off.
+
+A blueprint's row: the template glyph, its page's name, `blueprint · n members`, and what its needs come to: `n needs not looked` with the grey ring before anything looked, then what the last look found, missing ones in red, `tokens differ` and `would swap` in amber, and a key nothing could check counted apart as `not checked` (R16). Only a look that found everything says *every need found*; a blueprint that names nothing outside itself *needs nothing outside it*.
+
+Open, it says that a blueprint is not built as a whole yet and that each component builds from its own file; it has no **Plan build** or **Build**, since a button that can only be refused is not shown (R10's corollary). Then the file, the page it builds into, and its **needs**, a row each, with **Look up** (later **Look again**) and when it looked (R15):
 
 - *tokens*: the entry it names, held against what the Load pane loaded by its
   files' names: *loaded*, *not what Load loaded* (with what is), or *not
@@ -350,12 +303,14 @@ the page it builds into, and its **needs**, a row each, with **Look up** (later
 - *library*: *in the lock*, with who wrote the entry, or *not in the lock*;
   either way with the name it is read as, when Build's overrides map sends the
   library elsewhere.
-- *component*: *found* in this file, *from library* …, *would swap* (found, and
-  a stamped instance shows another component now: a relink would change it),
-  *by key* (a key, which a look cannot check without importing it), *missing*,
-  or *stops a build* (in this file and in a declared library, or in two
-  libraries). One a body of the blueprint defines is *a component of this
-  blueprint*, which needs no look.
+- *component*, one of:
+  - *found*, in this file;
+  - *from library* …;
+  - *would swap*: found, and a stamped instance shows another component now, which a relink would change;
+  - *by key*: a key, which a look cannot check without importing it;
+  - *missing*;
+  - *stops a build*: in this file and in a declared library, or in two libraries;
+  - *a component of this blueprint*: one a body of the blueprint defines, which needs no look.
 
 Until a look, each reads *not looked* with the grey ring. A look is
 `LOOK_UP_NEEDS`, the locator's dry pass, which imports and writes nothing; a
@@ -383,14 +338,9 @@ is published and its update accepted here, which the plugin cannot see. Headed
 `relink plan` (R6). It has no Execute: a relink is executed by each file's
 **Build**.
 
-**The overrides map** for Build, drawn with the table Load's map uses, *name as
-written* beside *used instead*, and held in the lock's record. Its editing is
-deliberately small: **Remove** at the end of each row, and one row of two fields
-and **Add** below, off until the lock has been read; until then the card does not
-say how many entries it holds either (R11). To change an entry, remove it and add
-it again; the map is sent whole on each change (`SET_BUILD_OVERRIDES`), and drawn
-as it is sent, so the next change starts from it, and the answer to an earlier
-one does not undo it. If it cannot be saved, the lock is read again.
+**The overrides map** for Build, drawn with the table Load's map uses, *name as written* beside *used instead*, and held in the lock's record. Its editing is deliberately small: **Remove** at the end of each row, and one row of two fields and **Add** below, off until the lock has been read; until then the card does not say how many entries it holds either (R11). To change an entry, remove it and add it again.
+
+The map is sent whole on each change (`SET_BUILD_OVERRIDES`), and drawn as it is sent, so the next change starts from it, and the answer to an earlier one does not undo it. If it cannot be saved, the lock is read again.
 
 **Add a .kdl file** takes a picked or dropped component file or blueprint; one
 that does not read is refused, with every problem in the result surface (R13).
@@ -401,19 +351,21 @@ and the map below them.
 
 ## The result surface
 
-One row function for every plan type, the audit, and the component report
-(R14): a kind column 44px wide (10px mono: `CREATE` green, `UPDATE` and
-`PATCH` quiet, `SKIP` amber or grey when the reason is `unchanged`, `BREAK`
-and `FAIL` red, `WARN` amber, `NOTE` grey), the path, and a short reason on
-the right. An audit has three kinds of its own, a row per property a convention
-matches: `BOUND` grey, `UNBOUND` amber, and `MISSING` red, for a variable the
-file does not have. A `SKIP`'s reason is a sentence, unless it is `unchanged` or
-`drifted`, so it goes whole on the second line; it is a problem in a sync plan,
-and routine in the others, which skip a row for each layer and field a token
-does not reach. A path keeps its right end, the leaf: its cell is laid out right to left
-so the ellipsis falls at the start (R12). A row reporting a problem has a 2px
-gutter, a ground of its tone, and its message whole on a second line (R4); its
-short reason takes the labels' grey, since the faint one cannot be read there.
+One row function serves every plan type, the audit, and the component report (R14): a kind column 44px wide (10px mono), the path, and a short reason on the right.
+
+| Kind | Colour | What it is |
+|---|---|---|
+| `CREATE` | green | a thing made |
+| `UPDATE`, `PATCH` | quiet | a thing changed; `PATCH` is a component layer's |
+| `SKIP` | amber, or grey when the reason is `unchanged` | an operation left out |
+| `BREAK`, `FAIL` | red | a removal, or a step that breaks instances; what failed or stopped a run |
+| `WARN` | amber | a warning |
+| `NOTE` | grey | said for information, such as a layer left alone |
+| `BOUND`, `UNBOUND`, `MISSING` | grey, amber, red | the audit's own, a row per property a convention matches: bound, not bound, or no such variable in the file |
+
+A `SKIP`'s reason is a sentence, unless it is `unchanged` or `drifted`, so it goes whole on the second line; it is a problem in a sync plan, and routine in the others, which skip a row for each layer and field a token does not reach.
+
+A path keeps its right end, the leaf: its cell is laid out right to left so the ellipsis falls at the start (R12). A row reporting a problem has a 2px gutter, a ground of its tone, and its message whole on a second line (R4); its short reason takes the labels' grey, since the faint one cannot be read there.
 
 A style renamed reads as a variable does: an `UPDATE` row saying `renamed` and
 the name it takes, and on its second line which name went, as a problem, since a name given by hand is lost. What a plan removes, a mode, a variable or a style, is one
@@ -434,15 +386,9 @@ layer removed from an artboard goes with whatever a person put in it, so it is a
 `BREAK` row; one removed from a member is an `UPDATE` row, counted as *delete*.
 The header says `written` only when a step wrote something (R11).
 
-A person's copy of something Toghen wrote is one row: a variable's or a
-style's is a `SKIP` whose reason says whose copy it is and that it was left
-alone; a layer's, a member's or a set's is a `NOTE`, as every `LEAVE` is. An
-object Toghen wrote that was cut and pasted, whose stamp is written again with
-its new id and nothing else, is an `UPDATE` row whose reason reads
-`stamp, moved` (a component layer's is its `PATCH` row). A removal that
-strips the stamp from a person's copy says so on its own row, as its message:
-a `BREAK` row's, or a layer's `UPDATE` row's, `removes "Footer"; its copy
-"Footer" (12:3) keeps no stamp`.
+A person's copy of something Toghen wrote is one row: a variable's or a style's is a `SKIP` whose reason says whose copy it is and that it was left alone; a layer's, a member's or a set's is a `NOTE`, as every `LEAVE` is. A removal that strips the stamp from a person's copy says so on its own row, as its message: a `BREAK` row's, or a layer's `UPDATE` row's, `removes "Footer"; its copy "Footer" (12:3) keeps no stamp`.
+
+An object Toghen wrote that was cut and pasted, whose stamp is written again with its new id and nothing else, is an `UPDATE` row whose reason reads `stamp, moved` (a component layer's is its `PATCH` row).
 
 A sync plan lists only the tokens it is for (R14): the variable plan draws no
 row for a token the style plan builds, and the style plan none for a variable's,
@@ -455,31 +401,17 @@ how many it will show, and a row counts under one chip (R14): a drifted token
 reads `SKIP` and counts as *drifted*, not as *skip*. Collapsed, the chips stay in the bar and the source gives
 way (R12). Past 200 rows, "…and n more" shows the rest on a click.
 
-The footer says what a command left to say: `7 applied · 1 skipped · 0 failed`
-after a run, with the failed operations as rows. `skipped` counts the plan's
-skips, the operations whose prerequisite failed and the cancelled ones; the
-plan's warnings and notes keep the counts its chips gave them (R14); the progress and **Cancel**
-while one runs, where Cancel only asks: the run stops at its next operation, and
-the screen stays busy, with every Execute off, until the run reports what it
-did; and for a build plan the Build pane asked for, its
-**Execute**, held while a breaking step is not allowed. A variable plan lists a
-breaking step as a row and offers no such checkbox: the screen's Execute never
-deletes a mode (see the guide, *A context removed from the document*).
+The footer says what a command left to say:
+
+- **After a run,** `7 applied · 1 skipped · 0 failed`, with the failed operations as rows. `skipped` counts the plan's skips, the operations whose prerequisite failed and the cancelled ones, which are also said apart (`2 cancelled`); the plan's warnings and notes keep the counts its chips gave them (R14).
+- **While one runs,** the progress and **Cancel**, which only asks: the run stops at its next operation, and the screen stays busy, with every Execute off, until the run reports what it did.
+- **For a build plan the Build pane asked for,** its **Execute**, held while a breaking step is not allowed. A variable plan lists a breaking step as a row and offers no such checkbox: the screen's Execute never deletes a mode (see the guide, *A context removed from the document*).
 
 ## The drift popover
 
-A drifted or upstream dot anywhere (a Tokens row, an Apply row, the Sync
-pane's sync line drift note when one token drifted) opens a 316px popover beside
-it: in which modes Figma differs, the table of modes with swatches, why that is
-drift rather than a change in the document (or, upstream, which token it points
-to does not agree), when that was looked at, and three actions at most: **Open in Tokens**, **Select the
-n layers** (bound on this page), and *Put the document's value back*, disabled
-until the pin model exists. It takes focus as it opens. It closes on Escape, on
-a click outside, and when the pane in front changes; closed by Escape or its own
-button, it gives focus back to the dot that opened it. It also closes when what
-it says may no longer be so (R11): when a document loads, a new look answers, a
-run or a component build has written, or Figma's page changes. Nothing gives
-focus back then.
+A drifted or upstream dot anywhere (a Tokens row, an Apply row, the Sync pane's sync line drift note when one token drifted) opens a 316px popover beside it: in which modes Figma differs, the table of modes with swatches, why that is drift rather than a change in the document (or, upstream, which token it points to does not agree), when that was looked at, and three actions at most: **Open in Tokens**, **Select the n layers** (bound on this page), and *Put the document's value back*, disabled until the pin model exists.
+
+It takes focus as it opens. It closes on Escape, on a click outside, and when the pane in front changes; closed by Escape or its own button, it gives focus back to the dot that opened it. It also closes when what it says may no longer be so (R11): when a document loads, a new look answers, a run or a component build has written, or Figma's page changes. Nothing gives focus back then.
 
 ---
 
@@ -491,7 +423,8 @@ The plugin's design system lives in its own package,
 section says what its groups are for, not what each value is. A table of values
 here would be a copy of another package's file, and the copy loses. Beside the
 groups below, each component has a group of its own (`button`, `row`, `chip` and
-the others), which that package describes.
+the others), which that package describes, and a few small shared values have
+theirs: `sz`, `bw`, `off`, `clear`, `ring`, `hue` and `wash`.
 
 | Group | Property | For |
 |---|---|---|
@@ -527,14 +460,7 @@ group's parts come with it, nested.
 
 ### The build step
 
-Two builds make the stylesheet. The build of [`@toghen/ui`](https://codeberg.org/Toghen/ui/src/branch/main/specs.md)
-(`scripts/build.mjs`) writes `dist/toghen-ui.css`. It loads the resolver document
-with lib's `load`, resolves every context with `resolveContextsToDesignSystem()`,
-and inlines the layer imports of `src/index.css`. Then one PostCSS pipeline: Toghen
-writes the token layer and the mixins (`onUnresolved: 'throw'`, so a broken reference
-fails the build), and the mixins polyfill, listed after it, expands each `@apply`. Nesting stays
-native. The fonts are spliced in as data URIs: Geist and Geist Mono from the
-`geist` package, and Phosphor's regular weight from `@phosphor-icons/web`.
+The design system builds its own sheet, `dist/toghen-ui.css`, with the fonts inside it; [its specs](https://codeberg.org/Toghen/ui/src/branch/main/specs.md#build) say how.
 
 This package's `build.mjs` reads that file and puts it in the window's first
 `<style>`; `ui/styles.css` is the second. Both go through esbuild first, in
@@ -550,7 +476,7 @@ Each text family is one variable woff2 from the `geist` package, which covers
 the three weights the screen uses. The package ships the full files and no Latin
 subset, and cutting one at build time would need a font tool the repository does
 not have; the two files are 116.6 kB together. The icons are one file of
-147.4 kB, Phosphor's regular weight, which carries the whole set, though the
+147.4 kB, Phosphor's regular weight from `@phosphor-icons/web`, which carries the whole set, though the
 stylesheet writes a rule only for the icons the map names.
 
 As base64 the three are 352 kB, more than half of the page: `dist/ui.html` was
@@ -615,7 +541,7 @@ delegated, because rows are replaced on every change that matters.
 | `icon()`, `dot()`, `chip()`, `callout()`, `row()`, `card()` | `markup.js` | the design system's icon, dot, counter chip (`data-tone`, `data-size`, `data-variant="code"` for the result surface's filters), callout (`data-size="sm"` inside a row's detail), row of a card, and card under a label with an optional time |
 | `drawTabs()`, `initTabs()` | `components/tabs.js` | the tabs of the design system's `tg-tabs` strip, kept true to the state |
 | `tg-pane-load`, `-sync`, `-tokens`, `-apply`, `-build` | `components/pane-*.js` | the panes |
-| `overridesTable()` | `components/overrides-table.js` | an overrides map as used: a name as written beside what was used instead, and the keys that matched nothing; Load's files, and Build's Figma objects with a Remove per row (`removable`) |
+| `overridesTable()` | `components/overrides-table.js` | an overrides map: a name as written beside what is used instead; Load's files, with the keys that matched nothing, and Build's Figma objects, with a Remove per row (`removable`) |
 | `tg-results` | `components/results.js` | the result surface; `resultView(state)` is what it shows |
 | `tg-status-bar` | `components/status-bar.js` | the status bar and the window switch |
 | `tg-popover` | `components/popover.js` | the drift popover |
@@ -687,19 +613,20 @@ shim (`test/screen.test.ts`, `test/support/screen.ts`): what each element draws
 from a state, what the result surface shows (`resultView`) and where the drift
 note comes from (`driftKnownFrom`).
 
-The preview holds the built `dist/ui.html` in an iframe, a theme switch that
-sets `figma-light` or `figma-dark` on the iframe's `<html>` as Figma does, the
-two window sizes and the 320px minimum, and fixture buttons that post messages
-shaped as `shared/protocol.ts` says: nothing loaded, a synthetic design system
-loaded with a sync's stamps and two drifted tokens (a resolver document whose
-overrides map sent one file elsewhere and has one key that matched nothing, and
-a folded part axis among its collections), two token files loaded as one
-collection, a correspondence picture, a selection with bound, drifted and plain
-fields (one holding a value Apply wrote), an apply plan (bound rows, a colour's
-alpha and an `x` written as values naming their context, a skip), four kept
-component files and a blueprint, the Build pane (the blueprint's needs in every
-state, and a lock of two libraries with an overrides map), a relink plan, and a
-build plan with a breaking step.
+The preview holds the built `dist/ui.html` in an iframe, a theme switch that sets `figma-light` or `figma-dark` on the iframe's `<html>` as Figma does, the two window sizes and the 320px minimum, and fixture buttons that post messages shaped as `shared/protocol.ts` says:
+
+- nothing loaded;
+- a synthetic design system loaded with a sync's stamps and two drifted tokens: a resolver document whose overrides map sent one file elsewhere and has one key that matched nothing, and a folded part axis among its collections;
+- the same document loaded again with one token changed;
+- two token files loaded as one collection;
+- a correspondence picture;
+- a selection with bound, drifted and plain fields, one holding a value Apply wrote;
+- an apply plan: bound rows, a colour's alpha and an `x` written as values naming their context, a skip;
+- four kept component files and a blueprint;
+- the Build pane: the blueprint's needs in every state, and a lock of two libraries with an overrides map;
+- a style plan that renames a style;
+- a relink plan;
+- a build plan with a breaking step.
 
 It also plays the main thread: the commands the screen sends are answered from
 the same fixtures. So a Load (token files when a name is sent), a recent (from
