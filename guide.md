@@ -254,9 +254,13 @@ Remove a context, say `dark` from `theme`, and its mode in Figma has nothing lef
 
 - **Plan** lists it as breaking, with the mode and the collection.
 - **Execute** from the plugin's screen never deletes it; the mode stays until the command line takes it.
-- **The command line** stops a real run before writing anything and lists it, unless you pass `--allow-breaking`; with it, the mode is deleted after every other value is written.
+- **The command line** stops a real run before writing anything and lists it, unless you pass `--allow-breaking`; with it, the mode is deleted after every other value is written. Where the collection would hold more than ten modes until then, one context replaced by another in a modifier of ten, the mode goes first, and the row says so: `it is deleted before "c20" is added, since Figma allows 10 modes`. A run that stops in between is finished by the next.
+
+**Execute** from the screen, which deletes no mode, writes nothing in that last case, and names the mode that has to go: run the command line with `--allow-breaking`, or delete the mode in Figma and plan again.
 
 A modifier's **default** context is never deleted this way: Figma fixes a collection's default mode when it is created, so a removed default is reported and that collection is left alone. Removing a whole modifier, or the last part of a folded axis, leaves its collection in place, reported. Its tokens get new variables in the collection the document now gives them, and component files and **Apply** take those. What someone bound to an old variable by hand stays bound to it; delete the collection in Figma once nothing uses it.
+
+A base collection stays too when you sync under another `--collection` name. Every run says so, and names the collection it writes now. A component file stops on a name that both hold, until you delete the one you no longer sync into. A document given another name leaves its old base collection as well, and no run mentions that one: its variables carry the old name.
 
 ### A token that moves or goes
 
@@ -268,7 +272,27 @@ breaking: "radius/md" moves from "ds" to "density"; the old variable is removed.
 
 The component files of the same run are bound to the new variable. A layer someone bound by hand is not. **Execute** from the plugin's screen creates the new variable and leaves the old one.
 
-**A token taken out of the document** leaves its variable or style in the file, and no plan lists it. Delete it in Figma by hand.
+**A token taken out of the document** leaves its variable or style in the file. Every sync says how many are left over:
+
+```
+note: 3 variables are left over: no token of the document has them any more; --prune lists them, and with --allow-breaking removes them.
+```
+
+- **`--prune --dry-run`** lists each as breaking and exits 1. **`--prune --allow-breaking`** removes them at the end of the run, after the components, which may have let go of one a moment before. A run in which something failed removes none and says so.
+- **What counts** is what this document's sync wrote and nothing writes any more: also the variable of a part that is now a mode, one of a token only a context outside `figma.include` defines, and a style whose token is now a variable. A token the plan skips or refuses still has its variable. So does a style whose token only another context defines.
+- **What never counts:** what you made, your copies (one whose original goes loses its stamp, and the row says so), another document's, and anything in a collection the plan says it may not write to. A document with no token at all removes nothing.
+- **What you bound to one by hand** is not looked for: the run does not say a layer still uses it. A collection left empty stays.
+- **Two documents of one name** are one document to the sync: `--prune` with either lists the other's tokens. Give each its own name.
+
+### Two documents in one file
+
+A sync finds a variable or a style by its name when none is stamped for the token. So two documents that both have a `theme` with a `surface` share one variable, and the second sync takes it. The plan says so once, and names the other document:
+
+```
+warning: 12 variables here were written by the document "Kit", in "theme"; this sync takes them, and they hold this document's values from now on. If both documents are synced into this file, each run takes them back.
+```
+
+The next sync of the same document says nothing, and the next one of the other says it the other way. To keep both in one file, give their modifiers and their tokens names of their own. A document you renamed says it once too, of its own old variables.
 
 ### Cancelling
 
@@ -296,7 +320,7 @@ Figma styles have no modes. A style is therefore built from your document's **de
 
 A text style takes its weight from its font style. A token that names one in a `fontStyle` member gets that. Any other gets its family's face at its `fontWeight`, a number, a W3C name such as `semi-bold`, or a reference to either, spelled as the family spells it: `SemiBold` in one, `Semi Bold` in another. A family that lists no face of that weight gives `Regular`, and the plan says so: `"ds.txt.heading.fontWeight" is 500, and "Inter" has no face of that weight listed, so the style is "Regular".` Give the token a weight the family has, or install the face.
 
-A style renamed in Figma keeps the name it was given there, and a component file that uses it stops, since it looks for the token's name. Rename it back. The sync does so itself in one case: where another token needs that name.
+A style renamed in Figma gets its token's name back, as a variable does, and the plan says so: `The style of "ds.txt.lead" was renamed "Intro" in Figma; it is named "txt/lead" again.` A name you gave it by hand is lost. To keep the name, rename the token.
 
 ### Members become bindings
 
@@ -830,10 +854,10 @@ The **Overrides map** card, *Name as written* beside *Used instead*, replaces a 
 
 - **`--dry-run`** goes through every step and writes nothing. A name a component uses that the sync would create, a variable, a text style or a mode, or a set a file earlier in the run builds, counts as present and is listed as `pending`, so `figma:check` passes where the real run would. So does a value, a property or a slot that an earlier file adds to a set already there; the `pending` line says that the instances of that set are checked when it is built, since the real run stops on one that uses what the set no longer has. A variable a person renamed in the file counts under the name the sync would give it back. A name that nothing would create still stops it. A set's dry run says how many members the real run would create, write to and delete: `Badge (dry run): 2 steps · 1 would create · 0 would update · 1 would delete`. An artboard's says how many layers the real run would create, update and delete, so a dry run is a freshness check for artboards too. A dry run imports nothing from a library; a library's variable or style an earlier run imported is found in the file and taken, as the real run takes it, so a field bound to it is compared, not planned again.
 - **The skips.** A plan prints its skips counted by cause, `Variable plan: 3 creates · 0 updates · 239 skips (180 unchanged · 40 cannot be written · 19 unsupported type)`, then the rows of every cause but `unchanged`, ten per cause and then how many more. **`--verbose`** (`variables`, `components` and `sync`) lists every skip, the unchanged ones too, every style a plan creates or updates with the fields that differ, and every patch of a set with the fields it writes.
-- **`--allow-breaking`** lets a run take breaking steps: those that break instances elsewhere, a removed context's mode, the old variable of a token that changed collection. Read them in a dry run first. Without it, one in the variables stops the run before anything is written. One in a component file leaves that file's set as it was: the variables, the styles and the other files are written, and the run exits 1.
+- **`--allow-breaking`** lets a run take breaking steps: those that break instances elsewhere, a removed context's mode, the old variable of a token that changed collection, and, with `--prune`, what no token has any more. Read them in a dry run first. Without it, one in the variables stops the run before anything is written. One in a component file leaves that file's set as it was: the variables, the styles and the other files are written, and the run exits 1.
 - **`--overwrite-drift`** (`variables`, `components` and `sync`) writes the document's value and scopes over every value, every scope list and every style edited in Figma since the last sync, and the file's value over every component or artboard field edited there, instead of leaving them; see [Drift](#drift).
 - **`--skip-unchanged`** (`components` and `sync`) leaves unread each set and artboard whose inputs have not changed since the last real run finished it, and says so: `Board (dry run): unchanged, its fingerprint the same; not read`. Every real run stamps a set or an artboard with a fingerprint of what it would write for it: its members as expanded, the variables its fields bind with what they hold in each mode (aliases followed), the values it writes, the styles it applies, the property definitions of the components its instances show, and Toghen's version. A set or an artboard whose fingerprint is the same is not read; one that changed is read and compared as without the flag. It trusts the fingerprint: **a change made by hand in a skipped set or artboard is not looked for**, so keep a run without the flag for that. In FigCraft, a dry run with it reads a top-level frame's insides only where it compares it, so a check of a file that has not changed answers in a few seconds.
-- **`--prune`** (`components` and `sync`) says the files given are the whole system for the file the run writes. Each set and artboard Toghen made there that none of them declares has no source, and is listed as breaking: `the set "Gone" (12:3) on page "Old" has no source: no file in the run declares component "Gone"; it is removed with --allow-breaking.` A dry run that lists any exits 1, so a check in continuous integration fails until it is dealt with; a real run stops before its first write unless `--allow-breaking` is given too, and with it removes them at its end. A person's copy of one stays and loses its stamp, as for any removal. A page left empty stays, and the run says so: Toghen never makes a page. Give it every file, or it takes the ones left out for gone. Where a library and a file of artboards are built by two runs, the `sync` into the library and the `components` run into the artboards each take it, for their own file.
+- **`--prune`** (`variables`, `components` and `sync`) says the files given are the whole system for the file the run writes. `variables` and `sync` list each variable and style no token of the document has any more, and remove them at the end ([A token that moves or goes](#a-token-that-moves-or-goes)); `components` syncs no tokens, and leaves them. Each set and artboard Toghen made there that none of them declares has no source, and is listed as breaking: `the set "Gone" (12:3) on page "Old" has no source: no file in the run declares component "Gone"; it is removed with --allow-breaking.` A dry run that lists any exits 1, so a check in continuous integration fails until it is dealt with; a real run stops before its first write unless `--allow-breaking` is given too, and with it removes them at its end. A person's copy of one stays and loses its stamp, as for any removal. A page left empty stays, and the run says so: Toghen never makes a page. Give it every file, or it takes the ones left out for gone. Where a library and a file of artboards are built by two runs, the `sync` into the library and the `components` run into the artboards each take it, for their own file.
 - **`--collection <name>`** names the base collection the variables go into (the document's name when absent); the styles bind to the variables there too. **`--page <name>`** names the page the sets live on.
 - **The entry.** Every `.json` argument is what is loaded, in the order given: one resolver document, one token file, or several token files merged in order, the last winning (`toghen-figma variables tokens/base.tokens.json tokens/brand.tokens.json`). `.kdl` arguments are component and artboard files, as before.
 - **`--name <name>`** names the collection of token files. Without it, they are named after the folder that holds them; files in no common folder need it. A resolver document has its own name and ignores it.
@@ -914,7 +938,9 @@ In FigCraft a library is a `.figcraft` file published as one. Publishing and acc
 2. **Run `app`** for the files that use it. `--use` enables the library if it is not enabled yet, reads its components, styles and variables into the lock again, and builds your artboards and components from them: instances of the library's components, fields bound to its variables, texts in its text styles. A second run plans nothing.
 3. **When the library changes**, run `kit` again: the change is published and accepted. If the library made a component again rather than changing it in place, FigCraft treats it as another component. The next `app` run then swaps each instance Toghen made (`swap Glyph`), and leaves the instances you placed.
 
-- **`toghen-figma lock design/kit.figcraft --figcraft 7979`** builds nothing: it enables the library, accepts its updates and writes the lock. Use it after publishing a library by hand.
+- **`toghen-figma lock design/kit.figcraft --figcraft 7979`** builds nothing: it enables the library, accepts its updates and writes the lock. Use it after publishing a library by hand. A library file that is not there stops it, a dry run too, with nothing written.
+- **The lock entry of `--use` is written first**, before the files are checked, and stays if the check then stops the run: what it says of the library is true either way. Headless, a run that stops saves nothing, so the entry is not in the file either.
+- **`--prune` in the library** removes variables and styles other files may use. A file's lock holds their keys until its next `lock`, or its next run with `--use`.
 - **A moved library is the same library.** It keeps its id in its file. Give `--library` or `--use` its new path, and the file that uses it points there again, keeping every instance. A dry run says it would.
 - **Headless**, the same with `--figcraft-file design/app.figcraft` in place of `--figcraft 7979`. Both files are opened in one session, and the file that uses the library is saved last.
 - **Team libraries**, kept on a `figcraft-server`, are not built: a share link is refused.
@@ -977,7 +1003,7 @@ pnpm exec toghen-figma components *.component.kdl --resolver tokens.resolver.jso
 - **Paths** are read from the directory the command runs in: the one you typed it in, with `pnpm exec`; in a script, the package's folder, or the one the script changes to (`cd design && toghen-figma …`).
 - **A file with an error builds nothing.** The plugin checks every file before anything is written, and the command prints each problem as `<file>:<line>:<column> <message>` and exits 1. Warnings are printed the same way, with `warning:` before the message, and do not stop anything.
 - **`--resolver`** loads the design system into the plugin first, for a file whose axes or bindings come from the tokens. Nothing is synced.
-- **`--page <name>`** is the page the set lives on; the current page when absent. **`--dry-run`** plans and writes nothing. **`--allow-breaking`** lets a run take steps that break instances; without it a file that would break any is not built.
+- **`--page <name>`** is the page the set lives on; the current page when absent. **`--dry-run`** plans and writes nothing. **`--allow-breaking`** lets a run take steps that break instances; without it a file that would break any is not built. **`--prune`** here is for sets and artboards alone: no token is synced, so no variable or style is listed.
 
 ---
 
