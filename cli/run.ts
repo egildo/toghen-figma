@@ -252,7 +252,8 @@ function describeRows(operations: Operation[], io: Io): void {
   for (const operation of operations) {
     if (operation.kind === 'BREAKING') io.stdout(`  breaking: ${operation.message}\n`);
     else if (operation.kind === 'NOTE') io.stdout(`  note: ${operation.message}\n`);
-    else if (operation.kind === 'WARNING') io.stdout(`  warning: ${operation.path ? `${operation.path} — ` : ''}${operation.message}\n`);
+    else if (operation.kind === 'WARNING' || operation.kind === 'RENAME_STYLE')
+      io.stdout(`  warning: ${operation.path ? `${operation.path} — ` : ''}${operation.message}\n`);
     else if (operation.kind === 'SKIP' && operation.reported) io.stdout(`  skipped: ${operation.reason}\n`);
     else if (operation.kind === 'SKIP' && operation.reason === 'drifted')
       io.stdout(`  drifted: ${operation.path}${operation.message ? ` — ${operation.message}` : ''}\n`);

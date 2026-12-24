@@ -413,7 +413,7 @@ gutter, a ground of its tone, and its message whole on a second line (R4); its
 short reason takes the labels' grey, since the faint one cannot be read there.
 
 A style renamed reads as a variable does: an `UPDATE` row saying `renamed` and
-the name it takes. What a plan removes, a mode, a variable or a style, is one
+the name it takes, and on its second line which name went, as a problem, since a name given by hand is lost. What a plan removes, a mode, a variable or a style, is one
 `BREAK` row, the sentence that says what it costs, whether the plan carries the
 removal out or only lists it (R14). A removal that failed has a row of its own,
 with the name and `style deleted`.

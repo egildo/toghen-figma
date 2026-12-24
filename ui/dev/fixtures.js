@@ -800,6 +800,25 @@ export const scenes = {
     { type: 'LOCK', payload: lock },
     { type: 'NEEDS', payload: needs() },
   ],
+  'Style plan, a rename': [
+    {
+      type: 'PLAN_READY',
+      payload: {
+        planType: 'style_sync',
+        operations: [
+          {
+            kind: 'RENAME_STYLE',
+            styleId: 'S:1',
+            name: 'text/body',
+            path: `${DS}.text.body`,
+            message: `The style of "${DS}.text.body" was renamed "Copy" in Figma; it is named "text/body" again.`,
+          },
+          { kind: 'SKIP', reason: 'unchanged', path: `${DS}.text.body`, cause: 'unchanged' },
+        ],
+        summary: { creates: 0, updates: 0, renames: 1, skips: 1 },
+      },
+    },
+  ],
   'Relink plan': [{ type: 'PLAN_READY', payload: relinkPlan }],
   'Build plan, breaking': [{ type: 'COMPONENT_RUN', payload: buildPlan }],
 };

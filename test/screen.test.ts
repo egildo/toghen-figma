@@ -694,9 +694,13 @@ describe("a plan's rows and counts say each thing once (R14)", () => {
     }
   });
 
-  it('a style renamed reads as a variable renamed', () => {
-    const [row] = viewOf([{ kind: 'RENAME_STYLE', styleId: 'S:1', name: 'text/body', path: 'text.body' }]).rows;
+  it('a style renamed by hand is one row, as a variable is, with the sentence on it (R4)', () => {
+    const message = 'The style of "ds.text.body" was renamed "Copy" in Figma; it is named "text/body" again.';
+    const view = viewOf([{ kind: 'RENAME_STYLE', styleId: 'S:1', name: 'text/body', path: 'text.body', message }]);
+    assert.equal(view.rows.length, 1);
+    const [row] = view.rows;
     assert.deepEqual([row.kind, row.filter, row.path, row.detail], ['UPDATE', 'update', 'text.body', 'renamed text/body']);
+    assert.deepEqual([row.message, row.problem], [message, 'warn']);
   });
 
   it('a style that could not be deleted has a row of its own, as a variable has', () => {

@@ -296,17 +296,23 @@ describe('StyleSyncEngine — the stamp on a style', () => {
     );
   });
 
-  it('gives a style renamed in Figma its name back, before anything else, with one line', async () => {
+  it('gives a style renamed in Figma its name back, before anything else, and says so on that step', async () => {
     const mock = await synced();
     const style = heading(mock);
     style.name = 'Headings/Main';
 
     const { operations } = await plan();
-    assert.deepEqual(operations[0], { kind: 'RENAME_STYLE', styleId: style.id, name: 'text/heading', path: HEADING });
+    assert.deepEqual(operations[0], {
+      kind: 'RENAME_STYLE',
+      styleId: style.id,
+      name: 'text/heading',
+      path: HEADING,
+      message: 'The style of "Demo.text.heading" was renamed "Headings/Main" in Figma; it is named "text/heading" again.',
+    });
     assert.deepEqual(
-      forHeading(operations).flatMap((op) => (op.kind === 'WARNING' ? [op.message] : op.kind === 'SKIP' ? [op.reason] : [])),
-      ['The style of "Demo.text.heading" was renamed "Headings/Main" in Figma; it is named "text/heading" again.', 'unchanged'],
-      'its fields are still what was written',
+      forHeading(operations).map((op) => (op.kind === 'SKIP' ? op.reason : op.kind)),
+      ['RENAME_STYLE', 'unchanged'],
+      'one row for the rename, and its fields are still what was written',
     );
     assert.equal(new StyleSyncEngine().summarizePlan(operations).renames, 1);
 
@@ -328,7 +334,7 @@ describe('StyleSyncEngine — the stamp on a style', () => {
     const { operations } = await plan();
     assert.deepEqual(
       forHeading(operations).map((op) => (op.kind === 'SKIP' ? op.reason : op.kind)),
-      ['RENAME_STYLE', 'WARNING', 'drifted'],
+      ['RENAME_STYLE', 'drifted'],
     );
     await runOperations(operations, { onProgress: () => {} });
     assert.deepEqual([style.name, style.fontSize], ['text/heading', 40]);
@@ -426,7 +432,7 @@ describe('StyleSyncEngine — a name another token’s style or variable holds',
       const operations = await sync(tokens);
 
       assert.deepEqual(
-        operations.flatMap((op) => (op.kind === 'WARNING' ? [[op.path, op.message]] : [])),
+        operations.flatMap((op) => (op.kind === 'RENAME_STYLE' ? [[op.path, op.message]] : [])),
         [['Demo.fx.low', 'The style of "Demo.fx.low" was renamed "fx/high" in Figma; it is named "fx/low" again.']],
       );
       assert.equal(style.name, 'fx/low');
@@ -455,7 +461,7 @@ describe('StyleSyncEngine — a name another token’s style or variable holds',
 
     assert.deepEqual(
       operations.map((op) => op.kind),
-      ['RENAME_STYLE', 'RENAME_STYLE', 'WARNING', 'SKIP', 'WARNING', 'SKIP'],
+      ['RENAME_STYLE', 'RENAME_STYLE', 'SKIP', 'SKIP'],
     );
     assert.deepEqual([low.name, high.name], ['fx/low', 'fx/high']);
   });

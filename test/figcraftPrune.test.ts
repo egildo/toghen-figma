@@ -174,6 +174,10 @@ describe('--prune for tokens', () => {
     const dry = await sync(BEFORE, note('lead'), '--dry-run');
     assert.equal(dry.code, 0, dry.stderr);
     assert.match(dry.stdout, /Style plan: .* · 1 renames/);
+    assert.match(
+      dry.stdout,
+      /\n {2}warning: Demo\.lead — The style of "Demo\.lead" was renamed "Intro" in Figma; it is named "lead" again\.\n/,
+    );
     assert.deepEqual([lead.name, dry.wrote], ['Intro', []]);
 
     const real = await sync(BEFORE, note('lead'));
