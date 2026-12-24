@@ -198,7 +198,8 @@ export function checkComponentFiles(
  * nothing from the plugin's state.
  *
  * With `names`, a token the sync skips is an error that gives the sync's reason, where the file needs its variable or its
- * style. A name `overrides`, the lock's map, replaces is not held against the sum: the run looks for the other name.
+ * style. A name `overrides`, the lock's map, replaces is held against neither the design system nor the sum: the run looks
+ * for the other name.
  *
  * With `names`, a token the parts fold took into its rest's variable (`folds.ts`) is an error that names the rest and the
  * mode to pin: it has no variable of its own. The sum is built once, after every file's `layout=parts` is known.
@@ -248,45 +249,53 @@ export function checkComponents(
     const axes = sum.layouts.find((layout) => layout.group === component)?.axes ?? [];
     return parts.find((part) => axes.some((axis) => axis.axis === part.axis && axis.folded));
   };
-  // A line height or a letter spacing in another unit than pixels is written as its value: it needs no variable.
+  // What the run reads from the design system at its defaults, so that it needs no variable or style of its own: a gradient
+  // of a paint, a shadow of `effects`, a line height or a letter spacing in another unit than pixels, and a field Figma
+  // cannot bind.
   const core = coreAtDefaults(resolver);
-  const isWritten = (field: string, path: string): boolean => {
+  const isWritten = (path: string, field?: string): boolean => {
     try {
-      return metricOf(field, core?.raw(path)).unit !== 'PIXELS';
+      return field !== undefined && metricOf(field, core?.raw(path)).unit !== 'PIXELS';
     } catch {
       return false;
     }
   };
+  const never = (): boolean => false;
   // A token the sync skips has no variable: for its value, its type, or its name, which an earlier token has. A lookup by
-  // name would find nothing, or the other's object. A gradient and a shadow are styles, and are read from the design system.
-  const skipped = (path: string, field: string | undefined): string | undefined => {
+  // name would find nothing, or the other's object.
+  const skipped = (path: string): string | undefined => {
     const token = sum?.tokenByPath.get(`${sum.dsName}.${path}`);
     if (!token || token.routing.kind === 'variable') return undefined;
-    if (token.routing.kind !== 'style') return field !== undefined && isWritten(field, path) ? undefined : describeRouting(token.routing);
+    if (token.routing.kind !== 'style') return describeRouting(token.routing);
     const name = tokenPathToVariableName(path);
     const first = sum?.tokens.find((other) => other.type === token.type && tokenPathToVariableName(referencePath(other.path)) === name);
     return first && first !== token ? `"${first.path}" is "${name}" too. Rename one of them.` : undefined;
   };
   for (const { fileName, read } of reads) {
     const named = namedTokens(read.members, read.component?.properties);
-    for (const [what, names] of [
-      ['token', named.floats],
-      ['token', named.colors],
-      ['token', named.effects],
-      ['token', named.others],
-      ['text style', named.textStyles],
-      ['effect style', named.effectStyles],
+    for (const [what, names, isRead] of [
+      ['token', named.floats, never],
+      ['token', named.colors, (path: string) => core?.valueOf(path)?.type === 'gradient'],
+      ['token', named.effects, (path: string) => core?.valueOf(path)?.type === 'shadow'],
+      ['token', named.others, isWritten],
+      ['token', named.values, (path: string) => core?.valueOf(path) !== undefined],
+      ['text style', named.textStyles, never],
+      ['effect style', named.effectStyles, never],
     ] as const) {
       for (const [path, where] of names) {
         const place = where.loc ? `${fileName}:${where.loc.line}:${where.loc.column}` : fileName;
         const via = where.via ? ` (${where.via})` : '';
+        const field = 'field' in where ? where.field : undefined;
+        // A name the overrides map replaces is looked for by the other one, once the run has read what it must of the token itself.
+        const replaced = options.overrides?.[path] !== undefined;
         // A token in any mode: the core says what a name is.
         if (tokens.getNodeKind(path) !== 'token') {
+          if (replaced && names !== named.effects && field === undefined) continue;
           problems.push(`${place} ${what} {${path}} is not in the design system "${dsCollectionName}"${via}`);
           continue;
         }
-        if (options.overrides?.[path] !== undefined) continue;
-        const reason = skipped(path, 'field' in where ? where.field : undefined);
+        if (replaced || isRead(path, field)) continue;
+        const reason = skipped(path);
         if (reason) {
           problems.push(`${place} ${what} {${path}}${via} is skipped by the sync: ${reason}`);
           continue;

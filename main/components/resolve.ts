@@ -223,7 +223,7 @@ function references(layer: Layer, into: References, member?: Member): void {
 export function namedTokens(
   members: Member[],
   properties: readonly Property[] = [],
-): Pick<References, 'floats' | 'colors' | 'textStyles' | 'effectStyles' | 'effects'> & {
+): Pick<References, 'floats' | 'colors' | 'textStyles' | 'effectStyles' | 'effects' | 'values'> & {
   others: Map<string, Wanted & { field?: string }>;
 } {
   const wanted = wantedOf(members, properties);

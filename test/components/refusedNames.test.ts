@@ -46,11 +46,14 @@ const DOCUMENT = {
   resolutionOrder: [{ $ref: '#/sets/base' }],
 };
 
-const card = (fields: string) => `component Card\nFRAME Card layoutMode=HORIZONTAL ${fields} {\n}\n`;
+const card = (fields: string, lines = '') => `component Card\nFRAME Card layoutMode=HORIZONTAL ${fields} {\n${lines}}\n`;
 
-const errors = (fields: string) =>
-  checkComponents([{ fileName: 'card.kdl', text: card(fields) }], { names: true }, new Resolver(DOCUMENT as unknown as ResolverDocument))
-    .errors;
+const errors = (fields: string, lines?: string) =>
+  checkComponents(
+    [{ fileName: 'card.kdl', text: card(fields, lines) }],
+    { names: true },
+    new Resolver(DOCUMENT as unknown as ResolverDocument),
+  ).errors;
 
 describe('a component file that names the second token of one Figma name', () => {
   it('is refused where the token is a variable, naming both', () => {
@@ -68,6 +71,10 @@ describe('a component file that names the second token of one Figma name', () =>
   it('is accepted for the first token of the name, and for a name nobody shares', () => {
     assert.deepEqual(errors('itemSpacing="{s.c}" effectStyle="{fx.c}"'), []);
     assert.deepEqual(errors('itemSpacing="{s.a/b}" effectStyle="{fx.a/b}"'), []);
+  });
+
+  it('is accepted where the token is a shadow on `effects`, which needs no style', () => {
+    assert.deepEqual(errors('', '    effects "{fx.a.b}"\n'), []);
   });
 });
 
@@ -103,6 +110,15 @@ describe('a component file that names a token with no variable', () => {
                 { color: color([1, 1, 1]), position: 1 },
               ],
             },
+            // A shadow and a gradient at the defaults, and another type in the `tight` context.
+            lift: shadow(4),
+            wash: {
+              $type: 'gradient',
+              $value: [
+                { color: color([0, 0, 0]), position: 0 },
+                { color: color([1, 1, 1]), position: 1 },
+              ],
+            },
           },
         ],
       },
@@ -110,7 +126,17 @@ describe('a component file that names a token with no variable', () => {
     modifiers: {
       density: {
         default: 'roomy',
-        contexts: { roomy: [], tight: [{ track: { mixed: { $type: 'letterSpacing', $value: { value: 0.1, unit: 'em' } } } }] },
+        contexts: {
+          roomy: [],
+          tight: [
+            {
+              track: { mixed: { $type: 'letterSpacing', $value: { value: 0.1, unit: 'em' } } },
+              lift: px(2),
+              wash: { $type: 'color', $value: color([0, 0, 0]) },
+              late: px(2),
+            },
+          ],
+        },
       },
     },
     resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/density' }],
@@ -137,6 +163,10 @@ describe('a component file that names a token with no variable', () => {
     assert.deepEqual(check('fills "{ink.given}" "{ramp}"\n    effects "{glow}" "{soft}"\n    TEXT Label letterSpacing="{track.em}"'), []);
   });
 
+  it('passes a gradient and a shadow at the defaults that another context gives another type', () => {
+    assert.deepEqual(check('fills "{wash}"\n    strokes "{wash}"\n    effects "{lift}"'), []);
+  });
+
   it('is refused for a letter spacing in pixels at the defaults, which is bound, and in em in another context', () => {
     assert.match(
       check('TEXT Label letterSpacing="{track.mixed}"').join(),
@@ -144,8 +174,23 @@ describe('a component file that names a token with no variable', () => {
     );
   });
 
+  it('is refused where the token is written as its value and the design system has none, or none at the defaults', () => {
+    for (const field of ['x', 'cornerSmoothing'])
+      assert.deepEqual(check(`FRAME Dot layoutPositioning=ABSOLUTE ${field}="{none}"`), [
+        'card.kdl:3:42 token {none} is not in the design system "Demo"',
+      ]);
+    assert.match(check('FRAME Dot layoutPositioning=ABSOLUTE y="{late}"').join(), /token \{late\} is skipped by the sync: .*no value/);
+    assert.deepEqual(check('FRAME Dot layoutPositioning=ABSOLUTE x="{soft}"'), []);
+  });
+
   it('passes a token the overrides map of the file replaces, which is not looked for by its own name', () => {
     assert.deepEqual(check('fills "{ink.follow}"', { 'ink.follow': '(key)"abc"' }), []);
+    assert.deepEqual(check('fills "{none}"', { none: 'ink.solid' }), []);
+  });
+
+  it('is refused for a replaced name the run asks the design system for first: a token on `effects`, one written as its value', () => {
+    for (const line of ['effects "{none}"', 'TEXT Label letterSpacing="{none}"', 'FRAME Dot layoutPositioning=ABSOLUTE x="{none}"'])
+      assert.match(check(line, { none: 'soft' }).join(), /token \{none\} is not in the design system/);
   });
 });
 
