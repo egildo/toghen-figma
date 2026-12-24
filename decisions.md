@@ -2234,3 +2234,32 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 - **An instance that follows a property and is swapped by hand in one member of a set** is not seen in FigCraft: the property's default stays, and the receipt holds the property. `--overwrite-drift` leaves it too. Nor is one that an earlier run left on the last component after a new default.
 - **The line for a library the lock holds nothing for** sends its reader to the Build pane, which a run into FigCraft has not: there a run without `--dry-run` writes the entry.
+
+## Ruled and built: a component file says one thing about a size, and spaces only what has a layout (24 December 2026)
+
+**Status:** done, not released.
+
+**Where it comes from.** Rulings 31a and 32a of the review of December 2026, both Egildo's, 24 December 2026.
+
+**Built, 31a.** The check refuses, with the line and both fields:
+
+- **a literal size beside a sizing that lets the layer size itself**, `HUG`, `FILL` or a text's `textAutoResize`, as it refused a token there;
+- **a height, literal or token, on a text whose width is `HUG`**: such a text hugs its height too;
+- **`FILL` beside `layoutPositioning=ABSOLUTE`**;
+- **a size under its own minimum or over its own maximum, and a minimum over its maximum**, on each axis.
+
+**Built, 32a.** The check refuses `itemSpacing`, the two alignments and the four paddings on a `FRAME` or a `SLOT` with no `layoutMode`, or with `NONE`. A padding that `tokens="{group}"` gives such a layer is not written, and a note says so, as for a gap: the author did not write it there.
+
+**What breaks.** A file that says one of these stops. A `tokens=` group no longer pads a frame with no layout. Apply reads the same table, so a group applied to a layer with no layout skips its paddings, with a row for each key; a padding field picked by name is still written.
+
+**Decided in the build.** Limits are compared where both are `(literal)`. A token has a value for each mode, and the check of a layout holds no values.
+
+**Measured,** headless, with `figcraft-cli` 0.20.0 and 0.21.0, files built by 0.2.1 and run three times:
+
+- A `width` of 50 beside `FILL` is 300 wide, the parent's; 50 with a minimum of 100 is 100; a text of width 200 that hugs is 17 wide; an absolute layer that fills is fixed. Each is patched on every run. A minimum of 100 with a maximum of 40 is patched on the second run and reads as a hand edit on the third, and so does a height of 80 on a text whose width hugs. That height as a token is patched on every run.
+- A literal gap, padding or alignment on a frame with no layout turns a horizontal one on.
+- A padding bound to a variable there turns none on. In a file 0.2.1 built so, the next run says that the file no longer declares the four paddings and leaves their bindings, and the run after plans nothing. A new file has no such bindings, and its second run plans nothing.
+
+**Not measured:** Figma itself.
+
+**Closes** the line noted before, *A plain width beside HUG or FILL on the same axis*. *A text that hugs its width and is fixed in height* is closed where the file gives the height. A text with `layoutSizingHorizontal=HUG` and `layoutSizingVertical=FIXED` and no height still passes the check and is patched on every run.
