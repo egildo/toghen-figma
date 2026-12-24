@@ -560,6 +560,55 @@ FRAME Tag layoutMode=VERTICAL {
   });
 });
 
+describe('a component set updates in place: an instance takes another component', () => {
+  useFigmaMock();
+
+  it('shows the new one’s defaults where it showed the old one’s, and keeps a value of its own', async () => {
+    cardMock().install();
+    const part = (name: string) =>
+      `component ${name}\nproperties {\n    TEXT Label default="${name}"\n    BOOLEAN Dot default=#true\n}\nFRAME ${name} {\n    TEXT Text characters=(property)Label visible=(property)Dot\n}\n`;
+    const holder = (component: string, set = '') =>
+      desiredFrom(`component Holder\nFRAME Holder {\n    INSTANCE Inner component=${component} {\n        ${set}\n    }\n}\n`);
+    for (const name of ['Badge', 'Chip']) await run(desiredFrom(part(name)));
+    // Written once and then left to the instance, the value is its own, as one a swap kept.
+    const { setId } = await run(holder('Badge', 'set Label="Badge" Dot=#false'));
+    await run(holder('Badge'));
+    await run(holder('Chip'));
+    const inner = byAddress(((await figma.getNodeByIdAsync(setId!)) as Node).children[0]).get('Inner')!;
+    const shown = Object.entries(inner.componentProperties as Record<string, { value: unknown }>).map(([key, { value }]) => [
+      key.split('#')[0],
+      value,
+    ]);
+    assert.deepEqual(Object.fromEntries(shown), { Label: 'Chip', Dot: false });
+  });
+});
+
+describe('a component set updates in place: its description', () => {
+  useFigmaMock();
+
+  it('writes the file’s over a hand edit and says so, a dry run too, and says nothing where they are the same', async () => {
+    const mock = cardMock().install();
+    const file = desiredFrom(card().replace('component Card', 'component Card\ndescription "The file’s."'));
+    const { setId } = await run(file);
+    const set = mock.node(setId!) as Node;
+    const line = /^the description of "Card" is not the file's; the file's is written over it$/;
+    const said = async (options = {}) => (await run(file, options)).warnings.filter((warning) => line.test(warning)).length;
+    assert.equal(await said(), 0);
+
+    set.description = 'A person’s.';
+    assert.equal(await said({ dryRun: true }), 1);
+    assert.equal(set.description, 'A person’s.');
+    assert.equal(await said(), 1);
+    assert.equal(set.description, 'The file’s.');
+    assert.equal(await said(), 0);
+
+    set.description = 'A person’s.';
+    const report = await run(desiredFrom(card()));
+    assert.ok(!report.warnings.some((warning) => line.test(warning)));
+    assert.equal(set.description, 'A person’s.', 'a file that gives none leaves the set’s');
+  });
+});
+
 describe('a component set updates in place: a dry run', () => {
   useFigmaMock();
 

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { main, type Io } from '../cli/main.js';
 import { noWrites, sceneOf, type FcNode } from '../cli/figcraftScene.js';
 import { hashOf } from '../shared/components/diff.js';
+import { sendFiles } from './components/support.js';
 import { startFakeFigcraft, type FakeFigcraft, type Layer } from './support/fakeFigcraft.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -616,7 +617,7 @@ FRAME Sheet layoutMode=VERTICAL {
       assert.equal(holder.children!.find((node) => node.name === 'Mark')!.exposedInstance, true);
       const set = named(fake, 'COMPONENT_SET', 'Holder');
       assert.deepEqual(JSON.parse(set.pluginData!['toghen.unreported']).slots, {
-        Content: { description: 'What the holder holds.', slotSettings: { minChildren: 0 } },
+        Content: { description: 'What the holder holds.', slotSettings: { minChildren: 0 }, native: true },
       });
 
       // The artboard's instance holds an Icon in its slot, stamped there by Toghen.
@@ -1681,5 +1682,335 @@ describe("FigCraft's layers as Figma nodes", () => {
     assert.deepEqual(writes.data.get(2), { 'toghen.stamp': '{}' });
     assert.deepEqual(writes.moved.get(2), { x: 10, y: 0 });
     assert.deepEqual(writes.removed, [2]);
+  });
+});
+
+describe("a set's description in FigCraft", () => {
+  const card = (description: string) => ({
+    'card.component.kdl': `component Card\ndescription "${description}"\nFRAME Card layoutMode=VERTICAL\n`,
+  });
+  const LINE = /the description of "Card" is not the file's; the file's is written over it/;
+
+  it('is written over a hand edit and said, a dry run too, and one the file changed arrives', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      await sendFiles(fake, card('First.'));
+      const set = named(fake, 'COMPONENT_SET', 'Card');
+      assert.match(await sendFiles(fake, card('First.')), /Card: 0 steps/);
+
+      set.description = 'Mine.';
+      assert.match(await sendFiles(fake, card('First.'), '--dry-run'), LINE);
+      assert.equal(set.description, 'Mine.');
+      assert.match(await sendFiles(fake, card('First.')), LINE);
+      assert.equal(set.description, 'First.');
+
+      await sendFiles(fake, card('Second.'));
+      assert.equal(set.description, 'Second.');
+      assert.match(await sendFiles(fake, card('Second.')), /Card: 0 steps/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('is written with no word where FigCraft does not report it, as 0.20.0 does not', async () => {
+    const fake = await startFakeFigcraft();
+    fake.old = true;
+    try {
+      await sendFiles(fake, card('First.'));
+      const set = named(fake, 'COMPONENT_SET', 'Card');
+      set.description = 'Mine.';
+      const said = await sendFiles(fake, card('First.'));
+      assert.doesNotMatch(said, LINE);
+      assert.match(said, /Card: 0 steps/);
+      assert.equal(set.description, 'First.');
+    } finally {
+      await fake.close();
+    }
+  });
+});
+
+describe('a layer its constraints place in FigCraft', () => {
+  // Beside each: what the file gives it, and what its parent's growth would leave it.
+  const PLACED = `
+        FRAME Wide x=(literal)10 width=(literal)80 height=(literal)10 { constraints horizontal=STRETCH vertical=MIN; }
+        FRAME Part x=(literal)10 width=(literal)40 height=(literal)10 { constraints horizontal=SCALE vertical=MIN; }
+        FRAME Last x=(literal)20 width=(literal)30 height=(literal)10 { constraints horizontal=MAX vertical=MIN; }
+        FRAME Mid x=(literal)35 width=(literal)30 height=(literal)10 { constraints horizontal=CENTER vertical=MIN; }`;
+  const file = (target: 'set' | 'artboard', holder: string, placed = PLACED): Record<string, string> => ({
+    [`card.${target === 'set' ? 'component' : 'artboard'}.kdl`]: `${target === 'set' ? 'component' : 'artboard'} Card\nFRAME Card layoutMode=VERTICAL {\n    FRAME Box ${holder} {${placed}\n    }\n}\n`,
+  });
+  const still = (width: number) => `width=(literal)${width} height=(literal)50`;
+  const absolute = PLACED.replaceAll(' x=', ' layoutPositioning=ABSOLUTE x=');
+  const hugs = (padding: number) => `layoutMode=HORIZONTAL layoutSizingHorizontal=HUG paddingLeft=(literal)${padding}`;
+  const boxes = (fake: FakeFigcraft) => named(fake, 'FRAME', 'Box').children!.map(({ x, width }) => [x, width]);
+  const GIVEN = [
+    [10, 80],
+    [10, 40],
+    [20, 30],
+    [35, 30],
+  ];
+
+  for (const target of ['set', 'artboard'] as const) {
+    for (const [what, before, after] of [
+      ['a parent with no layout grows', file(target, still(100)), file(target, still(150))],
+      ['a parent it is absolute in hugs more', file(target, hugs(8), absolute), file(target, hugs(30), absolute)],
+    ] as const)
+      it(`has the file's size and place when ${what}, and is no hand edit to the run after: ${target}`, async () => {
+        const fake = await startFakeFigcraft();
+        try {
+          await sendFiles(fake, before);
+          assert.deepEqual(boxes(fake), GIVEN);
+          await sendFiles(fake, after);
+          assert.deepEqual(boxes(fake), GIVEN);
+          assert.match(await sendFiles(fake, after), /Card: 0 steps/);
+        } finally {
+          await fake.close();
+        }
+      });
+
+    it(`has them in a build too, whatever a later layer makes of the frame it is in: ${target}`, async () => {
+      const fake = await startFakeFigcraft();
+      const files = file(target, hugs(8), `${absolute}\n        FRAME Row width=(literal)150 height=(literal)10`);
+      try {
+        await sendFiles(fake, files);
+        assert.deepEqual(boxes(fake).slice(0, 4), GIVEN);
+        assert.match(await sendFiles(fake, files), /Card: 0 steps/);
+      } finally {
+        await fake.close();
+      }
+    });
+
+    it(`keeps the size a person gave it, and says so: ${target}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        await sendFiles(fake, file(target, hugs(8), absolute));
+        named(fake, 'FRAME', 'Wide').width = 66;
+        assert.match(await sendFiles(fake, file(target, hugs(30), absolute)), /layer "Wide": "width" was changed in Figma/);
+        assert.equal(named(fake, 'FRAME', 'Wide').width, 66);
+        assert.deepEqual(boxes(fake).slice(1), GIVEN.slice(1));
+      } finally {
+        await fake.close();
+      }
+    });
+  }
+});
+
+describe('an old default in FigCraft', () => {
+  const part = (name: string, label = name, dot = '#true', icon = 'Mark') => `component ${name}
+properties {
+    TEXT Label default="${label}"
+    BOOLEAN Dot default=${dot}
+    INSTANCE_SWAP Icon default=${icon}
+}
+FRAME ${name} layoutMode=HORIZONTAL {
+    TEXT Text characters=(property)Label
+    FRAME Spot visible=(property)Dot width=(literal)10 height=(literal)10
+    INSTANCE Icon component=(property)Icon
+}
+`;
+  const mark = (name: string) => `component ${name}\nFRAME ${name} width=(literal)10 height=(literal)10\n`;
+  const parts = (badge = part('Badge')) => ({
+    'mark.component.kdl': mark('Mark'),
+    'star.component.kdl': mark('Star'),
+    'badge.component.kdl': badge,
+    'chip.component.kdl': part('Chip'),
+  });
+  const holder = (component = 'Badge', set = '') => ({
+    'holder.component.kdl': `component Holder\nFRAME Holder layoutMode=VERTICAL {\n    INSTANCE Inner component=${component} {\n        ${set}\n    }\n}\n`,
+  });
+  const board = (component = 'Badge', set = '') => ({
+    'board.artboard.kdl': `artboard Board\nFRAME Board layoutMode=VERTICAL {\n    INSTANCE One component=${component} {\n        ${set}\n    }\n}\n`,
+  });
+  const shows = (fake: FakeFigcraft, name: string) => named(fake, 'INSTANCE', name).componentProperties;
+  const usual = (fake: FakeFigcraft, label: string, dot: boolean, icon: string) => ({
+    Label: label,
+    Dot: dot,
+    Icon: named(fake, 'COMPONENT', icon).id,
+  });
+
+  it('gives way to the new component’s where an instance changes component, and a value of its own stays', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      await sendFiles(fake, { ...parts(), ...board() });
+      const after = { ...parts(), ...board('Chip') };
+      await sendFiles(fake, after);
+      assert.deepEqual(shows(fake, 'One'), usual(fake, 'Chip', true, 'Mark'));
+      assert.match(await sendFiles(fake, after), /Board: 0 steps/);
+
+      shows(fake, 'One').Label = 'Mine';
+      await sendFiles(fake, { ...parts(), ...board() });
+      assert.equal(shows(fake, 'One').Label, 'Mine');
+      await sendFiles(fake, { ...parts(), ...board('Badge', 'set Label="Badge"') });
+      await sendFiles(fake, { ...parts(), ...board('Chip', 'set Label="Badge"') });
+      assert.equal(shows(fake, 'One').Label, 'Badge', 'the file gives it');
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('gives way to the new one in every instance Toghen made that shows it, and in no other', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (badge?: string) => ({ ...parts(badge), ...holder(), ...board() });
+    try {
+      await sendFiles(fake, files());
+      const page = fake.tabs[0].pages[0];
+      const own = structuredClone(named(fake, 'INSTANCE', 'One'));
+      Object.assign(own, { id: 900, name: 'Theirs', pluginData: {}, children: [] });
+      page.children!.push(own);
+      const changed = files(part('Badge', 'New', '#false', 'Star'));
+      await sendFiles(fake, changed);
+      for (const name of ['One', 'Inner']) assert.deepEqual(shows(fake, name), usual(fake, 'New', false, 'Star'), name);
+      assert.deepEqual(shows(fake, 'Theirs'), usual(fake, 'Badge', true, 'Mark'), 'a person’s instance is a person’s');
+      const again = await sendFiles(fake, changed);
+      for (const name of ['Badge', 'Holder', 'Board']) assert.match(again, new RegExp(`${name}: 0 steps`));
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('stays where the file gives it on the instance, and where a person gave the instance another', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (badge?: string) => ({ ...parts(badge), ...holder(), ...board('Badge', 'set Label="Badge"') });
+    try {
+      await sendFiles(fake, files());
+      shows(fake, 'Inner').Label = 'Mine';
+      await sendFiles(fake, files(part('Badge', 'New')));
+      assert.deepEqual([shows(fake, 'One').Label, shows(fake, 'Inner').Label], ['Badge', 'Mine']);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('gives way in an instance that follows a property, whose new default is another component', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (component: string) => ({
+      ...parts(),
+      'holder.component.kdl': `component Holder
+properties {
+    INSTANCE_SWAP Part default=${component}
+}
+FRAME Holder layoutMode=VERTICAL {
+    INSTANCE Inner component=(property)Part
+}
+`,
+    });
+    try {
+      await sendFiles(fake, files('Badge'));
+      await sendFiles(fake, files('Chip'));
+      assert.deepEqual(shows(fake, 'Inner'), usual(fake, 'Chip', true, 'Mark'));
+      assert.match(await sendFiles(fake, files('Chip')), /Holder: 0 steps/);
+    } finally {
+      await fake.close();
+    }
+  });
+});
+
+describe('the limits of a slot in FigCraft', () => {
+  const tray = (limits: string, tones = '') => ({
+    'tray.component.kdl': `component Tray
+properties {
+${tones && `    VARIANT Tone ${tones}\n`}    SLOT Body ${limits}
+}
+FRAME Tray layoutMode=VERTICAL {
+    SLOT Body layoutMode=VERTICAL
+}
+`,
+  });
+  const board = (...inside: string[]) => ({
+    'board.artboard.kdl': `artboard Board
+FRAME Board layoutMode=VERTICAL {
+    INSTANCE One component=Tray {
+        slot Body {
+            ${inside.join('\n            ')}
+        }
+    }
+}
+`,
+  });
+  const text = (name: string) => `TEXT ${name} characters=(literal)"${name}"`;
+  const members = (fake: FakeFigcraft) => named(fake, 'COMPONENT_SET', 'Tray').children!;
+  const limitsOf = (fake: FakeFigcraft) => members(fake).map((member) => member.componentPropertyDefinitions.Body.settings);
+  const recordOf = (fake: FakeFigcraft) => JSON.parse(named(fake, 'COMPONENT_SET', 'Tray').pluginData!['toghen.unreported']).slots.Body;
+
+  it('are written, changed, dropped and given to a new member, and a second run plans nothing', async () => {
+    const fake = await startFakeFigcraft();
+    const settles = async (limits: string, tones?: string) => {
+      await sendFiles(fake, tray(limits, tones), '--allow-breaking');
+      const found = limitsOf(fake);
+      assert.match(await sendFiles(fake, tray(limits, tones)), /Tray: 0 steps/, limits);
+      return found;
+    };
+    try {
+      const all = 'minChildren=1 maxChildren=3 allowPreferredValuesOnly=#true stretchChildOnInsert=#true displayEmptyByDefault=#true';
+      assert.deepEqual(await settles(all), [{ minItems: 1, maxItems: 3, preferredOnly: true, fillItems: true, showEmpty: true }]);
+      assert.deepEqual(await settles('maxChildren=2'), [{ maxItems: 2 }]);
+      assert.deepEqual(await settles('maxChildren=2', 'soft loud'), [{ maxItems: 2 }, { maxItems: 2 }]);
+      assert.deepEqual(await settles('minChildren=0 stretchChildOnInsert=#false', 'soft loud'), [undefined, undefined]);
+      assert.deepEqual(await settles('', 'soft loud'), [undefined, undefined]);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('stay in Toghen’s data where FigCraft takes none, which a run asks once', async () => {
+    const fake = await startFakeFigcraft();
+    fake.old = true;
+    try {
+      await sendFiles(fake, tray('maxChildren=2'));
+      assert.deepEqual([limitsOf(fake), recordOf(fake)], [[undefined], { slotSettings: { maxChildren: 2 } }]);
+      const other = { 'plate.component.kdl': tray('maxChildren=2')['tray.component.kdl'].replaceAll('Tray', 'Plate') };
+      await sendFiles(fake, { ...tray('maxChildren=2'), ...other });
+      const from = fake.labels.length;
+      assert.match(await sendFiles(fake, { ...tray('maxChildren=2'), ...other }), /Tray: 0 steps[\s\S]*Plate: 0 steps/);
+      assert.equal(fake.labels.slice(from).filter((label) => label.startsWith('Limit')).length, 1);
+
+      // The file opened in a FigCraft that takes them, its limits go in at the next run.
+      delete fake.old;
+      assert.match(await sendFiles(fake, tray('maxChildren=2')), /Tray: 0 steps/);
+      assert.deepEqual([limitsOf(fake), recordOf(fake)], [[{ maxItems: 2 }], { slotSettings: { maxChildren: 2 }, native: true }]);
+      const settled = fake.labels.length;
+      await sendFiles(fake, tray('maxChildren=2'));
+      assert.deepEqual(
+        fake.labels.slice(settled).filter((label) => label.startsWith('Limit')),
+        [],
+      );
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('are the file’s again after a person changed them', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      await sendFiles(fake, tray('maxChildren=2'));
+      const hand = async (settings: Record<string, unknown> | undefined) => {
+        const definition = members(fake)[0].componentPropertyDefinitions.Body;
+        if (settings) definition.settings = settings;
+        else delete definition.settings;
+        assert.doesNotMatch(await sendFiles(fake, tray('maxChildren=2')), /Tray: 0 steps/);
+        assert.deepEqual(limitsOf(fake), [{ maxItems: 2 }]);
+      };
+      await hand({ maxItems: 5, showEmpty: true });
+      await hand(undefined);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('let a full slot change what it holds', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (...inside: string[]) => ({ ...tray('maxChildren=1'), ...board(...inside) });
+    const held = () => named(fake, 'INSTANCE', 'One').children![0].children!.map((node) => `${node.type} ${node.name}`);
+    try {
+      await sendFiles(fake, files(text('First')));
+      await sendFiles(fake, files(text('Second')), '--allow-breaking');
+      assert.deepEqual(held(), ['TEXT Second']);
+      await sendFiles(fake, files('FRAME Second'), '--allow-breaking');
+      assert.deepEqual(held(), ['FRAME Second']);
+      assert.match(await sendFiles(fake, files('FRAME Second')), /Board: 0 steps/);
+      await assert.rejects(sendFiles(fake, files('FRAME Second', text('Third'))), /the slot "Body" holds at most 1 layer/);
+    } finally {
+      await fake.close();
+    }
   });
 });

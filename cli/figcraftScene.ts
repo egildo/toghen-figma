@@ -11,7 +11,7 @@
  * position (`x`, `y`) and a set's size (`resizeWithoutConstraints`), as the layout of a set's members writes them. Those are kept as writes (`Writes`) that the target sends to FigCraft; nothing here talks to it.
  *
  * A few things FigCraft keeps but does not report: corner smoothing, blend mode normal against pass-through, a slot's
- * description and settings, constraints where it lists none, and the cap of a line with no stroke. What Toghen wrote of
+ * description (and its settings before 0.21.0), constraints where it lists none, and the cap of a line with no stroke. What Toghen wrote of
  * them is kept in the layer's own data (`UNREPORTED_KEY`) and read back from there: a hand change to one is not seen.
  */
 
@@ -19,6 +19,13 @@ import { FIELDS } from '../shared/components/fields.js';
 import { transformOf } from './figcraftFile.js';
 
 /** A layer as `node.get` answers it, with the fields this module reads. */
+interface FcDefinition {
+  type: string;
+  default?: unknown;
+  preferred?: unknown[];
+  settings?: Record<string, number | boolean>;
+}
+
 export interface FcNode {
   id: number;
   type: string;
@@ -58,6 +65,8 @@ export interface FcNode {
   maxLines?: number;
   paragraphSpacing?: number;
   paragraphIndent?: number;
+  /** A set's or a component's, listed from 0.21.0 where it has one. */
+  description?: string;
   /** A slot layer's property name: a frame FigCraft made a slot (`component.makeSlot`). */
   slot?: string;
   /** On an instance and a layer in one, what it holds of its own. */
@@ -98,7 +107,8 @@ export interface FcNode {
   /** The modes pinned here, a mode's id by its collection's. */
   variableModes?: Record<string, string>;
   componentProperties?: Record<string, string | boolean | number>;
-  componentPropertyDefinitions?: Record<string, { type: string; default?: unknown; preferred?: unknown[] }>;
+  /** `settings` are a slot's limits, from 0.21.0: only those that are not the default (measured 24 December 2026). */
+  componentPropertyDefinitions?: Record<string, FcDefinition>;
 }
 
 export interface FcPaint {
@@ -143,12 +153,32 @@ export const UNREPORTED_KEY = 'toghen.unreported';
 export interface Unreported {
   /** Fields FigCraft takes and does not report, as Figma would hold them (`UNREPORTED_FIELDS` in `figcraftApply.ts`). */
   fields?: Record<string, unknown>;
-  /** On a set or a component: each slot property's description and settings, which Toghen does not write into FigCraft's slots (`slotRecord`). */
-  slots?: Record<string, { description?: string; slotSettings?: SlotSettings }>;
+  /** On a set or a component: each slot property's description, which FigCraft has none of, and its settings (`slotRecord`). */
+  slots?: Record<string, SlotRecord>;
+}
+
+/** Whether FigCraft holds a slot property's settings, by the definition the view gives. */
+export const isNative = (definition?: ComponentPropertyDefinitions[string]): boolean =>
+  (definition as { native?: boolean } | undefined)?.native === true;
+
+/** What Toghen keeps of a slot property; `native` when FigCraft took its settings, which are then read from there. */
+interface SlotRecord {
+  description?: string;
+  slotSettings?: SlotSettings;
+  native?: true;
 }
 
 /** A slot property's settings, as Figma's `editComponentProperty` takes them. */
 type SlotSettings = Record<string, number | boolean>;
+
+/** A slot property's settings, in the order a file's are read, each with FigCraft's name for it. */
+export const SLOT_LIMITS = {
+  minChildren: 'minItems',
+  maxChildren: 'maxItems',
+  allowPreferredValuesOnly: 'preferredOnly',
+  stretchChildOnInsert: 'fillItems',
+  displayEmptyByDefault: 'showEmpty',
+} as const;
 
 /** Shared plugin data as FigCraft keeps it: one flat key, `namespace.key`. */
 export const dataKey = (namespace: string, key: string): string => `${namespace}.${key}`;
@@ -355,24 +385,36 @@ const combinationOf = (name: string): Array<[string, string]> | undefined => {
 };
 
 /**
- * A property's definition, as Figma's, from the way FigCraft lists it on a member. A slot's description and settings are
- * what Toghen keeps of them beside the stamp (`recorded`), never what FigCraft lists. Preferred values are FigCraft's
- * component and set ids, each read as Figma reports one (`offered`): by the key the view gives that component or set.
+ * A property's definition, as Figma's, from the way FigCraft lists it on a member. A slot's description is what Toghen
+ * keeps of it beside the stamp (`recorded`), and so are its settings where FigCraft took none (0.20.0). Preferred values
+ * are FigCraft's component and set ids, each read as Figma reports one (`offered`): by the key the view gives that
+ * component or set.
  */
 function definitionOf(
-  definition: { type: string; default?: unknown; preferred?: unknown[] },
+  definition: FcDefinition,
   offered: (id: unknown) => InstanceSwapPreferredValue,
-  recorded?: { description?: string; slotSettings?: SlotSettings },
+  recorded?: SlotRecord,
 ): ComponentPropertyDefinitions[string] {
   const type = definition.type === 'instanceSwap' ? 'INSTANCE_SWAP' : (upper(definition.type) as ComponentPropertyType);
   const preferredValues = (definition.preferred ?? []).map(offered);
-  if (type === 'SLOT')
-    return {
+  if (type === 'SLOT') {
+    const { settings } = definition;
+    const native = settings !== undefined || recorded?.native === true;
+    // A setting the file states at its default is not listed, and is kept from the record.
+    const given = Object.entries(SLOT_LIMITS).flatMap(([name, limit]) => {
+      const value = settings?.[limit] ?? (recorded?.slotSettings?.[name] ? undefined : recorded?.slotSettings?.[name]);
+      return value === undefined ? [] : [[name, value] as const];
+    });
+    const slotSettings = native ? (given.length > 0 ? Object.fromEntries(given) : undefined) : recorded?.slotSettings;
+    const slot = {
       type,
       preferredValues,
       ...(recorded?.description !== undefined ? { description: recorded.description } : {}),
-      ...(recorded?.slotSettings ? { slotSettings: recorded.slotSettings } : {}),
+      ...(slotSettings ? { slotSettings } : {}),
     } as unknown as ComponentPropertyDefinitions[string];
+    // Not listed, so the set's receipt is of the definition alone.
+    return Object.defineProperty(slot, 'native', { value: native });
+  }
   const defaultValue = type === 'INSTANCE_SWAP' ? String(definition.default) : definition.default;
   return { type, defaultValue, ...(type === 'INSTANCE_SWAP' ? { preferredValues } : {}) } as ComponentPropertyDefinitions[string];
 }
@@ -698,7 +740,11 @@ function viewerOf(
       const remote =
         copyOf !== undefined ||
         (inInstance && parent?.type === 'COMPONENT_SET' && (parent as unknown as { remote?: boolean }).remote === true);
-      Object.assign(out, { key: copyOf ?? (remote ? `${(parent as unknown as { key: string }).key}/${id}` : id), remote, description: '' });
+      Object.assign(out, {
+        key: copyOf ?? (remote ? `${(parent as unknown as { key: string }).key}/${id}` : id),
+        remote,
+        description: node.description,
+      });
     }
     if (node.type === 'INSTANCE') {
       out.getMainComponentAsync = async (): Promise<SceneNode | null> =>

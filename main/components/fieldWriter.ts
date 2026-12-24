@@ -262,10 +262,10 @@ function keptText(value: unknown): unknown {
 }
 
 /**
- * What Figma reports for a paint: a bound paint as its variable only (ruling 8a). Its opacity is left out: the colour's
- * alpha is the variable's, which Toghen writes at the defaults, so it is not something the file says. A receipt that held
- * the opacity is taken again, with no write. In FigCraft the bound colour brings its alpha (`bindAlpha`), so an opacity
- * beside it is a second one, and is reported.
+ * What Figma reports for a paint: a bound paint as its variable only (ruling 8a, in Figma; FigCraft reports the paint's
+ * own opacity, 39a). Its opacity is left out: the colour's alpha is the variable's, which Toghen writes at the defaults,
+ * so it is not something the file says. A receipt that held the opacity is taken again, with no write. In FigCraft the
+ * bound colour brings its alpha (`bindAlpha`), so an opacity beside it is a second one, and is reported.
  */
 export function reportedPaint(paint: Paint): unknown {
   const bound = (paint as SolidPaint).boundVariables?.color;

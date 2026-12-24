@@ -8,6 +8,8 @@
 import type {
   Component,
   ComponentRef,
+  Constraints,
+  GridPlacement,
   Layer,
   LayerKind,
   Member,
@@ -18,7 +20,7 @@ import type {
   Value,
 } from './model.js';
 import type { SetSpec, Step } from './steps.js';
-import { FIELDS, withArticle } from './fields.js';
+import { FIELDS, GRID_CHILD_FIELDS, GRID_ONLY_FIELDS, WRAP_FIELDS, withArticle } from './fields.js';
 
 /** A node inside a member that carries no stamp: someone else's. */
 export interface UnstampedNode {
@@ -48,6 +50,8 @@ export interface LayerSnapshot {
    * library the lock holds its key under (empty when none). `reported.component` is then always read, receipt or not.
    */
   main?: { name: string; key: string; library?: string };
+  /** A frame's or a slot's layout as Figma holds it now, and a grid's tracks: what its receipt, all hashes, does not say. */
+  layout?: { mode: string; rows: number; columns: number };
   /** Fields that lost their binding with their variable, which the sync removed: not drift, and written (`orphanedOf`). */
   orphaned?: string[];
 }
@@ -75,6 +79,8 @@ export interface PropertySnapshot {
 
 export interface SetSnapshot {
   id: string;
+  /** Absent where the target does not report it. */
+  description?: string;
   /** Every property of the set that is not a variant axis, ours or not. */
   definitions: PropertySnapshot[];
   /** The names of the component properties Toghen added: the keys of the set's receipt. */
@@ -324,6 +330,57 @@ export function placed(parent: Layer, out: Placed[] = []): Placed[] {
   return out;
 }
 
+/** A field's value as the file writes it, when it is not a list or a structure. */
+const plainOf = (layer: Layer, field: string): unknown => (layer.fields[field] as { value?: unknown } | undefined)?.value;
+
+/**
+ * The size and the place the file gives a layer that its parent's size moves: one its constraints place, the parent
+ * having no layout or the layer being out of it. A size follows under STRETCH and SCALE, a place under all but MIN.
+ */
+export function constrained(layer: Layer, parent: Layer | undefined): string[] {
+  const constraints = layer.fields.constraints as Constraints | undefined;
+  // A layer in an instance's slot has the slot for a parent, whose layout the file does not say.
+  if (!constraints || !parent || parent.kind === 'INSTANCE') return [];
+  if ((plainOf(parent, 'layoutMode') ?? 'NONE') !== 'NONE' && plainOf(layer, 'layoutPositioning') !== 'ABSOLUTE') return [];
+  const fields: string[] = [];
+  for (const [axis, size, place] of [
+    ['horizontal', 'width', 'x'],
+    ['vertical', 'height', 'y'],
+  ] as const) {
+    if (constraints[axis] === 'STRETCH' || constraints[axis] === 'SCALE') fields.push(size);
+    if (constraints[axis] !== 'MIN') fields.push(place);
+  }
+  return fields.filter((field) => field in layer.fields);
+}
+
+const FRAME_LAYOUT = ['layoutMode', 'gridRowSizes', 'gridColumnSizes'];
+const SIZINGS = ['layoutSizingHorizontal', 'layoutSizingVertical'];
+
+/**
+ * Of the fields to write on a layer, those that cannot hold beside the layout Figma has (`real`), which is not the
+ * file's: the frame's own, or with `inside` those of a layer it holds. Figma throws at most of them; FigCraft takes some
+ * and lays nothing out, and a gap it is given turns a layout on.
+ */
+function unheld(layer: Layer, fields: string[], real: NonNullable<LayerSnapshot['layout']>, inside: boolean): string[] {
+  const grid = real.mode === 'GRID';
+  const none = real.mode === 'NONE';
+  const holds = (field: string): boolean => {
+    const value = plainOf(layer, field);
+    if (inside) {
+      if (field === 'grid') {
+        const { row, column, rowSpan = 1, columnSpan = 1 } = layer.fields.grid as GridPlacement;
+        return grid && row + rowSpan <= real.rows && column + columnSpan <= real.columns;
+      }
+      if ((GRID_CHILD_FIELDS as readonly string[]).includes(field)) return grid;
+      return !none || !(field === 'layoutPositioning' || (SIZINGS.includes(field) && value === 'FILL'));
+    }
+    if ((GRID_ONLY_FIELDS as readonly string[]).includes(field)) return grid;
+    if ((WRAP_FIELDS as readonly string[]).includes(field)) return !grid && !none;
+    return !none || !(/^(padding|itemSpacing|(primary|counter)AxisAlignItems)/.test(field) || (SIZINGS.includes(field) && value === 'HUG'));
+  };
+  return fields.filter((field) => !holds(field));
+}
+
 /**
  * One member that exists: what to do to each of its layers.
  *
@@ -333,14 +390,27 @@ export function placed(parent: Layer, out: Placed[] = []): Placed[] {
  * not the one before it in the file; a node Toghen does not own beside it does not
  * count.
  *
- * A field is written only when its receipt says to (`patch`); without `receipts` every declared field is.
+ * A field is written only when its receipt says to (`patch`); without `receipts` every declared field is. Where the
+ * member is written to at all, or was `touched` by a property's new default, the layers its constraints place are written
+ * again last: any write may have grown the frame they are in.
  */
-function diffMember(member: Member, snap: MemberSnapshot, component: string, artboard = false, receipts?: Receipts): Step[] {
+function diffMember(
+  member: Member,
+  snap: MemberSnapshot,
+  component: string,
+  artboard = false,
+  receipts?: Receipts,
+  touched = false,
+): Step[] {
   const steps: Step[] = [];
   const context = { member: member.name, memberId: snap.id };
   const byAddress = new Map(snap.layers.filter((layer) => layer.id !== snap.id).map((layer) => [layer.address, layer]));
   const rootStamp = snap.layers.find((layer) => layer.id === snap.id);
   const what = artboard ? 'artboard' : 'member';
+  /** The fields a person changed that the run keeps, by the layer's address. */
+  const left = new Map<string, string[]>();
+  /** The frames whose layout a person changed and the run keeps, each with the fields of it that differ. */
+  const relaid: Array<{ layer: Layer; existing: LayerSnapshot; changed: string[] }> = [];
 
   /**
    * Which of a layer's fields to write, from the two comparisons with its receipt. Figma against the receipt: a field
@@ -382,6 +452,9 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
         }
       } else if (expected[field] !== held) fields.push(field);
     }
+    if (kept.length > 0) left.set(layer.address, kept);
+    const changed = kept.filter((field) => FRAME_LAYOUT.includes(field));
+    if (existing && changed.length > 0) relaid.push({ layer, existing, changed });
     const dropped = Object.keys(existing?.receipt ?? {}).filter((field) => !declared.includes(field));
     for (const field of dropped) {
       // A corner the file drops beside a `cornerRadius` is the radius's again, unless a person changed it; a side likewise.
@@ -545,6 +618,61 @@ function diffMember(member: Member, snap: MemberSnapshot, component: string, art
         : {}),
     });
   }
+
+  if (touched || steps.some(({ kind }) => kind !== 'LEAVE' && kind !== 'OVERWRITE')) {
+    const again = (parent: Layer): void => {
+      for (const layer of parent.children) {
+        const existing = lost.has(layer.address) ? undefined : byAddress.get(layer.address);
+        const kept = left.get(layer.address);
+        const fields = constrained(layer, parent).filter((field) => !kept?.includes(field));
+        if (existing?.kind === layer.kind && fields.length > 0)
+          steps.push({ kind: 'PATCH_LAYER', ...context, nodeId: existing.id, layer: bare(layer), fields, ...(kept ? { kept } : {}) });
+        again(layer);
+      }
+    };
+    again(member.tree);
+  }
+
+  // A write that needs the file's layout, where the run keeps a person's, stops the run.
+  const entries = new Map(layers.map((entry) => [entry.layer.address, entry]));
+  /** The layer a step writes to, the parent it has, and the fields: all of them where the layer is new to its parent. */
+  const writesOf = (step: Step): { layer: Layer; parent?: string; fields: string[] } | undefined => {
+    if (step.kind !== 'PATCH_LAYER' && step.kind !== 'SWAP_COMPONENT') {
+      if (step.kind === 'CREATE_LAYER' || step.kind === 'REPLACE_LAYER')
+        return { layer: step.layer, parent: step.parent, fields: fieldNames(step.layer) };
+      if (step.kind !== 'MOVE_LAYER' || byAddress.get(step.address)?.parent === step.parent) return undefined;
+      const { layer } = entries.get(step.address)!;
+      return { layer, parent: step.parent, fields: fieldNames(layer) };
+    }
+    const entry = entries.get(step.kind === 'PATCH_LAYER' ? step.layer.address : step.address);
+    if (!entry) return { layer: member.tree, fields: (step as { fields: string[] }).fields };
+    // Another component or variant takes the file's other fields with it, which are written again.
+    const all = step.kind === 'SWAP_COMPONENT' || step.fields.some((field) => field === 'component' || field.startsWith('set '));
+    const fields = all ? fieldNames(entry.layer).filter((field) => !step.kept?.includes(field)) : step.fields;
+    return { ...entry, fields };
+  };
+  for (const { layer, existing, changed } of relaid) {
+    const asks = new Set<string>();
+    for (const step of steps) {
+      const written = writesOf(step);
+      if (!existing.layout || !written || (written.layer.address !== layer.address && written.parent !== layer.address)) continue;
+      const inside = written.layer.address !== layer.address;
+      for (const field of unheld(written.layer, written.fields, existing.layout, inside)) {
+        const value = SIZINGS.includes(field) ? `=${plainOf(written.layer, field)}` : '';
+        const to = inside ? `"${written.layer.address}"` : 'it';
+        asks.add(field === 'grid' ? `puts ${to} in its grid` : `gives ${to} ${field}${value}`);
+      }
+    }
+    if (asks.size === 0) continue;
+    const [was, is] = changed.length === 1 ? ['was', 'is'] : ['were', 'are'];
+    steps.push({
+      kind: 'REFUSE_FOREIGN',
+      component,
+      nodeIds: [existing.id],
+      message: `${what} "${member.name}", layer "${layer.address}": its ${changed.join(' and ')} ${was} changed by hand and ${is} kept, and the file ${[...asks].join(', and ')}; pass --overwrite-drift to write the file's layout, or put the layout back`,
+    });
+  }
+
   for (const node of snap.unstamped) {
     steps.push({
       kind: 'LEAVE',
@@ -605,6 +733,15 @@ export function diff(members: Member[], component: SetSpec, snapshot: Snapshot, 
   if (!set) return [{ kind: 'CREATE_SET', component: specOf(component), members }];
 
   const steps: Step[] = diffProperties(component, set, receipts);
+  // No receipt tells whether the file or a person changed it, so what is said holds for both.
+  if (component.description !== undefined && set.description !== undefined && set.description !== component.description)
+    steps.unshift({
+      kind: 'OVERWRITE',
+      member: component.name,
+      address: 'description',
+      message: `the description of "${component.name}" is not the file's; the file's is written over it`,
+    });
+  const touched = steps.some((step) => step.kind === 'EDIT_PROPERTY' && step.changes.includes('defaultValue'));
   // A renamed axis is renamed in place; the members are then paired by their new names, as any others.
   const rename = inferRename(members, set);
   if (rename) steps.push({ kind: 'RENAME_AXIS', ...rename });
@@ -616,7 +753,7 @@ export function diff(members: Member[], component: SetSpec, snapshot: Snapshot, 
 
   for (const member of members) {
     const existing = held.get(member.name);
-    if (existing) steps.push(...diffMember(member, existing, component.name, false, receipts));
+    if (existing) steps.push(...diffMember(member, existing, component.name, false, receipts, touched));
   }
   for (const member of members) {
     if (!held.has(member.name)) steps.push({ kind: 'CREATE_MEMBER', member });

@@ -1,11 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { diff } from '../../shared/components/diff.js';
-import type { Snapshot } from '../../shared/components/diff.js';
+import { diff, fieldNames, placed } from '../../shared/components/diff.js';
+import type { LayerSnapshot, Snapshot } from '../../shared/components/diff.js';
 import { run } from '../../main/components/run.js';
 import { takeSnapshot } from '../../main/components/snapshot.js';
 import { useFigmaMock } from '../support/figmaMock.js';
-import { desiredOf, shellMock, byAddress } from './support.js';
+import { byAddress, desiredFromText, desiredOf, shellMock } from './support.js';
 
 // The nodes a test reads are the mock's, through the API the engine used.
 type Node = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -54,6 +54,58 @@ describe('diff: the design’s table of situations', () => {
     const before = JSON.stringify({ component, members });
     diff(members, component, empty);
     assert.equal(JSON.stringify({ component, members }), before);
+  });
+});
+
+describe('diff: a layer its constraints place', () => {
+  const { component, members } = desiredFromText(`component Card
+FRAME Card layoutMode=VERTICAL paddingLeft=(literal)8 {
+    FRAME Badge layoutPositioning=ABSOLUTE x=(literal)1 y=(literal)2 width=(literal)30 height=(literal)10 {
+        constraints horizontal=STRETCH vertical=MAX
+        FRAME Dot x=(literal)3 width=(literal)4 { constraints horizontal=SCALE vertical=MIN; }
+    }
+    FRAME Row width=(literal)10
+}
+`);
+  /** The set as a run before left it, each field of each layer at a receipt of its own. */
+  const held = (change: (layer: LayerSnapshot) => void = () => {}): Snapshot => {
+    const layers: LayerSnapshot[] = [{ layer: members[0].tree, parent: undefined }, ...placed(members[0].tree)].map(
+      ({ layer, parent }, index) => {
+        const receipt = Object.fromEntries(fieldNames(layer).map((field) => [field, `${layer.address} ${field}`]));
+        const id = `${index}`;
+        return {
+          id,
+          name: layer.address,
+          address: layer.address,
+          kind: layer.kind,
+          index,
+          receipt,
+          reported: { ...receipt },
+          ...(parent ? { parent } : {}),
+        };
+      },
+    );
+    layers.forEach(change);
+    const member = { id: '0', name: members[0].name, layers, unstamped: [] };
+    return { set: { id: '9', definitions: [], properties: [], members: [member], unstamped: [] }, foreign: [] };
+  };
+  /** The file's values as the receipts have them, but for one field that moved in the file. */
+  const patches = (snapshot: Snapshot, moved = ''): string[] =>
+    diff(members, component, snapshot, {
+      expected: (layer) =>
+        Object.fromEntries(fieldNames(layer).map((field) => [field, `${layer.address} ${field}${field === moved ? ' new' : ''}`])),
+    }).flatMap((step) => (step.kind === 'PATCH_LAYER' ? [`${step.layer.address}: ${step.fields.join(' ')}`] : []));
+
+  it('is written again after the member’s other steps, parents first, and not where nothing is written', () => {
+    assert.deepEqual(patches(held()), []);
+    assert.deepEqual(patches(held(), 'paddingLeft'), ['Card: paddingLeft', 'Badge: width x y', 'Dot: width x']);
+  });
+
+  it('is not written where a person changed it', () => {
+    const snapshot = held((layer) => {
+      if (layer.address === 'Badge') layer.reported.width = 'mine';
+    });
+    assert.deepEqual(patches(snapshot, 'paddingLeft'), ['Card: paddingLeft', 'Badge: x y', 'Dot: width x']);
   });
 });
 
