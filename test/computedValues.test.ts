@@ -18,7 +18,7 @@ import { defaultTokenTypeMap } from '../shared/tokenTypeMap.js';
 import type { Operation } from '../shared/operations.js';
 import { danglingSymbolWarnings } from '../main/utils/planSymbols.js';
 import { runOperations } from '../main/engines/batchRunner.js';
-import { createFigmaMock, useFigmaMock } from './support/figmaMock.js';
+import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from './support/figmaMock.js';
 import { byAddress } from './components/support.js';
 
 const shadowOf = (color: string) => ({ color, offsetX: '0px', offsetY: '1px', blur: '2px', spread: '0px' });
@@ -349,31 +349,123 @@ describe('a value computed from a token that a context changes', () => {
     return operations.flatMap((op) => (op.kind === 'WARNING' && op.message.includes('computed from') ? [op.message] : []));
   };
 
-  it('is a warning, once for each token, that names the token it is computed from, the contexts and the way out', async () => {
-    const found = await warnings();
-    assert.equal(
-      found.find((message) => message.startsWith('"Demo.bg.mixed"')),
-      '"Demo.bg.mixed" is computed from "Demo.bg.base", which has another value in theme=night, theme=dusk. The variable keeps the value ' +
-        'computed at the defaults there; to give it its own, write "bg.mixed" again in the tokens of each such context.',
-    );
+  const theme = ['light', 'night', 'dusk'];
+  const planOf = async (tokens: object = document, options = {}) =>
+    (await new VariableSyncEngine().buildPlan(new Resolver(tokens as unknown as ResolverDocument), 'Demo', defaultTokenTypeMap, options))
+      .operations;
+  const write = async (operations: Operation[]) => {
+    const summary = await runOperations(operations, { onProgress: () => {} });
+    assert.equal(summary.failed, 0, JSON.stringify(summary.results.filter((result) => result.status === 'failed')));
+  };
+  const writes = (operations: Operation[]) => operations.filter((op) => 'variableId' in op || op.kind.startsWith('CREATE_'));
+  /** What a variable holds in each mode, to four decimals: the red channel of a colour, which is gray here, or the number. */
+  const held = (mock: FigmaMockHandle, collection: string, name: string, modes: string[]) =>
+    modes.map((mode) => {
+      const value = mock.valueFor(collection, name, mode) as number | { r: number };
+      return Number((typeof value === 'number' ? value : value.r).toFixed(4));
+    });
+
+  it('lives in the collection of the one modifier that changes it, with the value of each of its contexts', async () => {
+    const mock = createFigmaMock().install();
+    await write(await planOf());
+
+    assert.deepEqual(held(mock, 'theme', 'bg/mixed', theme), [0.8, 0, 0.24]);
+    assert.deepEqual(held(mock, 'theme', 'bg/deep', theme), [0.4, 0, 0.12]);
+    assert.deepEqual(held(mock, 'theme', 'bg/after', theme), [0.4, 0, 0.12]);
+    assert.deepEqual(held(mock, 'density', 'gap/b', ['roomy', 'tight']), [8, 4]);
     assert.deepEqual(
-      found.map((message) => message.slice(0, message.indexOf('. '))),
-      [
-        '"Demo.bg.mixed" is computed from "Demo.bg.base", which has another value in theme=night, theme=dusk',
-        '"Demo.bg.deep" is computed from "Demo.bg.base", which has another value in theme=night, theme=dusk',
-        '"Demo.bg.after" is computed from "Demo.bg.base", which has another value in theme=night, theme=dusk',
-        '"Demo.bg.veil" is computed from "Demo.fade", which has another value in theme=night',
-        '"Demo.gap.b" is computed from "Demo.gap.a", which has another value in density=tight',
-        '"Demo.both" is computed from "Demo.edge", which has another value in theme=night, and from "Demo.gap.a", which has another value in density=tight',
-      ],
+      theme.map((mode) => Number((mock.valueFor('theme', 'bg/veil', mode) as { a: number }).a.toFixed(4))),
+      [0.5, 0.9, 0.5],
+      'a member that is computed',
     );
+    // An alias to it needs no mode of its own, and a value no context changes stays in the base.
+    assert.equal((mock.valueFor('Demo', 'bg/same', 'default') as { id: string }).id, mock.variable('theme', 'bg/mixed')!.id);
+    assert.deepEqual(held(mock, 'Demo', 'bg/still', ['default']), [0.3]);
+    assert.equal(mock.variable('theme', 'bg/mixed')!.codeSyntax.WEB, 'var(--bg-mixed)');
+
+    assert.deepEqual(writes(await planOf()), [], 'and the next plan has nothing to write');
   });
 
-  it('says nothing of a context Figma does not get', async () => {
-    const theme = { ...document.modifiers.theme, $extensions: { 'com.toghen': { figma: { include: ['light', 'dusk'] } } } };
-    const found = await warnings({ modifiers: { ...document.modifiers, theme } });
-    assert.match(found.join('\n'), /"Demo\.bg\.mixed" is computed from "Demo\.bg\.base", which has another value in theme=dusk\./);
-    assert.doesNotMatch(found.join('\n'), /night|bg\.veil/);
+  it('is a warning where two modifiers change it, which names the tokens it is computed from and the way out', async () => {
+    assert.deepEqual(await warnings(), [
+      '"Demo.both" is computed from "Demo.edge", which has another value in theme=night, and from "Demo.gap.a", which has another value in ' +
+        'density=tight. The variable keeps the value computed at the defaults there; to give it its own, write "both" again in the tokens of ' +
+        'each such context.',
+    ]);
+  });
+
+  it('is a warning with no way out where a second modifier changes it only beside a context of the first', async () => {
+    // Tight points `u` at `v`, which only night moves: alone, tight changes nothing.
+    const found = await warnings({
+      sets: { base: { sources: [{ u: px(1), v: px(1), pad: { $type: 'dimension', $value: 'calc({u} * 2 + {w})' }, w: px(3) }] } },
+      modifiers: {
+        theme: { default: 'light', contexts: { light: [], night: [{ v: px(5), w: px(4) }] } },
+        density: { default: 'roomy', contexts: { roomy: [], tight: [{ u: { $type: 'dimension', $value: '{v}' } }] } },
+      },
+    });
+    assert.deepEqual(found, [
+      '"Demo.pad" is computed from "Demo.u", which has another value in density=tight. The variable keeps the value computed at the defaults there.',
+    ]);
+  });
+
+  it('has no mode for a context Figma does not get, and asks nothing of it', async () => {
+    const include = ['light', 'dusk'];
+    const only = { ...document.modifiers.theme, $extensions: { 'com.toghen': { figma: { include } } } };
+    const mock = createFigmaMock().install();
+    await write(await planOf({ ...document, modifiers: { ...document.modifiers, theme: only } }));
+    assert.deepEqual(held(mock, 'theme', 'bg/mixed', include), [0.8, 0.24]);
+    // Night alone would change it, and Figma has no night.
+    assert.equal((mock.valueFor('Demo', 'bg/veil', 'default') as { a: number }).a, 0.5);
+    assert.equal(mock.variable('theme', 'bg/veil'), undefined);
+  });
+
+  it('is skipped whole, naming the context, where the core refuses to compute it in one', async () => {
+    const mock = createFigmaMock().install();
+    const night = [{ ink: color('currentColor') }];
+    const operations = await planOf({
+      ...document,
+      sets: { base: { sources: [{ ink: color(gray(0)), haze: color('color-mix(in srgb, {ink} 40%, white)') }] } },
+      modifiers: { ...document.modifiers, theme: { default: 'light', contexts: { light: [], night } } },
+    });
+    const rows = operations.flatMap((op) => (op.kind === 'SKIP' && op.path === 'Demo.haze' ? [op.reason] : []));
+    assert.equal(rows.length, 1, JSON.stringify(rows));
+    assert.match(rows[0], /^"Demo\.haze" cannot be written in theme \/ night: .*currentColor has no value/);
+    await write(operations);
+    assert.equal(mock.variable('theme', 'haze'), undefined);
+  });
+
+  it('is a variable of its own for a part, which the axis has an alias to', async () => {
+    const mock = createFigmaMock().install();
+    const parts = { $extensions: { 'com.toghen': { css: { parts: { interaction: { hover: '&:hover' } } } } } };
+    const chip = { fill: color('{bg.base}'), hover: { fill: color('color-mix(in srgb, {ui.chip.fill} 50%, black)') } };
+    const [base] = document.sets.base.sources;
+    await write(await planOf({ ...document, sets: { base: { sources: [{ ...base, ui: { ...parts, chip } }] } } }));
+    assert.deepEqual(held(mock, 'theme', 'ui/chip/hover/fill', theme), [0.5, 0, 0.15]);
+    const hover = mock.valueFor('interaction', 'ui/chip/fill', 'hover') as { id: string };
+    assert.equal(hover.id, mock.variable('theme', 'ui/chip/hover/fill')!.id);
+  });
+
+  it('moves once in a file an earlier version built, as a breaking step, and then there is nothing to do', async () => {
+    const mock = createFigmaMock().install();
+    // With no contexts that change anything, each is written to the base, as 0.2.1 wrote it.
+    const flat = Object.fromEntries(
+      Object.entries(document.modifiers).map(([name, { contexts, ...rest }]) => [
+        name,
+        { ...rest, contexts: Object.fromEntries(Object.keys(contexts).map((context) => [context, []])) },
+      ]),
+    );
+    await write(await planOf({ ...document, modifiers: flat }));
+    assert.ok(mock.variable('Demo', 'gap/b'));
+
+    const operations = await planOf(document, { allowBreaking: true });
+    const rows = operations.flatMap((op) => (op.kind === 'BREAKING' ? [op.message] : []));
+    assert.ok(rows.includes('"gap/b" moves from "Demo" to "density"; the old variable is removed.'), rows.join('\n'));
+    await write(operations);
+    assert.equal(mock.variable('Demo', 'gap/b'), undefined);
+    assert.deepEqual(held(mock, 'density', 'gap/b', ['roomy', 'tight']), [8, 4]);
+
+    const next = await planOf();
+    assert.deepEqual([writes(next), next.filter((op) => op.kind === 'BREAKING')], [[], []]);
   });
 
   it('says the contexts a chain falls through, and none of those that write the token again', async () => {
