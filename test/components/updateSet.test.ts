@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from '../support/figmaMock.js';
 import { run } from '../../main/components/run.js';
+import { staleDefaults } from '../../main/components/update.js';
 import { readComponentFile } from '../../shared/components/index.js';
 import type { Desired } from '../../shared/components/index.js';
 import { byAddress, desiredOf, fixture, keyOfProperty, shellMock, stampOf, walk } from './support.js';
@@ -580,6 +581,15 @@ describe('a component set updates in place: an instance takes another component'
       value,
     ]);
     assert.deepEqual(Object.fromEntries(shown), { Label: 'Chip', Dot: false });
+  });
+
+  it('keeps a value bound to a variable, whatever the variable gives', () => {
+    const label = (defaultValue: string): ComponentPropertyDefinitions => ({ 'Label#1:0': { type: 'TEXT', defaultValue } });
+    const instance = (boundVariables: object) =>
+      ({ componentProperties: { 'Label#1:0': { type: 'TEXT', value: 'Badge' } }, boundVariables }) as unknown as InstanceNode;
+    const bound = { componentProperties: { 'Label#1:0': { type: 'VARIABLE_ALIAS', id: 'VariableID:1' } } };
+    assert.deepEqual(staleDefaults(instance({}), label('Badge'), label('Chip'), []), { 'Label#1:0': 'Chip' });
+    assert.deepEqual(staleDefaults(instance(bound), label('Badge'), label('Chip'), []), {});
   });
 });
 

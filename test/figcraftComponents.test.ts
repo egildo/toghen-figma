@@ -1840,7 +1840,9 @@ FRAME ${name} layoutMode=HORIZONTAL {
       shows(fake, 'One').Label = 'Mine';
       await sendFiles(fake, { ...parts(), ...board() });
       assert.equal(shows(fake, 'One').Label, 'Mine');
-      await sendFiles(fake, { ...parts(), ...board('Badge', 'set Label="Badge"') });
+      const same = { ...parts(), ...board('Badge', 'set Label="Badge"') };
+      await sendFiles(fake, same);
+      assert.match(await sendFiles(fake, same), /Board: 0 steps/, 'a text that is also the component’s name is a text');
       await sendFiles(fake, { ...parts(), ...board('Chip', 'set Label="Badge"') });
       assert.equal(shows(fake, 'One').Label, 'Badge', 'the file gives it');
     } finally {
@@ -1856,11 +1858,13 @@ FRAME ${name} layoutMode=HORIZONTAL {
       const page = fake.tabs[0].pages[0];
       const own = structuredClone(named(fake, 'INSTANCE', 'One'));
       Object.assign(own, { id: 900, name: 'Theirs', pluginData: {}, children: [] });
-      page.children!.push(own);
+      const copy = { ...structuredClone(named(fake, 'INSTANCE', 'One')), id: 901, name: 'Copy' };
+      page.children!.push(own, copy);
       const changed = files(part('Badge', 'New', '#false', 'Star'));
       await sendFiles(fake, changed);
       for (const name of ['One', 'Inner']) assert.deepEqual(shows(fake, name), usual(fake, 'New', false, 'Star'), name);
-      assert.deepEqual(shows(fake, 'Theirs'), usual(fake, 'Badge', true, 'Mark'), 'a person’s instance is a person’s');
+      for (const name of ['Theirs', 'Copy'])
+        assert.deepEqual(shows(fake, name), usual(fake, 'Badge', true, 'Mark'), 'a person’s instance is a person’s');
       const again = await sendFiles(fake, changed);
       for (const name of ['Badge', 'Holder', 'Board']) assert.match(again, new RegExp(`${name}: 0 steps`));
     } finally {

@@ -42,7 +42,7 @@ import {
   type Regrid,
 } from './apply.js';
 import type { Resolved } from './resolve.js';
-import { stampReceipts, type Written } from './receipt.js';
+import { definitionsOf, stampReceipts, type Written } from './receipt.js';
 import { stampOn, stripNodes, updateStamp } from './stamp.js';
 import { membersOf, stampedTree } from './snapshot.js';
 
@@ -333,12 +333,6 @@ export async function variantFor(
   return ([...main.parent.children] as ComponentNode[]).sort(
     (one, other) => agrees(other, wanted) - agrees(one, wanted) || agrees(other, usual) - agrees(one, usual),
   )[0];
-}
-
-/** What a component gives its instances: its set's properties, or its own. Nothing where it is gone. */
-export function definitionsOf(main: ComponentNode | null | undefined): ComponentPropertyDefinitions {
-  const holder = main?.parent?.type === 'COMPONENT_SET' ? main.parent : main;
-  return holder && (holder.remote || holder.parent) ? holder.componentPropertyDefinitions : {};
 }
 
 /**

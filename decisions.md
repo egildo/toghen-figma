@@ -2423,3 +2423,15 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A duration takes no purpose from its name.** In FigCraft, where it is a number, one named `opacity` was refused as an opacity, and one named `width` or `gap` was offered to that field.
 - **The check refuses a token whose variable is of another type than the field binds**, as Figma's run does, and a run into FigCraft refuses a duration on a number's field. This replaces the first line of *Decided in the build* above.
 - **Apply reads a group's own token (`$root`) by the group's name.** It looked for a field named `$root`.
+
+## Found in review: a turned layer, a layout turned on by hand, a text named like a component (24 December 2026)
+
+**Status:** fixed, not released. Found by running the component engine of this round on random files and random hand edits.
+
+- **A place in a layout a person turned on stops the run (33a).** With a flow set by hand on a frame the file has without layout, a new layer with an `x` was written on every run, to no effect. A layer that already stands where the file puts it asks nothing, and the run goes on.
+- **A turned layer is put back whole (19a).** Where a layer has a `rotation`, a constraint on one axis moves the other too, and the next run read that as a hand edit. Both axes are now written again.
+- **A `set` text that is also a component's name is no longer written on every run.** The property's type is read from the component the instance shows. An instance that follows an `INSTANCE_SWAP` property is still written each time. This closes the line noted in the entry on component runs.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0: after each of the first two, the second run plans nothing.
+
+**Not measured:** Figma itself.

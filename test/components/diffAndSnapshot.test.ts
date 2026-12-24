@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { diff, fieldNames, placed } from '../../shared/components/diff.js';
+import { constrained, diff, fieldNames, placed } from '../../shared/components/diff.js';
 import type { LayerSnapshot, Snapshot } from '../../shared/components/diff.js';
 import { run } from '../../main/components/run.js';
 import { takeSnapshot } from '../../main/components/snapshot.js';
@@ -90,8 +90,8 @@ FRAME Card layoutMode=VERTICAL paddingLeft=(literal)8 {
     return { set: { id: '9', definitions: [], properties: [], members: [member], unstamped: [] }, foreign: [] };
   };
   /** The file's values as the receipts have them, but for one field that moved in the file. */
-  const patches = (snapshot: Snapshot, moved = ''): string[] =>
-    diff(members, component, snapshot, {
+  const patches = (snapshot: Snapshot, moved = '', of = component): string[] =>
+    diff(members, of, snapshot, {
       expected: (layer) =>
         Object.fromEntries(fieldNames(layer).map((field) => [field, `${layer.address} ${field}${field === moved ? ' new' : ''}`])),
     }).flatMap((step) => (step.kind === 'PATCH_LAYER' ? [`${step.layer.address}: ${step.fields.join(' ')}`] : []));
@@ -99,6 +99,30 @@ FRAME Card layoutMode=VERTICAL paddingLeft=(literal)8 {
   it('is written again after the member’s other steps, parents first, and not where nothing is written', () => {
     assert.deepEqual(patches(held()), []);
     assert.deepEqual(patches(held(), 'paddingLeft'), ['Card: paddingLeft', 'Badge: width x y', 'Dot: width x']);
+  });
+
+  it('is written again after a new default, which a layer of the component may grow with', () => {
+    const snapshot = held();
+    snapshot.set!.properties = ['Label'];
+    snapshot.set!.definitions = [{ key: 'Label#1:0', name: 'Label', type: 'TEXT', defaultValue: 'Old' }];
+    const label = (text: string): typeof component => ({ ...component, properties: [{ type: 'TEXT', name: 'Label', default: text }] });
+    assert.deepEqual(patches(snapshot, '', label('Old')), []);
+    assert.deepEqual(patches(snapshot, '', label('New')), ['Badge: width x y', 'Dot: width x']);
+  });
+
+  it('has both its sizes and both its places written again where it is turned: one follows the other', () => {
+    const { members } = desiredFromText(`component Card
+FRAME Card width=(literal)90 height=(literal)90 {
+    FRAME Badge x=(literal)1 y=(literal)2 width=(literal)30 height=(literal)10 rotation=(literal)30 {
+        constraints horizontal=STRETCH vertical=MIN
+    }
+    FRAME Dot x=(literal)1 y=(literal)2 width=(literal)30 height=(literal)10 rotation=(literal)30 {
+        constraints horizontal=MIN vertical=MAX
+    }
+}
+`);
+    assert.deepEqual(constrained(members[0].tree.children[0], members[0].tree), ['width', 'x', 'height', 'y']);
+    assert.deepEqual(constrained(members[0].tree.children[1], members[0].tree), ['x', 'y']);
   });
 
   it('is not written where a person changed it', () => {

@@ -582,6 +582,20 @@ FRAME Card layoutMode=VERTICAL {
         'and the file puts "B" in its grid',
       ],
       [
+        'a layout is on, and the file adds a layer with a place of its own',
+        card(target, 'layoutMode=NONE', ''),
+        card(target, 'layoutMode=NONE', 'FRAME B x=(literal)30 width=(literal)10'),
+        (box) => (box.layoutMode = 'HORIZONTAL'),
+        'and the file gives "B" x',
+      ],
+      [
+        'a layout is on, and the file changes a layer that stands where the file puts it',
+        card(target, 'layoutMode=NONE', '', ' x=(literal)0 y=(literal)0 { constraints horizontal=MAX vertical=MIN; }'),
+        card(target, 'layoutMode=NONE', '', ' opacity=(literal)0.5 x=(literal)0 y=(literal)0 { constraints horizontal=MAX vertical=MIN; }'),
+        (box) => (box.layoutMode = 'HORIZONTAL'),
+        undefined,
+      ],
+      [
         'the grid is off, and the file changes a width',
         grid(target),
         grid(target).replace(')10', ')12'),
@@ -615,6 +629,22 @@ FRAME Card layoutMode=VERTICAL {
         assert.deepEqual(planned(await runFile(mock, after, {}, file)), []);
       });
   }
+
+  it('is kept, and an instance in it that takes another value stays where the layout has it', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (label: string) => ({
+      'badge.component.kdl':
+        'component Badge\nproperties {\n    TEXT Label default=One\n}\nFRAME Badge {\n    TEXT Text characters=(property)Label\n}\n',
+      'card.component.kdl': `component Card\nFRAME Card layoutMode=NONE {\n    INSTANCE A component=Badge x=(literal)0 y=(literal)0 {\n        set Label=${label}\n    }\n}\n`,
+    });
+    try {
+      await sendFiles(fake, files('Two'));
+      fake.tabs[0].pages[0].children!.find((node) => node.name === 'Card')!.children![0].layout = { mode: 'horizontal' };
+      assert.match(await sendFiles(fake, files('Three')), /Card: 2 steps · 0 created · 1 updated · 0 deleted · 1 drifted/);
+    } finally {
+      await fake.close();
+    }
+  });
 
   it('stops the run in FigCraft, which would leave the layer in no cell and write it again each time', async () => {
     const fake = await startFakeFigcraft();
