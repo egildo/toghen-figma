@@ -289,6 +289,18 @@ describe('what no token has any more', () => {
     );
   });
 
+  it('is not in a collection the plan may not write to: its default mode is gone from the modifier', async () => {
+    const mock = createFigmaMock().install();
+    await sync(documentOf('Demo', all, { gap: { $value: px(9) }, pad: { $value: px(5) } }));
+    mock.collection('theme')!.renameMode(mock.collection('theme')!.modes[0].modeId, 'day');
+
+    const rows = await listed(documentOf('Demo', keep, { gap: { $value: px(9) } }));
+    assert.deepEqual(rows, [
+      'The effect style "fx/high" has no token any more; it is removed at the end of the run.',
+      '"rule" in "Demo" has no token any more; it is removed at the end of the run.',
+    ]);
+  });
+
   it('is never another document’s, and never everything where the document is empty', async () => {
     const mock = createFigmaMock().install();
     await sync(documentOf('Other', { lead: size(2), fx: { soft: shadow(3) } }));

@@ -2417,3 +2417,9 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Not measured:** Figma itself. The unit of `TIMING` and of `COLOR_OPACITY`, and that the two new types take no scopes, are read in its documentation; how it gives a curve back is read in the typings. Nor was the running FigCraft app: that it lists its commands as the headless one does, which is how the run learns that it has easings, is assumed.
 
 **Closes:** the two open lines on `COLOR_OPACITY` as far as the refusal goes (its unit is still to be read in the desktop app, the first line of *Measurements only the desktop app can give*); the folded token that is itself refused, in the entry on the renamed style, above; and the text that hugs its width and is fixed in height, in the entries of 23 and 24 December 2026.
+
+### Found in review: durations by name, by check, and `$root` in Apply (24 December 2026)
+
+- **A duration takes no purpose from its name.** In FigCraft, where it is a number, one named `opacity` was refused as an opacity, and one named `width` or `gap` was offered to that field.
+- **The check refuses a token whose variable is of another type than the field binds**, as Figma's run does, and a run into FigCraft refuses a duration on a number's field. This replaces the first line of *Decided in the build* above.
+- **Apply reads a group's own token (`$root`) by the group's name.** It looked for a field named `$root`.

@@ -108,7 +108,7 @@ export function sameScopes(a: readonly VariableScope[], b: readonly VariableScop
 }
 
 /** The key a token is named by: its last, or for a group's own token (`$root`) the group's. */
-const keyOf = (refPath: string): string => {
+export const keyOf = (refPath: string): string => {
   const keys = refPath.split('.');
   return keys[keys.length - 1] === '$root' ? (keys[keys.length - 2] ?? '') : keys[keys.length - 1];
 };
@@ -226,6 +226,8 @@ export function assignPurposes(input: PurposeInput): string[] {
     if (own.has(token.path)) return own.get(token.path) as Own | null;
     const type = typeOfVariable(token);
     const refPath = referencePath(token.path);
+    // A duration is a time whatever it is called: FigCraft holds it as a number, which a name would make a width or an opacity.
+    const byName = token.type === 'duration' ? undefined : scopesOfKey(keyOf(refPath))?.filter((scope) => suits(type, scope));
     const declaration = input.declared.get(refPath);
     const holder = declaration?.scopes !== undefined ? { group: undefined, scopes: declaration.scopes } : nearestGroup(refPath);
 
@@ -247,14 +249,13 @@ export function assignPurposes(input: PurposeInput): string[] {
         );
         result = { scopes: [], opacity: false, source: 'declaration' };
       } else if (checked.scopes.length === 0) {
-        const named = scopesOfKey(keyOf(refPath))?.filter((scope) => suits(type, scope)) ?? [];
+        const named = byName ?? [];
         result = { scopes: [], opacity: named.includes('OPACITY'), source: 'declaration', hidden: true, named: named.length > 0 };
       } else {
         result = { scopes: checked.scopes, opacity: checked.scopes.some(isOpacity), source: 'declaration' };
       }
     } else {
-      const named = scopesOfKey(keyOf(refPath))?.filter((scope) => suits(type, scope));
-      if (named && named.length > 0) result = { scopes: named, opacity: named.includes('OPACITY'), source: 'name' };
+      if (byName && byName.length > 0) result = { scopes: byName, opacity: byName.includes('OPACITY'), source: 'name' };
     }
     own.set(token.path, result);
     return result;
