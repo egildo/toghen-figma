@@ -184,6 +184,24 @@ describe('PLAN_APPLY and EXECUTE_APPLY', () => {
     assert.deepEqual(badgeBindings(main), badgeVariables(mock));
   });
 
+  it('reads a group’s own token by the group’s name', async () => {
+    const base = {
+      ...DOCUMENT.sets.base.sources[0],
+      chip: { borderRadius: { $type: 'dimension', $root: { $value: { value: 4, unit: 'px' } } } },
+    };
+    const mock = createFigmaMock()
+      .withCollection('Core', ['light'])
+      .withVariable('Core', 'chip/borderRadius/$root', 'FLOAT', { light: 4 })
+      .install();
+    await LOAD_DOCUMENT(oneFile(JSON.stringify({ ...DOCUMENT, sets: { base: { sources: [base] } } }), 'core.resolver.json'));
+    frame('Card');
+    const found = applies(await plan(mock, 'chip.borderRadius.$root', ['frames']));
+    assert.deepEqual(
+      found.map((op) => [op.field, op.path]),
+      [['cornerRadius', 'chip.borderRadius.$root']],
+    );
+  });
+
   it('puts one token on the field it is given', async () => {
     const mock = await scene();
     const row = frame('Row');

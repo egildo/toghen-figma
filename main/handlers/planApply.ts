@@ -20,6 +20,7 @@ import { getState, setState } from '../runtimeState.js';
 import { designSourceOf } from '../utils/designSource.js';
 import { flatMap } from '../utils/lists.js';
 import { withoutAbandoned } from '../utils/moves.js';
+import { keyOf } from '../utils/purpose.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 
 type Payload = Extract<Command, { type: 'PLAN_APPLY' }>['payload'];
@@ -52,8 +53,8 @@ export async function PLAN_APPLY(payload: Payload): Promise<void> {
     if (!Object.prototype.hasOwnProperty.call(FIELDS, payload.field) || !FIELDS[payload.field].token)
       return fail(`"${payload.field}" is not a field a token reaches`);
   } else if (found === 'token') {
-    // One token is a set of one: it reaches a field by its last key.
-    const key = path.slice(path.lastIndexOf('.') + 1);
+    // One token is a set of one: it reaches a field by its last key, a group's own token by the group's.
+    const key = keyOf(path);
     const info: GroupInfo = { keys: [key], paths: { [key]: path }, ...(core.valueOf(path)?.type === 'color' ? { colors: [key] } : {}) };
     plan = planOf(path, info);
   } else {

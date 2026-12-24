@@ -226,12 +226,12 @@ export function namedTokens(
   members: Member[],
   properties: readonly Property[] = [],
 ): Pick<References, 'floats' | 'colors' | 'textStyles' | 'effectStyles' | 'effects' | 'values'> & {
-  others: Map<string, Wanted & { field?: string }>;
+  others: Map<string, Wanted & { field?: string; type?: VariableResolvedDataType }>;
 } {
   const wanted = wantedOf(members, properties);
   // The tokens of the text fields, `visible` and `characters`, of a property's default and of what an instance sets, once each.
   // `field` is the line height or the letter spacing a token is on, which may be written as its value (`metricOf`).
-  const others = new Map<string, Wanted & { field?: string }>(wanted.set);
+  const others = new Map<string, Wanted & { field?: string; type?: VariableResolvedDataType }>(wanted.set);
   for (const entry of [...wanted.typed.values(), ...wanted.metrics.values()]) if (!others.has(entry.path)) others.set(entry.path, entry);
   return { ...wanted, others };
 }
@@ -761,12 +761,17 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   if (sum) {
     for (const [path, byField] of wanted.bound) {
       const token = sum.tokenByPath.get(`${sum.dsName}.${path}`);
-      const purpose = token?.routing.kind === 'variable' ? token.purpose : undefined;
+      const routing = token?.routing;
+      const purpose = routing?.kind === 'variable' ? token?.purpose : undefined;
       if (!purpose) continue;
+      // Figma refuses it above, by the variable's type; in FigCraft, where a duration is a number, only the token says so.
+      const time = token?.type === 'duration' && routing?.kind === 'variable' && routing.variableType === 'FLOAT';
       for (const [field, { text, where }] of byField) {
         const place = `token ${sum.dsName}.${path}${where.member !== undefined ? ` in member "${where.member}"` : ''}`;
         const line = where.loc ? ` (line ${where.loc.line})` : '';
-        if (field === 'opacity' && !purpose.opacity) {
+        if (time) {
+          problems.push(`${place} is a duration, bound to ${field}${line}`);
+        } else if (field === 'opacity' && !purpose.opacity) {
           problems.push(`${place} is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it${line}`);
         } else if (field !== 'opacity' && purpose.opacity) {
           problems.push(`${place} is an opacity, bound to ${field}${line}`);

@@ -178,7 +178,7 @@ A component's token that is only a reference to that role, `"chip": { "color": {
 
 A `duration` becomes a `TIMING` variable in Figma, in seconds, and a `cubicBezier` an `EASING` variable holding a custom curve. Aliases, modes and parts work as for any other. A `transition` has no equivalent, so it is skipped. Figma offers no scopes for the two types, so a `figma.scopes` list that names one, on such a token or on a group above it, is refused: put the list on the tokens it is for. An empty list is accepted and changes nothing for them.
 
-In FigCraft a duration is a number variable, in milliseconds. An easing needs FigCraft 0.21.0 or later: an older one skips it, and cannot open a file that holds one.
+In FigCraft a duration is a number variable, in milliseconds. Its name gives it no scopes and never makes it an opacity, whatever it is called, and no field of a component file takes one. An easing needs FigCraft 0.21.0 or later: an older one skips it, and cannot open a file that holds one.
 
 ### Which fields a variable is offered to
 
@@ -390,7 +390,7 @@ Apply puts a token, or a group of tokens, on the layers of a scope. It needs a l
 
 - **The tokens.** The query is a token's path or a group's path, braces optional: `{badge}` or `space.sm`. It is a query over tokens, not over layer names.
 - **The layers.** The scope (**Selection**, **Page**, **File**) and the kinds pick them: *frames* (frames and slots), *instances* and *component definitions* (set members included). Inside the scope, every layer of those kinds is written, at any depth.
-- **The fields.** A group's tokens reach fields by their last keys, as `tokens=` does in a component file ([Bindings from the tokens](#bindings-from-the-tokens)): `backgroundColor` goes on `fills`, `borderRadius` on `cornerRadius`, `paddingInline` on `paddingLeft` and `paddingRight`. A padding and a gap need a layer with a layout. One token reaches a field by its last key the same way, or takes the field you name, which must be one its type can reach (a dimension cannot go on `fills`).
+- **The fields.** A group's tokens reach fields by their last keys, as `tokens=` does in a component file ([Bindings from the tokens](#bindings-from-the-tokens)): `backgroundColor` goes on `fills`, `borderRadius` on `cornerRadius`, `paddingInline` on `paddingLeft` and `paddingRight`. A padding and a gap need a layer with a layout. One token reaches a field by its last key the same way (a group's own token, `$root`, by the group's), or takes the field you name, which must be one its type can reach (a dimension cannot go on `fills`).
 
 On the **Apply** pane: choose the scope at the top, type the path in **Tokens** (it suggests every token and group), pick a **Field** if you named one token (the list holds only the fields its type reaches; *by its last key* is the default), tick the kinds, and press **Plan**. The plan opens in the result surface, headed `apply plan`; press **Execute** to write it. Change the tokens, the field, the kinds or the scope, and **Execute** goes off until you plan again.
 

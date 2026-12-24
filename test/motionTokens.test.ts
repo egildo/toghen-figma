@@ -157,6 +157,44 @@ describe('a duration, an easing and a paint’s opacity synced to FigCraft', () 
     }
   });
 
+  it('take no purpose from a name: a duration called opacity, width or gap is a time', async () => {
+    const fake = await startFakeFigcraft(['Target']);
+    try {
+      const named = documentOf({
+        fade: { opacity: ms(200), width: ms(300), gap: { $root: ms(400) }, own: { ...ms(500), ...scoped('GAP') } },
+      });
+      assert.doesNotMatch(await run(named, '--figcraft', String(fake.port), '--verbose'), /is an opacity/);
+      assert.deepEqual(held(fake, 'fade/opacity'), ['number', 200]);
+      const scopes = (name: string) => fake.tabs[0].variables.find((variable) => variable.name === name)?.scopes;
+      assert.deepEqual(scopes('fade/width'), scopes('fade/opacity'));
+      assert.deepEqual(scopes('fade/gap/$root'), scopes('fade/opacity'));
+      assert.notDeepEqual(scopes('fade/own'), scopes('fade/opacity'), 'a declared list stands');
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('stop a run whose component binds a duration to a number’s field, though the variable there is a number', async () => {
+    const fake = await startFakeFigcraft(['Target']);
+    const live = ['--figcraft', String(fake.port)];
+    writeFileSync(join(folder, 'card.component.kdl'), 'component Card\nFRAME Card width="{motion.slow}" height=(literal)10\n');
+    try {
+      await run(motion, ...live);
+      let stderr = '';
+      const code = await main(['components', 'card.component.kdl', '--resolver', path, ...live], {
+        cwd: folder,
+        readFile: (file) => readFileSync(file, 'utf8'),
+        stdout: () => {},
+        stderr: (text) => (stderr += text),
+        pairingFile: join(folder, 'never-written'),
+      });
+      assert.equal(code, 1);
+      assert.match(stderr, /token Demo\.motion\.slow.* is a duration, bound to width/);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('is skipped, an easing alone, by an app that lists no easing variables', async () => {
     const fake = await startFakeFigcraft(['Target']);
     fake.old = true;
