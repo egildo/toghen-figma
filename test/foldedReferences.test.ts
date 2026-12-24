@@ -313,7 +313,9 @@ describe('a reference to a part that is folded away', () => {
     await sync(document);
     assert.deepEqual(
       warnings(await sync(document, 'styles')).filter((message) => message.startsWith('"Demo.glow')),
-      ['"Demo.glow.color" refers to "Demo.button.hover.bg", which does not become a variable, so the value is written instead of a binding.'],
+      [
+        '"Demo.glow.color" refers to "Demo.button.hover.bg", which does not become a variable, so the value is written instead of a binding.',
+      ],
     );
   });
 
