@@ -117,7 +117,8 @@ function expectedPaint(resolved: Resolved, paint: Value): unknown {
   // Unit 4: a gradient reads as the writer would leave it.
   const composite = paint.kind === 'token' ? resolved.composite(paint.path) : undefined;
   if (composite?.paint) return reportedPaint(gradientPaint(resolved, composite));
-  // A bound paint by its variable only: its alpha is the variable's, in whatever mode the layer is in (ruling 8a).
+  // A bound paint by its variable only: its alpha is the variable's, in whatever mode the layer is in (ruling 8a)
+  // in Figma; FigCraft reports the paint's own opacity (39a).
   if (paint.kind === 'token') return { variable: resolved.color(paint.path).id };
   const hex = String((paint as { value: string }).value);
   const channel = (at: number): number => parseInt(hex.slice(at, at + 2), 16) / 255;

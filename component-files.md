@@ -74,7 +74,7 @@ Each child of `properties` is named for the Figma property type it declares. All
 | `BOOLEAN <Name> default=#true` | `default` is `#true` or `#false`, or a token reference to a `boolean` token, whose variable is bound to it (in Figma only); required |
 | `TEXT <Name> default="…"` | `default` is text, or a token reference to a `string` token, whose variable is bound to it (in Figma only); required |
 | `INSTANCE_SWAP <Name> default=<Component>` | `default` is a component's name, or `(key)"<published key>"`; never a token reference. May have `preferred` children |
-| `SLOT <Name> …` | `description` (text), `minChildren` and `maxChildren` (whole numbers of at least 0, and the minimum not above the maximum), `allowPreferredValuesOnly`, `stretchChildOnInsert`, `displayEmptyByDefault` (`#true` or `#false`), all optional. May have `preferred` children |
+| `SLOT <Name> …` | `description` (text), `minChildren` and `maxChildren` (whole numbers of at least 0, and the minimum not above the maximum), `allowPreferredValuesOnly`, `stretchChildOnInsert`, `displayEmptyByDefault` (`#true` or `#false`), all optional. May have `preferred` children. FigCraft takes the five settings from 0.21.0 and holds an instance's slot to them, on a layer an artboard places too: a layer over `maxChildren`, or one that is no instance of a preferred component under `allowPreferredValuesOnly`, stops the run |
 
 `preferred COMPONENT` and `preferred COMPONENT_SET` are the only children an `INSTANCE_SWAP` or a `SLOT` takes. Each names its component by exactly one of `key="<published key>"` or `name="<component name>"`; both, or neither, is refused with its line.
 
@@ -168,7 +168,7 @@ The reader refuses a structured field written as a KDL property, and a scalar fi
 | `TEXT` | `lineHeight` | dimension, or a `number` token: in pixels it is bound; a unitless number (a multiplier) is written as its value, as a percentage. A `(literal)` is pixels |
 | `TEXT` | `letterSpacing` | dimension, or a `letterSpacing` token: in pixels it is bound; in `em` it is written as its value, as a percentage. A `(literal)` is pixels |
 | `TEXT` | `listSpacing` | dimension, written as its value: Figma cannot bind it |
-| `TEXT` | `maxLines` | a `number` token or a `(literal)` whole number of at least 1, written as its value; it holds only with `textTruncation=ENDING` |
+| `TEXT` | `maxLines` | a `number` token or a `(literal)` whole number of at least 1, written as its value. Into Figma it is refused without `textTruncation=ENDING`, since Figma drops it there and says nothing; FigCraft holds it on its own |
 | `TEXT` | `textAlignHorizontal` | `LEFT` `CENTER` `RIGHT` `JUSTIFIED` |
 | `TEXT` | `textAlignVertical` | `TOP` `CENTER` `BOTTOM` |
 | `TEXT` | `textCase` | `ORIGINAL` `UPPER` `LOWER` `TITLE` `SMALL_CAPS` `SMALL_CAPS_FORCED` |
@@ -471,7 +471,7 @@ The checks run in stages that share one report, and a stage that cannot run says
 5. **All members together.** Every `BOOLEAN`, `TEXT` and `INSTANCE_SWAP` property is wired by some layer of some member.
 6. **Names against the design system**, by `toghen-figma check` and by the plugin's check before a sync: every token and style a file names is in the design system, is not one the sync skips where the file needs its variable (a colour that is `currentColor`, or is computed from it, and names no Figma value, a number written as text, the second of two tokens with one name in Figma), does not hold a gradient, a shadow or a text style Figma cannot take, and is not a part the fold took into its rest's variable ([How parts become variables](#how-parts-become-variables)). What only Figma holds, such as a variable that is ambiguous between collections, is the dry run's.
 7. **What the target does not hold**, by the run, dry or real, before it writes.
-   - Into Figma: two layers in one cell of a grid, a `width` or `height` below 0.01, and a preferred value by name. FigCraft holds all three, but rounds a size to two decimals: 0.005 becomes 0.01 and 0.001 becomes 0, so every run writes such a size again.
+   - Into Figma: two layers in one cell of a grid, a `width` or `height` below 0.01, a `maxLines` without `textTruncation=ENDING`, and a preferred value by name. FigCraft holds all four, but rounds a size to two decimals: 0.005 becomes 0.01 and 0.001 becomes 0, so every run writes such a size again.
    - Into FigCraft: `textTruncation`, `textCase=SMALL_CAPS_FORCED`, `strokeCap=TRIANGLE_FILLED`, a component or a preferred value by a Figma key, and a token as the default of a `TEXT` or `BOOLEAN` property. Figma holds them all. The lines are in the [reference](./reference.md#into-figcraft).
 
 A **warning**, found per member: a declared `BOOLEAN`, `TEXT` or `INSTANCE_SWAP` property wired to nothing in that member. It is sometimes what a `when` means, and it is also how a property goes dead by accident. A warning does not stop anything; an error builds nothing.

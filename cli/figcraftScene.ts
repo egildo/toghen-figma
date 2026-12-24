@@ -11,7 +11,7 @@
  * position (`x`, `y`) and a set's size (`resizeWithoutConstraints`), as the layout of a set's members writes them. Those are kept as writes (`Writes`) that the target sends to FigCraft; nothing here talks to it.
  *
  * A few things FigCraft keeps but does not report: corner smoothing, blend mode normal against pass-through, a slot's
- * description and settings, constraints where it lists none, and the cap of a line with no stroke. What Toghen wrote of
+ * description (and its settings before 0.21.0), constraints where it lists none, and the cap of a line with no stroke. What Toghen wrote of
  * them is kept in the layer's own data (`UNREPORTED_KEY`) and read back from there: a hand change to one is not seen.
  */
 

@@ -2234,3 +2234,50 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 - **An instance that follows a property and is swapped by hand in one member of a set** is not seen in FigCraft: the property's default stays, and the receipt holds the property. `--overwrite-drift` leaves it too. Nor is one that an earlier run left on the last component after a new default.
 - **The line for a library the lock holds nothing for** sends its reader to the Build pane, which a run into FigCraft has not: there a run without `--dry-run` writes the entry.
+
+## Built: a component run settles, and stops before what cannot hold (24 December 2026)
+
+**Status:** ruled by the maintainer and built, 24 December 2026.
+
+**Where it comes from.** The rulings 18a, 19a, 21a, 30c, 33a, 34b and 39a on what the review of December 2026 left open in component and artboard runs, and a fault met on the way: an instance in FigCraft that kept a default its component no longer had.
+
+**Built:**
+
+- **A set's description that is not the file's is written over, and the run says so (18a).** It was written over with nothing said. No receipt is kept of it, so the line is the same when the file is what changed. The update of a set in FigCraft now writes it too: only a new set got it.
+- **A layer placed by its constraints is written again after a change to its member (19a).** A run that changed a frame's size moved or stretched what its constraints hold, and the next run called that a hand edit. The last steps on a member now give each such layer the size and the place the file declares, less what a person changed. A new set and a new artboard in FigCraft do the same at the end of the build.
+- **A slot's limits go into FigCraft (21a).** They were only kept beside the stamp. FigCraft 0.21.0 takes them; one that does not know them is asked once in a run, and there the record is trusted as before. A set built by an earlier version gets them on its next run. A change by hand is then seen and written over.
+- **A full slot can change what it holds (21a).** In an artboard a layer that leaves a slot is deleted before the new one is made, and a replaced one before its replacement, where nothing in it is kept.
+- **`maxLines` without `textTruncation=ENDING` is refused for Figma (30c)**, before anything is written, since Figma drops it with no error. FigCraft holds it, and nothing changes there.
+- **A change that does not fit a layout a person changed stops the run before it writes (33a)**, in both targets, in a set and in an artboard. The line names the layer, what was changed, what the file asks, and `--overwrite-drift`.
+- **An instance that changes component takes the new one's defaults (34b)** for each property of one name and type that showed the old one's, in both targets. A value of its own stays.
+- **A new default reaches the instances in FigCraft**, on every page, as it does by itself in Figma. FigCraft writes every value on the instance, so they kept the old one. A property whose new default is another component does the same for the instances that follow it.
+- **A `set` value of a `TEXT` property that is also a component's name is written as text in FigCraft.** It went in as the component's number.
+
+**Ruled, 24 December 2026, 39a:** an opacity a person sets beside a bound colour is drift in FigCraft. The entry before this one had it as decided in the build. It narrows ruling 8a (24 October 2026) to Figma, where a bound paint is still compared by its variable alone. Nothing in the code changed.
+
+**What breaks for a user:**
+
+- With FigCraft 0.21.0 an artboard that puts more in a slot than its limit, or a layer that is no instance of a preferred component where only those go, was built and now stops, with FigCraft's own line. Designers meet the limits too.
+- A file whose text has `maxLines` and no `textTruncation=ENDING` was built in Figma and is now refused.
+- A run that asked a changed layout for what it cannot hold failed part way in Figma, and in FigCraft wrote without effect. Both now stop at the start.
+- A description someone wrote by hand in FigCraft on a set whose file has one is lost at the next run, as it was in Figma.
+- Instances that showed an old default change what they show.
+
+**What the build found:**
+
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0. Files with constraints, with new defaults and swaps, and with slots were built, edited and run again: the second run after each step planned nothing, on both. A file built on 0.20.0 took its limits at the first run on 0.21.0.
+- 0.21.0 lists only the limits that are not the default, refuses a minimum above the maximum, and keeps what a slot holds already when a limit comes in under it. Moving a layer inside its own full slot is taken. 0.20.0 refuses the whole batch that names a limit.
+- 0.20.0 does not report a set's description, so there it is written on each run and nothing is said.
+- Not measured: anything in Figma itself, where `swapComponent` keeping a property's value is what the typings say and the mock does; the live FigCraft app, and how it answers about limits.
+
+**Closes:** the *Noticed, not fixed* line of the entry of 23 December 2026 on a hand change of a frame's `layoutMode`.
+
+**Noticed, not fixed:**
+
+- **A frame resized before the component step**, by a new value of a variable its size is bound to, or by a nested component an earlier file changed, still makes the layers its constraints place read as changed by hand. The run cannot tell the two apart; `--overwrite-drift` settles it.
+- **A layer placed by constraints that is new in a member**, whose frame then grows by another new layer, is put in its place by the run after.
+- **A chosen value that is the old default** is taken for the default, at a swap and at a new default.
+- **Instances an earlier version left on an old default**, those with no stamp and those in a file that uses a library keep it.
+- **A layer the file moves out of a full slot** in the run that puts another in: FigCraft refuses the new one, since it is made first.
+- **A `set` text that is also a component's name** is still written on every run.
+- **A set with slot limits, in FigCraft 0.20.0**, costs each run one refused batch and a second reading of the file.
