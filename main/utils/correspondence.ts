@@ -38,7 +38,7 @@ import type { CorrespondenceState } from '../../shared/protocol.js';
 import { hashOf } from '../components/stamp.js';
 import { getIndexedVariableByCollectionAndName, type FigmaCollectionIndex, type IndexedVariable } from './figmaCollectionIndex.js';
 import { aliasesIn, figmaValuesEqual, toFigmaValue, type FigmaUnit } from './figmaTokenAdapter.js';
-import { sameScopes } from './purpose.js';
+import { hasScopes, sameScopes } from './purpose.js';
 import { flatMap } from './lists.js';
 import type { CollectionStanding } from './standing.js';
 import { closedBecause } from './standing.js';
@@ -199,8 +199,12 @@ function compareVariable(
     codeSyntax: variable.codeSyntax,
   };
 
-  // A number that is an opacity is written as the percentage Figma holds, and its hash says so.
-  const unit: FigmaUnit | undefined = token.purpose?.opacity ? 'percent' : undefined;
+  // A number that is an opacity is written as the percentage Figma holds, and its hash says so. A duration that is a number is FigCraft's.
+  const unit: FigmaUnit | undefined = token.purpose?.opacity
+    ? 'percent'
+    : tokenType === 'duration' && variableType === 'FLOAT'
+      ? 'milliseconds'
+      : undefined;
   const planned = token.purpose?.scopes ?? ['ALL_SCOPES'];
 
   const link = linkVariable(variable, variableType, args);
@@ -287,13 +291,9 @@ function compareVariable(
     modes,
     aliasWarnings: [...aliasWarnings],
     codeSyntaxHeld: held?.codeSyntaxWeb === variable.codeSyntax,
-    scopes: compareScopes(
-      planned,
-      link,
-      held?.scopes,
-      receipt.scopes,
-      token.type === 'letterSpacing' ? ['LETTER_SPACING'] : ['ALL_SCOPES'],
-    ),
+    scopes: hasScopes(variableType)
+      ? compareScopes(planned, link, held?.scopes, receipt.scopes, token.type === 'letterSpacing' ? ['LETTER_SPACING'] : ['ALL_SCOPES'])
+      : { planned, state: 'same' },
   };
 }
 

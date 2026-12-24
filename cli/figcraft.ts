@@ -25,6 +25,9 @@ import * as handlers from '../main/handlers/index.js';
 import { labelForOperation, writeOperationsWith } from '../main/engines/operationExecutor.js';
 import { nameFaceByWeight } from '../main/engines/styleSyncEngine.js';
 import { collectionsTaken } from '../main/engines/variableSyncEngine.js';
+import { withoutPaintOpacity } from '../main/utils/purpose.js';
+import { setState } from '../main/runtimeState.js';
+import { defaultTokenTypeMap, figcraftTokenTypeMap, figcraftTokenTypeMapBefore021 } from '../shared/tokenTypeMap.js';
 import { writeComponentsWith } from '../main/components/run.js';
 import { pinLibraryModes } from '../main/components/resolve.js';
 import { loadLock } from '../main/utils/lockStore.js';
@@ -199,6 +202,16 @@ const before = (a: string, b: string): boolean => {
   const at = x.findIndex((part, i) => part !== y[i]);
   return at >= 0 && !(x[at] > y[at]);
 };
+
+/**
+ * Whether this FigCraft has easing variables, which 0.21.0 brought: a session says its version, and the app is asked for
+ * the parameters of `variable.create`. One that does not answer is taken to have none.
+ */
+async function takesEasings(control: Control): Promise<boolean> {
+  if (control.version !== undefined) return !before(control.version, '0.21.0');
+  const commands = (await control.call('engine.commands', {}).catch(() => [])) as { id?: string; params?: string }[];
+  return Array.isArray(commands) && commands.some(({ id, params }) => id === 'variable.create' && /\beasing\b/.test(params ?? ''));
+}
 
 /**
  * How long a headless session waits for an answer, in milliseconds: for `initialize`, as long as FigCraft's control
@@ -1021,6 +1034,7 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
   const posted: Response[] = [];
   const target = await figmaFor(control, pin, say, posted);
   const { figma, write, flush, loadScene, flushScene } = target;
+  const conversionMap = (await takesEasings(control)) ? figcraftTokenTypeMap : figcraftTokenTypeMapBefore021;
   const writer = figcraftWriter({
     batch: (label, steps) => inFile(control, pin, label, steps),
     scene: loadScene,
@@ -1034,6 +1048,8 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
     pinLibraryModes(true);
     collectionsTaken(target.copiedCollections);
     nameFaceByWeight(true);
+    withoutPaintOpacity('FigCraft');
+    setState({ conversionMap });
   };
   activate();
 
@@ -1094,6 +1110,8 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
         pinLibraryModes(false);
         nameFaceByWeight(false);
         collectionsTaken(undefined);
+        withoutPaintOpacity(undefined);
+        setState({ conversionMap: defaultTokenTypeMap });
         delete global.figma;
       }
       if (owns) control.close();

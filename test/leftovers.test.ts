@@ -206,7 +206,7 @@ describe('what no token has any more', () => {
     const broken = {
       ...all,
       pad: { $type: 'number', $value: 4, $extensions: { 'com.toghen': { figma: { scopes: ['NOT_A_SCOPE'] } } } },
-      rule: { $type: 'duration', $value: { value: 200, unit: 'ms' } },
+      rule: { $type: 'strokeStyle', $value: 'dashed' },
       fx: { low: shadow(2), high: { $type, $value: { ...$value, color: 'currentColor' } } },
     };
 

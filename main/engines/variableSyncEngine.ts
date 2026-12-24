@@ -13,6 +13,7 @@ import {
 import { builtEarlier, closedBecause, standingOf, type CollectionStanding } from '../utils/standing.js';
 import { MAX_MODES } from '../utils/resolverModes.js';
 import { layoutSaid } from '../utils/folds.js';
+import { hasScopes } from '../utils/purpose.js';
 import { movesOf } from '../utils/moves.js';
 import { keepsNoStamp } from '../components/stamp.js';
 import { buildSum, type Sum, type SumCollection } from '../utils/sum.js';
@@ -548,7 +549,7 @@ export class VariableSyncEngine {
             path: variable.name,
             variableType: routing.variableType,
             // A variable is made for what it is for, never with Figma's default of every field.
-            scopes: variable.scopes.planned,
+            ...(hasScopes(routing.variableType) ? { scopes: variable.scopes.planned } : {}),
             tokenPath: variable.key,
           });
           operations.push(codeSyntaxOperation(variableId, variable.codeSyntax, variable.key));
@@ -583,7 +584,13 @@ export class VariableSyncEngine {
 
     // What stays offered to every field is said once, so that it is a choice and not an oversight.
     const everywhere = sum.tokens
-      .filter((token) => token.routing.kind === 'variable' && token.purpose?.source === 'type' && token.purpose.scopes[0] === 'ALL_SCOPES')
+      .filter(
+        ({ routing, purpose }) =>
+          routing.kind === 'variable' &&
+          hasScopes(routing.variableType) &&
+          purpose?.source === 'type' &&
+          purpose.scopes[0] === 'ALL_SCOPES',
+      )
       .map((token) => token.path);
     if (everywhere.length > 0) {
       const many = everywhere.length > 1;

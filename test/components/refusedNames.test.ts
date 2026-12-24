@@ -101,7 +101,7 @@ describe('a component file that names a token with no variable', () => {
               em: { $value: { value: 0.1, unit: 'em' } },
               mixed: { $value: { value: 1, unit: 'px' } },
             },
-            pace: { $type: 'duration', $value: { value: 100, unit: 'ms' } },
+            pace: { $type: 'strokeStyle', $value: 'dashed' },
             soft: px(4),
             half: { $type: 'number', $value: '50%' },
             sum: { $type: 'number', $value: 'calc(1 + 2)' },
@@ -168,7 +168,7 @@ describe('a component file that names a token with no variable', () => {
     assert.match(check('strokes "{ink.led}"').join(), /token \{ink\.led\} is skipped by the sync: "Demo\.ink\.led" is currentColor/);
     assert.match(
       check('TEXT Label fontSize="{pace}"').join(),
-      /token \{pace\} is skipped by the sync: No Figma variable can hold a token of type "duration"\.$/,
+      /token \{pace\} is skipped by the sync: No Figma variable can hold a token of type "strokeStyle"\.$/,
     );
   });
 

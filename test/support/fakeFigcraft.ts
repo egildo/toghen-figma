@@ -84,7 +84,7 @@ export interface FakeFigcraft {
   lists: number;
   /** A command the fake refuses, for a test of a run that fails partway. */
   refuse?: string;
-  /** Answers as 0.20.0 does, which does not report a set's description and takes no limits for a slot; else as 0.21.0. */
+  /** Answers as 0.20.0 does, which does not report a set's description, takes no limits for a slot and has no easing variables; else as 0.21.0. */
   old?: true;
   /** Called after every request, for a test that moves tabs between them. */
   afterRequest?: () => void;
@@ -190,8 +190,9 @@ function nextId(taken: ReadonlyArray<Record<string, any>>, prefix: string): stri
   return `${prefix}${Math.max(0, ...taken.map((object) => Number(String(object.id).slice(prefix.length)))) + 1}`;
 }
 
-const KINDS: Record<string, string> = { color: 'color', number: 'number', string: 'string', boolean: 'boolean' };
-const DEFAULTS: Record<string, unknown> = { color: { r: 0, g: 0, b: 0, a: 1 }, number: 0, string: '', boolean: true };
+const KINDS = ['color', 'number', 'string', 'boolean'];
+/** What a new variable holds: an easing is `easeOut` (measured 24 December 2026, 0.21.0, as are the shapes one takes). */
+const DEFAULTS: Record<string, unknown> = { color: { r: 0, g: 0, b: 0, a: 1 }, number: 0, string: '', boolean: true, easing: 'easeOut' };
 
 function held(value: unknown, type: string): { type: string; value: unknown } {
   if (value && typeof value === 'object' && 'alias' in value) return { type: 'alias', value: (value as { alias: string }).alias };
@@ -767,6 +768,7 @@ export async function startFakeFigcraft(
     close: async () => {},
   };
   const tab = (): File => fake.tabs[fake.active];
+  const kinds = () => (fake.old ? KINDS : [...KINDS, 'easing']);
   const variable = (id: string) => {
     const found = tab().variables.find((candidate) => candidate.id === id || candidate.name === id);
     if (!found) throw new Error(`no such variable ${id}`);
@@ -907,7 +909,7 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'variable.create': {
-        if (!KINDS[params.type]) throw new Error(`invalid parameters for \`variable.create\`: type: color|number|string|boolean`);
+        if (!kinds().includes(params.type)) throw new Error(`invalid parameters for \`variable.create\`: type: ${kinds().join('|')}`);
         const collection = f.collections.find((c) => c.id === params.collection);
         if (!collection) throw new Error(`no such collection ${params.collection}`);
         const id = nextId(f.variables, 'VariableID:');
@@ -937,6 +939,8 @@ export async function startFakeFigcraft(
             `invalid parameters for \`variable.update\`: a variable named \`${params.name}\` already exists in this collection`,
           );
         if (params.name !== undefined) v.name = params.name;
+        if (params.scopes?.includes('COLOR_OPACITY'))
+          throw new Error("invalid parameters for `variable.update`: `COLOR_OPACITY` isn't a scope for number variables");
         if (params.scopes !== undefined) v.scopes = params.scopes;
         if (params.codeSyntax !== undefined) v.codeSyntax = { ...v.codeSyntax, ...params.codeSyntax };
         return { ok: true };
@@ -1433,7 +1437,17 @@ export async function startFakeFigcraft(
             };
             gets([request.params]);
             reply = { id: request.id, ok: true, result: run(request.params.command, request.params.params ?? {}) };
-          } else throw new Error(`unknown method ${request.method}`);
+          } else if (request.method === 'engine.commands')
+            // unmeasured: taken to list what `figcraft-cli commands --json` does
+            reply = {
+              id: request.id,
+              ok: true,
+              result: Object.keys(PARAMETERS).map((id) => ({
+                id,
+                params: id === 'variable.create' ? `{collection, name, type: ${kinds().join('|')}}` : '',
+              })),
+            };
+          else throw new Error(`unknown method ${request.method}`);
         } catch (error) {
           reply = { id: request.id, ok: false, error: (error as Error).message };
         }
