@@ -2196,3 +2196,12 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **The check refuses every token the sync cannot write.** It read the reasons the sum gives, and passed a token whose value fails only when it is converted: a colour computed from a `currentColor` one, a number whose value is `50%` or `calc(1 + 2)`, a gradient, a shadow or a text style that holds such a value. The run then stopped on a name with no variable. The check now makes the plans' own comparison, with an empty file, and gives their reason.
 - **Token files with no common folder ask for `--name`.** The command printed lib's line, which asks for `options.name`, an argument of `load`.
 - **A computed value that a context changes is said.** `color-mix(in srgb, {bg.base} 80%, black)` over a `bg.base` that `theme=night` changes was written with the default's value alone, and nothing said that Figma had no value for `night` where the CSS has one. The plan now warns, once for each token. Where such a token should live is not decided here: it stays in the collection it had.
+
+**What the build found.**
+
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: an effect and a text style bound to variables show the values the variables are given, by hand or by the sync, with no write to the style. In Figma itself this was not measured; that a bound weight picks a face among the upright ones there is the plugin's rule from before.
+
+**Noticed, not fixed:**
+
+- **The conventions audit** still takes the first variable of a name it finds, one left in an abandoned collection included.
+- **A stroke style that is a keyword** (`dashed`) on `dashPattern` passes the check, and the run refuses it.
