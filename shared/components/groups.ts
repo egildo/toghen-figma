@@ -12,7 +12,7 @@ import { referenceTarget } from '@toghen/lib';
 import type { OutNode } from 'kdlet';
 import { foldedAxes, planKey, viaAxes } from './axes.js';
 import type { DesignSource, Expanded } from './axes.js';
-import { FIELDS } from './fields.js';
+import { FIELDS, PADDING_FIELDS } from './fields.js';
 import type { Component, GroupInfo, GroupPlan, Laid, Layer, Loc, Problem } from './model.js';
 
 // ---------------------------------------------------------------------------
@@ -98,6 +98,8 @@ export function scopesOfKey(key: string): VariableScope[] | undefined {
   return scopes.size > 0 ? [...scopes] : undefined;
 }
 
+const LAYOUT = 'a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID';
+
 /** Works out what a group binds on each kind of layer, from the keys of its tokens. */
 export function planOf(group: string, info: GroupInfo): GroupPlan {
   const path = (key: string): string => info.paths?.[key] ?? `${group}.${key}`;
@@ -137,13 +139,25 @@ export function planOf(group: string, info: GroupInfo): GroupPlan {
     return out;
   };
 
+  const box = laidOver(false);
+  // A padding needs a layout as a gap does. It is ranked with the rest, and laid by the layout.
+  const paddings: Record<string, string> = {};
+  for (const field of Object.keys(box.set)) {
+    if (!(PADDING_FIELDS as readonly string[]).includes(field)) continue;
+    paddings[field] = box.set[field];
+    delete box.set[field];
+  }
+
   /**
-   * What the gaps bind on a `FRAME` or `SLOT` of this layout. A gap spaces children: `itemSpacing` in a flow, the
-   * two grid gaps in a grid, nothing in a layer with no layout. `rowGap` and `columnGap` outrank `gap`, in a grid only.
+   * What the gaps and the paddings bind on a `FRAME` or `SLOT` of this layout. A gap spaces children: `itemSpacing` in
+   * a flow, the two grid gaps in a grid. `rowGap` and `columnGap` outrank `gap`, in a grid only. A padding is the same in
+   * every layout. A layer with no layout has neither.
    */
-  const gapsOver = (layout: 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'GRID'): Laid | undefined => {
+  const spacingOver = (layout: 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'GRID'): Laid | undefined => {
     const out = laid();
     const note = (line: string): void => void (out.notes ??= []).push(line);
+    if (layout !== 'NONE') Object.assign(out.set, paddings);
+    else for (const key of info.keys) if (key.startsWith('padding') && targets(key, false, false)) note(needs(key, LAYOUT));
     if (layout === 'GRID') {
       const row = has('rowGap') ? 'rowGap' : has('gap') ? 'gap' : undefined;
       const column = has('columnGap') ? 'columnGap' : has('gap') ? 'gap' : undefined;
@@ -151,7 +165,7 @@ export function planOf(group: string, info: GroupInfo): GroupPlan {
       if (column) out.set.gridColumnGap = path(column);
     } else {
       if (has('gap')) {
-        if (layout === 'NONE') note(needs('gap', 'a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID'));
+        if (layout === 'NONE') note(needs('gap', LAYOUT));
         else out.set.itemSpacing = path('gap');
       }
       for (const key of ['rowGap', 'columnGap']) if (has(key)) note(needs(key, 'a GRID layer'));
@@ -159,9 +173,9 @@ export function planOf(group: string, info: GroupInfo): GroupPlan {
     return Object.keys(out.set).length > 0 || out.notes ? out : undefined;
   };
 
-  const plan: GroupPlan = { TEXT: laidOver(true), box: laidOver(false) };
+  const plan: GroupPlan = { TEXT: laidOver(true), box };
   for (const layout of ['NONE', 'HORIZONTAL', 'VERTICAL', 'GRID'] as const) {
-    const over = gapsOver(layout);
+    const over = spacingOver(layout);
     if (over) plan[layout] = over;
   }
   return plan;

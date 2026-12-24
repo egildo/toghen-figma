@@ -16,14 +16,36 @@
       "box": {
         "set": {
           "fills": "button.backgroundColor",
-          "paddingTop": "button.paddingBlock",
-          "paddingBottom": "button.paddingBlock",
           "cornerRadius": "button.borderRadius"
         },
         "notes": [
           "\"color\" has no field on this layer in Figma, skipped",
           "\"font\" has no field on this layer in Figma, skipped"
         ]
+      },
+      "NONE": {
+        "set": {},
+        "notes": [
+          "\"paddingBlock\" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped"
+        ]
+      },
+      "HORIZONTAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "VERTICAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "GRID": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
       }
     },
     "button|selection=selected": {
@@ -41,14 +63,36 @@
       "box": {
         "set": {
           "fills": "button.selected.backgroundColor",
-          "paddingTop": "button.paddingBlock",
-          "paddingBottom": "button.paddingBlock",
           "cornerRadius": "button.borderRadius"
         },
         "notes": [
           "\"color\" has no field on this layer in Figma, skipped",
           "\"font\" has no field on this layer in Figma, skipped"
         ]
+      },
+      "NONE": {
+        "set": {},
+        "notes": [
+          "\"paddingBlock\" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped"
+        ]
+      },
+      "HORIZONTAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "VERTICAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "GRID": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
       }
     },
     "button|state=hover,selection=selected": {
@@ -66,14 +110,36 @@
       "box": {
         "set": {
           "fills": "button.selected.backgroundColor",
-          "paddingTop": "button.paddingBlock",
-          "paddingBottom": "button.paddingBlock",
           "cornerRadius": "button.borderRadius"
         },
         "notes": [
           "\"color\" has no field on this layer in Figma, skipped",
           "\"font\" has no field on this layer in Figma, skipped"
         ]
+      },
+      "NONE": {
+        "set": {},
+        "notes": [
+          "\"paddingBlock\" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped"
+        ]
+      },
+      "HORIZONTAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "VERTICAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "GRID": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
       }
     },
     "button|state=pressed,selection=selected": {
@@ -91,14 +157,36 @@
       "box": {
         "set": {
           "fills": "button.selected.backgroundColor",
-          "paddingTop": "button.paddingBlock",
-          "paddingBottom": "button.paddingBlock",
           "cornerRadius": "button.borderRadius"
         },
         "notes": [
           "\"color\" has no field on this layer in Figma, skipped",
           "\"font\" has no field on this layer in Figma, skipped"
         ]
+      },
+      "NONE": {
+        "set": {},
+        "notes": [
+          "\"paddingBlock\" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped"
+        ]
+      },
+      "HORIZONTAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "VERTICAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "GRID": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
       }
     },
     "button|state=disabled,selection=selected": {
@@ -116,14 +204,36 @@
       "box": {
         "set": {
           "fills": "button.selected.backgroundColor",
-          "paddingTop": "button.paddingBlock",
-          "paddingBottom": "button.paddingBlock",
           "cornerRadius": "button.borderRadius"
         },
         "notes": [
           "\"color\" has no field on this layer in Figma, skipped",
           "\"font\" has no field on this layer in Figma, skipped"
         ]
+      },
+      "NONE": {
+        "set": {},
+        "notes": [
+          "\"paddingBlock\" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped"
+        ]
+      },
+      "HORIZONTAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "VERTICAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "GRID": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
       }
     },
     "button|variant=primary,selection=selected": {
@@ -141,14 +251,36 @@
       "box": {
         "set": {
           "fills": "button.selected.backgroundColor",
-          "paddingTop": "button.paddingBlock",
-          "paddingBottom": "button.paddingBlock",
           "cornerRadius": "button.borderRadius"
         },
         "notes": [
           "\"color\" has no field on this layer in Figma, skipped",
           "\"font\" has no field on this layer in Figma, skipped"
         ]
+      },
+      "NONE": {
+        "set": {},
+        "notes": [
+          "\"paddingBlock\" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped"
+        ]
+      },
+      "HORIZONTAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "VERTICAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "GRID": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
       }
     },
     "button|variant=primary,state=hover,selection=selected": {
@@ -166,14 +298,36 @@
       "box": {
         "set": {
           "fills": "button.selected.backgroundColor",
-          "paddingTop": "button.paddingBlock",
-          "paddingBottom": "button.paddingBlock",
           "cornerRadius": "button.borderRadius"
         },
         "notes": [
           "\"color\" has no field on this layer in Figma, skipped",
           "\"font\" has no field on this layer in Figma, skipped"
         ]
+      },
+      "NONE": {
+        "set": {},
+        "notes": [
+          "\"paddingBlock\" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped"
+        ]
+      },
+      "HORIZONTAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "VERTICAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "GRID": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
       }
     },
     "button|variant=primary,state=pressed,selection=selected": {
@@ -191,14 +345,36 @@
       "box": {
         "set": {
           "fills": "button.selected.backgroundColor",
-          "paddingTop": "button.paddingBlock",
-          "paddingBottom": "button.paddingBlock",
           "cornerRadius": "button.borderRadius"
         },
         "notes": [
           "\"color\" has no field on this layer in Figma, skipped",
           "\"font\" has no field on this layer in Figma, skipped"
         ]
+      },
+      "NONE": {
+        "set": {},
+        "notes": [
+          "\"paddingBlock\" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped"
+        ]
+      },
+      "HORIZONTAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "VERTICAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "GRID": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
       }
     },
     "button|variant=primary,state=disabled,selection=selected": {
@@ -216,14 +392,36 @@
       "box": {
         "set": {
           "fills": "button.selected.backgroundColor",
-          "paddingTop": "button.paddingBlock",
-          "paddingBottom": "button.paddingBlock",
           "cornerRadius": "button.borderRadius"
         },
         "notes": [
           "\"color\" has no field on this layer in Figma, skipped",
           "\"font\" has no field on this layer in Figma, skipped"
         ]
+      },
+      "NONE": {
+        "set": {},
+        "notes": [
+          "\"paddingBlock\" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped"
+        ]
+      },
+      "HORIZONTAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "VERTICAL": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
+      },
+      "GRID": {
+        "set": {
+          "paddingTop": "button.paddingBlock",
+          "paddingBottom": "button.paddingBlock"
+        }
       }
     }
   },

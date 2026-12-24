@@ -641,26 +641,28 @@ describe('a side’s weight given to a layer that had none', () => {
   }
 });
 
-describe('a size given to an axis that fills or hugs', () => {
+describe('an axis with a given size that is then to fill or hug', () => {
   useFigmaMock();
-  const box = (width = ''): string => `    FRAME Box layoutMode=HORIZONTAL layoutSizingHorizontal=FILL layoutSizingVertical=HUG${width}`;
+  const box = (sizes: string): string => `    FRAME Box layoutMode=HORIZONTAL ${sizes}`;
+  const given = box('width=(literal)80 height=(literal)80');
+  const itself = box('layoutSizingHorizontal=FILL layoutSizingVertical=HUG');
   for (const target of TARGETS) {
-    it(`leaves the sizing the file declares: ${target}`, async () => {
+    it(`takes the sizing the file declares: ${target}`, async () => {
       const mock = createFigmaMock().install();
-      const { setId } = await write(mock, target, box());
+      const { setId } = await write(mock, target, given);
       const node = byAddress(rootOf(mock, target, setId!)).get('Box');
-      await write(mock, target, box(' width=(literal)80 height=(literal)80'));
+      await write(mock, target, itself);
       assert.deepEqual([node.layoutSizingHorizontal, node.layoutSizingVertical], ['FILL', 'HUG']);
-      assert.deepEqual(planned(await write(mock, target, box(' width=(literal)80 height=(literal)80'))), []);
+      assert.deepEqual(planned(await write(mock, target, itself)), []);
     });
 
     it(`does so in FigCraft: ${target}`, async () => {
       const fake = await startFakeFigcraft();
       try {
-        await send(fake, target, box());
-        await send(fake, target, box(' width=(literal)80 height=(literal)80'));
+        await send(fake, target, given);
+        await send(fake, target, itself);
         assert.deepEqual(heldRoot(fake).children![0].sizing, { horizontal: 'fill', vertical: 'hug' });
-        assert.match(await send(fake, target, box(' width=(literal)80 height=(literal)80')), /Card: 0 steps/);
+        assert.match(await send(fake, target, itself), /Card: 0 steps/);
       } finally {
         await fake.close();
       }

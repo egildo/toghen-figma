@@ -36,7 +36,8 @@ const LAYERS: Record<string, Fields> = {
   'FRAME Box': {
     width: ['(literal)100', '(literal)120', 0],
     height: ['(literal)40', '(literal)50', 0],
-    layoutSizingHorizontal: ['FIXED', 'FILL', 'FILL'],
+    // The file can say nothing else beside a width.
+    layoutSizingHorizontal: ['FIXED', 'FIXED', 'FILL'],
     cornerRadius: ['"{space.md}"', '(literal)10', 20],
     opacity: ['(literal)0.5', '(literal)0.25', 0.75],
   },

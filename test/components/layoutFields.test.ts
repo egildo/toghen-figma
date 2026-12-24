@@ -222,6 +222,33 @@ describe('wrap, grid child, position, appearance and stroke fields', () => {
     ]);
   });
 
+  it('refuses a gap, an alignment and a padding on a frame or a slot with no layout', () => {
+    const FIELDS = {
+      primaryAxisAlignItems: 'CENTER',
+      counterAxisAlignItems: 'CENTER',
+      itemSpacing: '(literal)8',
+      paddingTop: '(literal)8',
+      paddingRight: '"{space.sm}"',
+      paddingBottom: '(literal)0',
+      paddingLeft: '(literal)8',
+    };
+    const box = (fields: string, body = '') => problemsOf(`component A\nFRAME A {\n    FRAME Box ${fields} {\n${body}    }\n}\n`);
+    for (const [field, value] of Object.entries(FIELDS)) {
+      const says = [`FRAME "Box" has ${field}, but no layoutMode: only a frame with a layout spaces and pads what it holds`];
+      assert.deepEqual(box(`${field}=${value}`), says);
+      assert.deepEqual(box(`layoutMode=NONE ${field}=${value}`), says);
+      for (const mode of ['HORIZONTAL', 'VERTICAL']) assert.deepEqual(box(`layoutMode=${mode} ${field}=${value}`), []);
+      if (field.startsWith('padding'))
+        assert.deepEqual(
+          box(`layoutMode=GRID ${field}=${value}`, '        gridRowSizes { FLEX; }\n        gridColumnSizes { FLEX; }\n'),
+          [],
+        );
+    }
+    assert.deepEqual(problemsOf(`component A\nproperties {\n    SLOT Body\n}\nFRAME A {\n    SLOT Body itemSpacing=(literal)8\n}\n`), [
+      'SLOT "Body" has itemSpacing, but no layoutMode: only a frame with a layout spaces and pads what it holds',
+    ]);
+  });
+
   it('refuses a token of a type the field does not take, and a stroke style with no lengths', async () => {
     const mock = await loaded();
     await assert.rejects(
