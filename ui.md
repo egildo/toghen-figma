@@ -412,8 +412,11 @@ so the ellipsis falls at the start (R12). A row reporting a problem has a 2px
 gutter, a ground of its tone, and its message whole on a second line (R4); its
 short reason takes the labels' grey, since the faint one cannot be read there.
 
-A style renamed or deleted reads as a variable does: an `UPDATE` row saying
-`renamed` and the name it takes, and a `BREAK` row saying `style deleted`.
+A style renamed reads as a variable does: an `UPDATE` row saying `renamed` and
+the name it takes. What a plan removes, a mode, a variable or a style, is one
+`BREAK` row, the sentence that says what it costs, whether the plan carries the
+removal out or only lists it (R14). A removal that failed has a row of its own,
+with the name and `style deleted`.
 
 An `APPLY_TOKEN` is an `UPDATE` row: the layer and the field as its path, then
 the token and `bound`, or `value in` the context it is written in; where a field,

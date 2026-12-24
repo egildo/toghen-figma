@@ -2435,3 +2435,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0: after each of the first two, the second run plans nothing.
 
 **Not measured:** Figma itself.
+
+## Found in review: the plugin's screen (24 December 2026)
+
+**Fixed: what a plan removes is one row (R14).** A plan that may break holds a `BREAKING` row and the step that removes, and the screen drew both: one style with no token read `2 breaking` after `sync --prune --dry-run`, and a removed mode or a moved variable did the same with `--allow-breaking`. The plan's rows now leave out `DELETE_MODE`, `DELETE_VARIABLE` and `DELETE_STYLE`. The sentence beside each says it, and one that failed still has its own row. The plans and the command line are as they were.

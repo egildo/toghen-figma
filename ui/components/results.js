@@ -190,6 +190,12 @@ function bindingRow(node, binding) {
 /** Whether a row counts under a chip: one chip a row, so a drifted skip counts as drifted alone (R14). */
 const matches = (r, filter) => r.filter === filter;
 
+/**
+ * The steps that remove something. A plan holds each beside the `BREAKING` row that says what it costs, and that row
+ * stands for both (R14): what is removed is one event, whether or not the plan carries it out. One that failed has its own.
+ */
+const REMOVALS = new Set(['DELETE_MODE', 'DELETE_VARIABLE', 'DELETE_STYLE']);
+
 /** The chip for one count; `null` hides a count that is zero and not worth saying. */
 const count = (key, n, label, tone = 'plain', always = false) => (n || always ? { key, n, label, tone } : null);
 
@@ -271,7 +277,7 @@ export function resultView(state) {
 
   if (state.plan) {
     // Counted from the rows, so a chip always says how many rows it shows.
-    const rows = (state.plan.operations ?? []).map(operationRow);
+    const rows = (state.plan.operations ?? []).filter((op) => !REMOVALS.has(op.kind)).map(operationRow);
     const by = (filter) => rows.filter((r) => matches(r, filter)).length;
     // A load's or a discovery's rows are what it found, not steps: no "plan" in the name, and no zero counts of writes it never makes.
     const steps = state.plan.planType !== 'load' && state.plan.planType !== 'discovery';

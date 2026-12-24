@@ -680,14 +680,30 @@ describe("a plan's rows and counts say each thing once (R14)", () => {
     assert.doesNotMatch(shown, /color\.drifted/);
   });
 
+  it('what a plan removes is one breaking row, though the plan holds the removal beside the row that says it', () => {
+    const removals = [
+      { kind: 'DELETE_STYLE', styleId: 'S:1', styleName: 'text/body', tokenPath: 'text.body' },
+      { kind: 'DELETE_VARIABLE', variableId: 'V:1', variableName: 'pad', collectionName: 'ds' },
+      { kind: 'DELETE_MODE', collectionId: 'C:1', collectionName: 'theme', modeId: '1:1', modeName: 'dim' },
+    ];
+    for (const removal of removals) {
+      const view = viewOf([{ kind: 'BREAKING', message: 'it is removed' }, removal]);
+      assert.equal(view.rows.length, 1, removal.kind);
+      assert.equal(view.rows[0].message, 'it is removed');
+      assert.equal(view.chips.find((chip: any) => chip?.key === 'breaking').n, 1);
+    }
+  });
+
   it('a style renamed reads as a variable renamed', () => {
     const [row] = viewOf([{ kind: 'RENAME_STYLE', styleId: 'S:1', name: 'text/body', path: 'text.body' }]).rows;
     assert.deepEqual([row.kind, row.filter, row.path, row.detail], ['UPDATE', 'update', 'text.body', 'renamed text/body']);
   });
 
-  it('a style deleted is a breaking row, as a variable deleted is', () => {
-    const [row] = viewOf([{ kind: 'DELETE_STYLE', styleId: 'S:1', styleName: 'text/body', tokenPath: 'text.body' }]).rows;
-    assert.deepEqual([row.kind, row.filter, row.problem, row.path, row.detail], ['BREAK', 'breaking', 'err', 'text/body', 'style deleted']);
+  it('a style that could not be deleted has a row of its own, as a variable has', () => {
+    const operation = { kind: 'DELETE_STYLE', styleId: 'S:1', styleName: 'text/body', tokenPath: 'text.body' };
+    const lastResult = { applied: 0, skipped: 0, failed: 1, results: [{ operation, status: 'failed', reason: 'refused' }] };
+    const [row] = results.resultView({ resultsSource: 'style_sync', lastResult }).rows;
+    assert.deepEqual([row.kind, row.path, row.detail, row.message], ['FAIL', 'text/body', 'style deleted', 'refused']);
   });
 });
 
