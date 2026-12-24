@@ -106,10 +106,10 @@ const entryLabel = (entry: string | string[]): string => (typeof entry === 'stri
 /**
  * An entry that did not load, in a message: lib's line alone where it names a file of the entry already (`the entry
  * document "<path>" could not be read. …`, `the entry's token file "<path>" … is not JSON. …`), and after the entry's
- * label where it names no file.
+ * label where it names no file. The name lib asks for as an option of its own is the command's flag.
  */
 export const notLoaded = (entry: string | string[], error: unknown): string => {
-  const { message } = error as Error;
+  const message = (error as Error).message.replace(/ give options\.name\.$/, ' give --name.');
   return /^the entry(?: document|'s token file) "/.test(message) ? message : `${entryLabel(entry)}: ${message}`;
 };
 
