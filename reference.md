@@ -1,7 +1,7 @@
 # @toghen/figma — Reference
 
 > **Audience:** developers and contributors.
-> For the user manual, see [guide.md](./guide.md).
+> For the user manual, see [guide.md](https://codeberg.org/Toghen/figma/src/branch/main/guide.md).
 > For architecture and internals, see [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md).
 
 ---
@@ -1087,7 +1087,7 @@ A receipt never holds a value. A receipt's field names are the caller's, one per
 
 ## Component files
 
-A design system describes each Figma component in a file, `<component>.component.kdl`, in its own repository. The file is a [kdlet](https://codeberg.org/egildo/kdlet) file: kdlet reads it and evaluates it, and Toghen supplies what is Figma's (the layer kinds, the field names, the value rules) and what is design-system logic (the variant matrix, the properties, the checks). The file says what the component is; [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files) says why it is built this way, and [guide.md](./guide.md#write-a-component-file) shows how to write one. The format is owned by [component-files.md](./component-files.md), and this section owns the shapes a file is read into and the engine. The language itself, `guard`, `when`, `else`, `define` and `+call`, is owned by [kdlet's manual](https://codeberg.org/egildo/kdlet/src/branch/main/docs/manual.md).
+A design system describes each Figma component in a file, `<component>.component.kdl`, in its own repository. The file is a [kdlet](https://codeberg.org/egildo/kdlet) file: kdlet reads it and evaluates it, and Toghen supplies what is Figma's (the layer kinds, the field names, the value rules) and what is design-system logic (the variant matrix, the properties, the checks). The file says what the component is; [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files) says why it is built this way, and [guide.md](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#write-a-component-file) shows how to write one. The format is owned by [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md), and this section owns the shapes a file is read into and the engine. The language itself, `guard`, `when`, `else`, `define` and `+call`, is owned by [kdlet's manual](https://codeberg.org/egildo/kdlet/src/branch/main/docs/manual.md).
 
 The reader lives in `shared/components/`, which compiles under both the plugin's and the tests' configuration, so it holds no Figma API and no Node API.
 
@@ -1287,7 +1287,7 @@ type FieldWrite =
 
 ### The file
 
-The format a component file may use, node by node, is in [component-files.md](./component-files.md): the top-level words, the properties and their rules, the layers and their fields, the value forms, how a file uses kdlet's guards, `when`, `else` and `define`, exclusions and inclusions, the axes and bindings a file takes from the tokens, the expansion into members, and what is checked. This page owns the reader's API above and the engine below; the format is owned there, so that whoever writes a file has one page to read.
+The format a component file may use, node by node, is in [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md): the top-level words, the properties and their rules, the layers and their fields, the value forms, how a file uses kdlet's guards, `when`, `else` and `define`, exclusions and inclusions, the axes and bindings a file takes from the tokens, the expansion into members, and what is checked. This page owns the reader's API above and the engine below; the format is owned there, so that whoever writes a file has one page to read.
 
 Two tables from it that the engine and the command line lean on are repeated here in brief:
 
@@ -1296,7 +1296,7 @@ Two tables from it that the engine and the command line lean on are repeated her
 
 ### `readBlueprint(text, source?, inputs?): Blueprint`
 
-Reads a blueprint (`<page>.blueprint.kdl`; the format is [component-files.md](./component-files.md#blueprints)) and
+Reads a blueprint (`<page>.blueprint.kdl`; the format is [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md#blueprints)) and
 each of its bodies, a component body with `readComponentFile` against `source`, an artboard body with the artboard
 reader against `inputs`, at the blueprint's own lines. `isBlueprintFile(fileName)` says whether a file name is a
 blueprint's.
@@ -1584,7 +1584,7 @@ toghen-figma lock <library.figcraft> (--figcraft <port> | --figcraft-file <path.
 | `--collection <name>` | `collectionName` for both `PLAN_VARIABLE_SYNC` and `PLAN_STYLE_SYNC`: the base collection's name, the document's name when absent. The style plan is given the same name so its bindings find the variables the variable plan made. A second name makes a second copy of every base token, and a later component build then finds each name in two collections and stops |
 | `--resolver <file>` | `components` only: the entry, loaded as the others are, that a component file's `(modifier)` axes and `tokens=` are answered from. `sync` and `variables` use their own. A file that needs one and gets none stops with a problem |
 | `--page <name>` | `RunOptions.page` |
-| `--input <document>` | `components`, `sync`, `check` and `members`: the resolver-like document an artboard file's `(input)` is answered from, bundled by lib's `load` and resolved at the default contexts, its tokens nested by path with each leaf its resolved `$value`. Sent only with artboard files; refused when none is among the files; a document that does not resolve stops the run before it waits for the plugin. See [artboard files](./component-files.md#artboard-files) |
+| `--input <document>` | `components`, `sync`, `check` and `members`: the resolver-like document an artboard file's `(input)` is answered from, bundled by lib's `load` and resolved at the default contexts, its tokens nested by path with each leaf its resolved `$value`. Sent only with artboard files; refused when none is among the files; a document that does not resolve stops the run before it waits for the plugin. See [artboard files](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md#artboard-files) |
 | `--dry-run` | Plans every step and writes nothing. Each component's dry run is given the names and modes the plans would create as `RunOptions.pending`, and the sets the files before it would create or change as `pending.components`. Its `LOAD_DOCUMENT` carries `dryRun`, so an older build's root record is read in memory and left in the file |
 | `--overwrite-drift` | `overwriteDrift` of `PLAN_VARIABLE_SYNC` and `PLAN_STYLE_SYNC` for `variables` and `sync`, and `RunOptions.overwriteDrift` for `components` and `sync`. Every drifted mode and style, and every component or artboard field edited by hand since Toghen wrote it, is written with the document's value |
 | `--figcraft <port>` | `variables`, `components` and `sync`: run into the file FigCraft shows, through its control socket on `127.0.0.1:<port>`, instead of through the plugin: no pairing (step 2 below); see *Into FigCraft* below |

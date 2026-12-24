@@ -1,7 +1,7 @@
 # @toghen/figma — User guide
 
 > How to install, configure and use the Toghen Figma plugin, the component files it builds sets from, and the `toghen-figma` command line that drives it from a repository.
-> For the API surface, see [reference.md](./reference.md). For the format of a component file, [component-files.md](./component-files.md). For why it is built this way, [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md). For the component model that parts follow, see [the model](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
+> For the API surface, see [reference.md](https://codeberg.org/Toghen/figma/src/branch/main/reference.md). For the format of a component file, [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md). For why it is built this way, [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md). For the component model that parts follow, see [the model](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
 
 ---
 
@@ -431,7 +431,7 @@ A JSON array:
 ]
 ```
 
-`{component}` resolves to the component name (the main component's, for an instance), `{variant}` to the slash-joined variant property values (`Primary/Large`). The properties a convention may name are listed in the reference under [Supported Node Properties](./reference.md#supported-node-properties); the schema is under [Conventions JSON Schema](./reference.md#conventions-json-schema).
+`{component}` resolves to the component name (the main component's, for an instance), `{variant}` to the slash-joined variant property values (`Primary/Large`). The properties a convention may name are listed in the reference under [Supported Node Properties](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#supported-node-properties); the schema is under [Conventions JSON Schema](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#conventions-json-schema).
 
 On the **Apply** pane, in the **Conventions** card at its foot, press **Load…** and choose the file. The card shows the file and how many patterns it holds.
 
@@ -459,7 +459,7 @@ Given an instance of `Button` with variant properties `{ "Size": "Large", "Style
 
 **The problem.** A design system keeps its components in code and again in Figma, and the second copy drifts. A script that rebuilds the Figma copy has to know the order Figma insists on, and it is written again by every design system that needs one. A component file says *what the component is* in the design system's own repository, and Toghen owns the order.
 
-A component file is a text file named `<component>.component.kdl`, one component each. It is a [kdlet](https://codeberg.org/egildo/kdlet) file, which means it is written in [KDL](https://kdl.dev/) with a small template language on top: kdlet reads it and works out what each variant looks like, and Toghen supplies what is Figma's. The file says three things: the properties the component has (its variant axes, its booleans, its slots), the layers it is made of, and what makes one variant differ from another, written inside the layer it changes. This page shows how to write one; every node, field, value and check is in [component-files.md](./component-files.md).
+A component file is a text file named `<component>.component.kdl`, one component each. It is a [kdlet](https://codeberg.org/egildo/kdlet) file, which means it is written in [KDL](https://kdl.dev/) with a small template language on top: kdlet reads it and works out what each variant looks like, and Toghen supplies what is Figma's. The file says three things: the properties the component has (its variant axes, its booleans, its slots), the layers it is made of, and what makes one variant differ from another, written inside the layer it changes. This page shows how to write one; every node, field, value and check is in [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md).
 
 ### A small component
 
@@ -693,7 +693,7 @@ TEXT Caption tokens="{button}" characters=(property)Label
 
 A text layer takes `color` as its fill and `font` as its text style, and skips the rest into the notes.
 
-- **`tokens="{group}"` on a layer** binds each token one level down by its key: `backgroundColor` to the frame's `fills`, `borderRadius` to `cornerRadius`, `paddingBlock` to the top and bottom padding, `color` to a text's `fills`, `font` to its text style. The `component` line's group binds the root. The full table is in [component-files.md](./component-files.md).
+- **`tokens="{group}"` on a layer** binds each token one level down by its key: `backgroundColor` to the frame's `fills`, `borderRadius` to `cornerRadius`, `paddingBlock` to the top and bottom padding, `color` to a text's `fills`, `font` to its text style. The `component` line's group binds the root. The full table is in [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md).
 - **What you write wins.** A field on the layer, or in a `when`, is kept, member by member; inference fills only what the member does not already say.
 - **Parts follow by themselves.** A member pins the mode of each folded axis on its root, and the bound variable takes that mode's value. A part left in the path binds its own variable; see [Choose how parts become variables](#choose-how-parts-become-variables).
 - **What Figma cannot hold is skipped into the notes**: `transition`, `cursor`, a gap or a padding on a layer with no layout, `backgroundColor` on a text. Layout values (`layoutMode`, alignment) stay in the file, since no token type carries them.
@@ -931,7 +931,7 @@ What differs from Figma:
 - **Components and artboards are kept in step as in Figma.** A second run changes only what moved, a field you changed in FigCraft is kept and reported, and `--overwrite-drift` writes over it. Each layer Toghen made carries its stamp in its own data.
 - **Some things are trusted, not read.** FigCraft does not report blend mode normal against pass-through, corner smoothing on square corners, or a slot's description. FigCraft also leaves out the constraints of a layer on the page or in an auto layout's flow, the weight and style of a stroke on a layer that has none, and the grid cell of a layer that is hidden or absolute. If you change one of them by hand, the next run does not notice. Change them in the component file instead.
 - **A slot's limits hold in FigCraft from 0.21.0.** The run writes them there, and a set built by an earlier version gets them on its next run. A designer who fills an instance's slot meets them, and so does an artboard: one that puts more in a slot than it holds stops with FigCraft's own line, such as `the slot "Body" holds at most 1 layer`. In 0.20.0, which takes no limits, Toghen keeps them beside its stamp and nothing holds a slot to them.
-- **Figma's keys are refused.** A component named by a Figma key, and preferred values written `key=`, stop the run before it writes anything, the dry run included. Name components instead: preferred values take `name=` (see [component-files.md](component-files.md)). So do `textTruncation`, since FigCraft's truncation is a sizing mode rather than Figma's ending, the line cap `TRIANGLE_FILLED` and the text case `SMALL_CAPS_FORCED`, which FigCraft has no match for, and a `TEXT` or `BOOLEAN` property whose default is a token.
+- **Figma's keys are refused.** A component named by a Figma key, and preferred values written `key=`, stop the run before it writes anything, the dry run included. Name components instead: preferred values take `name=` (see [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md)). So do `textTruncation`, since FigCraft's truncation is a sizing mode rather than Figma's ending, the line cap `TRIANGLE_FILLED` and the text case `SMALL_CAPS_FORCED`, which FigCraft has no match for, and a `TEXT` or `BOOLEAN` property whose default is a token.
 - **Close other tabs carefully.** Closing a tab before the target during a run moves the target, and the run stops; the step it was on may have gone to the file now in its place. Undo it there.
 - **One program at a time.** FigCraft's commands act on the file a window shows. Two programs driving the same FigCraft switch it under each other. Start a second FigCraft on another port for the second one. Do not edit the file's variables and styles by hand during a run either: the run stamps them once, after its last write, and takes a value changed meanwhile for its own.
 
@@ -994,7 +994,7 @@ A design system documents each component on a page of its own: a frame of instan
 }
 ```
 
-The template is a kdlet file like a component file, with `artboard <Name>` at the top. The data is a resolver-like document: its tokens are the data, a list is a token whose `$value` is a list of records, and a record can point at the system's own tokens. The format, with an example, is in [component-files.md](./component-files.md#artboard-files).
+The template is a kdlet file like a component file, with `artboard <Name>` at the top. The data is a resolver-like document: its tokens are the data, a list is a token whose `$value` is a list of records, and a record can point at the system's own tokens. The format, with an example, is in [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md#artboard-files).
 
 1. **Give the components and the page in one run.** The page instantiates them, and a `sync` or `components` run builds the component files before the artboard files, each component file after the files defining the components it names. A first-ever dry run counts the sets the run would create as present, and checks the page's instances of them by name only.
 2. **`--input` names the data,** once for the run. A second component documented is a second run with its own data file.
@@ -1058,7 +1058,7 @@ The plugin's own design system, in `tokens/` of `@toghen/ui`, is another. Pick i
 ## See also
 
 - [Model](https://codeberg.org/Toghen/lib/src/branch/main/model.md): components, parts, modifiers and the glossary.
-- [Component files](./component-files.md): the format of a component file.
-- [Reference](./reference.md): the API and the plugin's protocol.
+- [Component files](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md): the format of a component file.
+- [Reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md): the API and the plugin's protocol.
 - [Specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md): why the package is built this way.
 - [The screen](https://codeberg.org/Toghen/figma/src/branch/main/ui.md): what the plugin's screen shows and how it behaves.

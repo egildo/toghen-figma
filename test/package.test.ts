@@ -12,4 +12,12 @@ describe('the package', () => {
     assert.equal(manifest.license, 'MIT AND OFL-1.1');
     assert.match(read('README.md').split('## License')[1], /OFL/);
   });
+
+  it('links from its documents to nothing a copy does not hold', () => {
+    const relative = manifest.files
+      .filter((path) => path.endsWith('.md'))
+      .flatMap((path) => [...read(path).matchAll(/\]\(([^)\s]+)/g)].map(([, to]) => `${path}: ${to}`))
+      .filter((link) => !/: (https?:|#)/.test(link));
+    assert.deepEqual(relative, []);
+  });
 });
