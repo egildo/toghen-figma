@@ -560,6 +560,29 @@ FRAME Tag layoutMode=VERTICAL {
   });
 });
 
+describe('a component set updates in place: an instance takes another component', () => {
+  useFigmaMock();
+
+  it('shows the new one’s defaults where it showed the old one’s, and keeps a value of its own', async () => {
+    cardMock().install();
+    const part = (name: string) =>
+      `component ${name}\nproperties {\n    TEXT Label default="${name}"\n    BOOLEAN Dot default=#true\n}\nFRAME ${name} {\n    TEXT Text characters=(property)Label visible=(property)Dot\n}\n`;
+    const holder = (component: string, set = '') =>
+      desiredFrom(`component Holder\nFRAME Holder {\n    INSTANCE Inner component=${component} {\n        ${set}\n    }\n}\n`);
+    for (const name of ['Badge', 'Chip']) await run(desiredFrom(part(name)));
+    // Written once and then left to the instance, the value is its own, as one a swap kept.
+    const { setId } = await run(holder('Badge', 'set Label="Badge" Dot=#false'));
+    await run(holder('Badge'));
+    await run(holder('Chip'));
+    const inner = byAddress(((await figma.getNodeByIdAsync(setId!)) as Node).children[0]).get('Inner')!;
+    const shown = Object.entries(inner.componentProperties as Record<string, { value: unknown }>).map(([key, { value }]) => [
+      key.split('#')[0],
+      value,
+    ]);
+    assert.deepEqual(Object.fromEntries(shown), { Label: 'Chip', Dot: false });
+  });
+});
+
 describe('a component set updates in place: its description', () => {
   useFigmaMock();
 

@@ -1794,3 +1794,113 @@ describe('a layer its constraints place in FigCraft', () => {
     });
   }
 });
+
+describe('an old default in FigCraft', () => {
+  const part = (name: string, label = name, dot = '#true', icon = 'Mark') => `component ${name}
+properties {
+    TEXT Label default="${label}"
+    BOOLEAN Dot default=${dot}
+    INSTANCE_SWAP Icon default=${icon}
+}
+FRAME ${name} layoutMode=HORIZONTAL {
+    TEXT Text characters=(property)Label
+    FRAME Spot visible=(property)Dot width=(literal)10 height=(literal)10
+    INSTANCE Icon component=(property)Icon
+}
+`;
+  const mark = (name: string) => `component ${name}\nFRAME ${name} width=(literal)10 height=(literal)10\n`;
+  const parts = (badge = part('Badge')) => ({
+    'mark.component.kdl': mark('Mark'),
+    'star.component.kdl': mark('Star'),
+    'badge.component.kdl': badge,
+    'chip.component.kdl': part('Chip'),
+  });
+  const holder = (component = 'Badge', set = '') => ({
+    'holder.component.kdl': `component Holder\nFRAME Holder layoutMode=VERTICAL {\n    INSTANCE Inner component=${component} {\n        ${set}\n    }\n}\n`,
+  });
+  const board = (component = 'Badge', set = '') => ({
+    'board.artboard.kdl': `artboard Board\nFRAME Board layoutMode=VERTICAL {\n    INSTANCE One component=${component} {\n        ${set}\n    }\n}\n`,
+  });
+  const shows = (fake: FakeFigcraft, name: string) => named(fake, 'INSTANCE', name).componentProperties;
+  const usual = (fake: FakeFigcraft, label: string, dot: boolean, icon: string) => ({
+    Label: label,
+    Dot: dot,
+    Icon: named(fake, 'COMPONENT', icon).id,
+  });
+
+  it('gives way to the new component’s where an instance changes component, and a value of its own stays', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      await sendFiles(fake, { ...parts(), ...board() });
+      const after = { ...parts(), ...board('Chip') };
+      await sendFiles(fake, after);
+      assert.deepEqual(shows(fake, 'One'), usual(fake, 'Chip', true, 'Mark'));
+      assert.match(await sendFiles(fake, after), /Board: 0 steps/);
+
+      shows(fake, 'One').Label = 'Mine';
+      await sendFiles(fake, { ...parts(), ...board() });
+      assert.equal(shows(fake, 'One').Label, 'Mine');
+      await sendFiles(fake, { ...parts(), ...board('Badge', 'set Label="Badge"') });
+      await sendFiles(fake, { ...parts(), ...board('Chip', 'set Label="Badge"') });
+      assert.equal(shows(fake, 'One').Label, 'Badge', 'the file gives it');
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('gives way to the new one in every instance Toghen made that shows it, and in no other', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (badge?: string) => ({ ...parts(badge), ...holder(), ...board() });
+    try {
+      await sendFiles(fake, files());
+      const page = fake.tabs[0].pages[0];
+      const own = structuredClone(named(fake, 'INSTANCE', 'One'));
+      Object.assign(own, { id: 900, name: 'Theirs', pluginData: {}, children: [] });
+      page.children!.push(own);
+      const changed = files(part('Badge', 'New', '#false', 'Star'));
+      await sendFiles(fake, changed);
+      for (const name of ['One', 'Inner']) assert.deepEqual(shows(fake, name), usual(fake, 'New', false, 'Star'), name);
+      assert.deepEqual(shows(fake, 'Theirs'), usual(fake, 'Badge', true, 'Mark'), 'a person’s instance is a person’s');
+      const again = await sendFiles(fake, changed);
+      for (const name of ['Badge', 'Holder', 'Board']) assert.match(again, new RegExp(`${name}: 0 steps`));
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('stays where the file gives it on the instance, and where a person gave the instance another', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (badge?: string) => ({ ...parts(badge), ...holder(), ...board('Badge', 'set Label="Badge"') });
+    try {
+      await sendFiles(fake, files());
+      shows(fake, 'Inner').Label = 'Mine';
+      await sendFiles(fake, files(part('Badge', 'New')));
+      assert.deepEqual([shows(fake, 'One').Label, shows(fake, 'Inner').Label], ['Badge', 'Mine']);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('gives way in an instance that follows a property, whose new default is another component', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (component: string) => ({
+      ...parts(),
+      'holder.component.kdl': `component Holder
+properties {
+    INSTANCE_SWAP Part default=${component}
+}
+FRAME Holder layoutMode=VERTICAL {
+    INSTANCE Inner component=(property)Part
+}
+`,
+    });
+    try {
+      await sendFiles(fake, files('Badge'));
+      await sendFiles(fake, files('Chip'));
+      assert.deepEqual(shows(fake, 'Inner'), usual(fake, 'Chip', true, 'Mark'));
+      assert.match(await sendFiles(fake, files('Chip')), /Holder: 0 steps/);
+    } finally {
+      await fake.close();
+    }
+  });
+});

@@ -43,8 +43,16 @@ import { effectsOf, gradientPaint, layoutGridOf, literalBlur, plannedValueLines,
 import { stampReceipts, type Written } from '../main/components/receipt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
-import { stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
-import { keepsChildren, orStampWhatItWrote, variantFor, type Updated } from '../main/components/update.js';
+import { isOwn, stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
+import {
+  definitionsOf,
+  givenOn,
+  keepsChildren,
+  orStampWhatItWrote,
+  staleDefaults,
+  variantFor,
+  type Updated,
+} from '../main/components/update.js';
 import { reportedBy, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
 import { splitKey } from './figcraftLibrary.js';
@@ -646,12 +654,15 @@ function instanceCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, on
   const entries = Object.entries((layer.fields.set as SetField | undefined) ?? {}).filter(([name]) => !only || only.has(`set ${name}`));
   if (layer.kind !== 'INSTANCE' || entries.length === 0) return;
   const properties: Record<string, unknown> = {};
+  const definitions = definitionsOf(componentOf(build, layer));
   for (const [name, { value }] of entries) {
     const field = `componentProperties/${name}`;
     if (held?.boundVariables?.[field]) batch.add('variable.bind', { ids: [ref], field, variable: null });
     if (typeof value === 'object' && 'token' in value)
       batch.add('variable.bind', { ids: [ref], field, variable: build.resolved.variable(value.token).id });
-    else if (typeof value === 'string' && componentNamed(build, value)) properties[name] = Number(componentNamed(build, value));
+    // A text may be the name of a component too.
+    else if (typeof value === 'string' && definitions[name]?.type !== 'TEXT' && componentNamed(build, value))
+      properties[name] = Number(componentNamed(build, value));
     else properties[name] = value;
   }
   if (Object.keys(properties).length > 0) batch.add('instance.setProperties', { ids: [ref], properties });
@@ -834,6 +845,19 @@ interface Wrote {
   fields?: string[];
   /** A layer this run made: stamped with what it is first. */
   is?: Identity;
+}
+
+/** Sets the properties `staleDefaults` finds, a swap's component by its number. FigCraft keeps them as they are (measured 24 December 2026, 0.20.0 and 0.21.0). */
+function freshDefaults(
+  add: (command: string, params: Record<string, unknown>) => void,
+  id: number,
+  stale: ReturnType<typeof staleDefaults>,
+  definitions: ComponentPropertyDefinitions,
+): void {
+  const properties = Object.fromEntries(
+    Object.entries(stale).map(([name, value]) => [name, definitions[name].type === 'INSTANCE_SWAP' ? Number(value) : value]),
+  );
+  if (Object.keys(properties).length > 0) add('instance.setProperties', { ids: [id], properties });
 }
 
 /** Stamps what the run made and takes every receipt, from the file as FigCraft now reports it, and sends them. */
@@ -1163,6 +1187,23 @@ export function figcraftWriter(to: Target) {
           // than the last default's would take the new default's, or in a set of several members keep the last component
           // (measured 24 December 2026, 0.20.0 and 0.21.0), so it is given its variant off the property.
           const after: Array<[command: string, params: Record<string, unknown>]> = [];
+          const then = (command: string, params: Record<string, unknown>): void => void after.push([command, params]);
+          // Nor does it change an instance of the set, on any page: each of Toghen's that shows the last default takes the new one.
+          if (edit.default !== undefined) {
+            const were = (root as unknown as ComponentSetNode).componentPropertyDefinitions;
+            const defaultValue = typeof edit.default === 'number' ? String(edit.default) : (edit.default as string | boolean);
+            const now = { [property.name]: { ...were[property.name], defaultValue } };
+            for (const instance of scene.pages.flatMap((page) =>
+              (page as unknown as PageNode).findAllWithCriteria({ types: ['INSTANCE'] }),
+            )) {
+              const stamp = stampOn(instance);
+              if (!stamp || !isOwn(instance, stamp) || (await instance.getMainComponentAsync())?.parent?.id !== rootId) continue;
+              const given = Object.keys(stamp.receipt ?? {}).flatMap((field) =>
+                field.startsWith('set ') ? [field.slice('set '.length)] : [],
+              );
+              freshDefaults(then, Number(instance.id), staleDefaults(instance, were, now, given), now);
+            }
+          }
           if (edit.default !== undefined && property.type !== 'BOOLEAN')
             for (const child of (root as unknown as ComponentSetNode).children) {
               const last = scene.byId(String(reportedBy(child).componentPropertyDefinitions?.[property.name]?.default));
@@ -1175,6 +1216,14 @@ export function figcraftWriter(to: Target) {
                 const next = resolved.component(property.default);
                 const from = (await (node as InstanceNode).getMainComponentAsync()) ?? undefined;
                 const kin = [last, next].some((other) => other?.parent?.type === 'COMPONENT_SET' && other.parent.id === from?.parent?.id);
+                // It takes the new component natively, and keeps the last one's defaults as any swap does.
+                if (to && (kin || from?.id === last?.id || (root as unknown as ComponentSetNode).children.length === 1))
+                  freshDefaults(
+                    then,
+                    id,
+                    staleDefaults(node as InstanceNode, definitionsOf(from), definitionsOf(next), givenOn(to)),
+                    definitionsOf(next),
+                  );
                 if (to && from && from.id !== last?.id && kin) {
                   const component = Number((await variantFor(next, node as InstanceNode, to, [])).id);
                   batch.add('component.bindProperty', { layer: id, property: null, field: 'mainComponent' });
@@ -1329,8 +1378,13 @@ export function figcraftWriter(to: Target) {
           if (only.has('component')) {
             const instance = held as InstanceNode;
             const variant = await variantFor(componentOf(build, layer), instance, layer, [...only]);
-            if (step.kind === 'SWAP_COMPONENT' || (await instance.getMainComponentAsync())?.id !== variant.id)
+            const main = await instance.getMainComponentAsync();
+            if (step.kind === 'SWAP_COMPONENT' || main?.id !== variant.id) {
               batch.add('instance.swap', { ids: [id], component: Number(variant.id) });
+              const definitions = definitionsOf(variant);
+              const stale = staleDefaults(instance, definitionsOf(main), definitions, givenOn(layer));
+              freshDefaults((command, params) => batch.add(command, params), id, stale, definitions);
+            }
           }
           // Its properties, then its fields: those a variant switch may undo are among them (`withResets`).
           instanceCommands(batch, build, id, layer, only, reportedBy(held));

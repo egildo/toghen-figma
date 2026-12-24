@@ -342,7 +342,7 @@ export async function applyInstanceProperties(build: Build, node: SceneNode, lay
   await setInstanceProperties(instance, next);
 }
 
-async function setInstanceProperties(instance: InstanceNode, next: Record<string, string | boolean | VariableAlias>): Promise<void> {
+export async function setInstanceProperties(instance: InstanceNode, next: Record<string, string | boolean | VariableAlias>): Promise<void> {
   const present = instance.componentProperties;
   if (Object.keys(next).some((key) => present[key].type === 'TEXT')) {
     // A text that follows a property is written through the instance, so its font has to be loaded first. // unmeasured: that this is needed
