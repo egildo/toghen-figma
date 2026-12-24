@@ -582,6 +582,20 @@ FRAME Card layoutMode=VERTICAL {
         'and the file puts "B" in its grid',
       ],
       [
+        'a layout is on, and the file adds a layer with a place of its own',
+        card(target, 'layoutMode=NONE', ''),
+        card(target, 'layoutMode=NONE', 'FRAME B x=(literal)30 width=(literal)10'),
+        (box) => (box.layoutMode = 'HORIZONTAL'),
+        'and the file gives "B" x',
+      ],
+      [
+        'a layout is on, and the file changes a layer that stands where the file puts it',
+        card(target, 'layoutMode=NONE', '', ' x=(literal)0 y=(literal)0 { constraints horizontal=MAX vertical=MIN; }'),
+        card(target, 'layoutMode=NONE', '', ' opacity=(literal)0.5 x=(literal)0 y=(literal)0 { constraints horizontal=MAX vertical=MIN; }'),
+        (box) => (box.layoutMode = 'HORIZONTAL'),
+        undefined,
+      ],
+      [
         'the grid is off, and the file changes a width',
         grid(target),
         grid(target).replace(')10', ')12'),

@@ -335,7 +335,8 @@ const plainOf = (layer: Layer, field: string): unknown => (layer.fields[field] a
 
 /**
  * The size and the place the file gives a layer that its parent's size moves: one its constraints place, the parent
- * having no layout or the layer being out of it. A size follows under STRETCH and SCALE, a place under all but MIN.
+ * having no layout or the layer being out of it. A size follows under STRETCH and SCALE, a place under all but MIN. In a
+ * layer that is turned one axis takes the other along (measured in FigCraft, 24 December 2026, 0.20.0 and 0.21.0).
  */
 export function constrained(layer: Layer, parent: Layer | undefined): string[] {
   const constraints = layer.fields.constraints as Constraints | undefined;
@@ -343,12 +344,14 @@ export function constrained(layer: Layer, parent: Layer | undefined): string[] {
   if (!constraints || !parent || parent.kind === 'INSTANCE') return [];
   if ((plainOf(parent, 'layoutMode') ?? 'NONE') !== 'NONE' && plainOf(layer, 'layoutPositioning') !== 'ABSOLUTE') return [];
   const fields: string[] = [];
+  const turned = Boolean(plainOf(layer, 'rotation'));
   for (const [axis, size, place] of [
     ['horizontal', 'width', 'x'],
     ['vertical', 'height', 'y'],
   ] as const) {
-    if (constraints[axis] === 'STRETCH' || constraints[axis] === 'SCALE') fields.push(size);
-    if (constraints[axis] !== 'MIN') fields.push(place);
+    const follows = turned ? [constraints.horizontal, constraints.vertical] : [constraints[axis]];
+    if (follows.some((how) => how === 'STRETCH' || how === 'SCALE')) fields.push(size);
+    if (follows.some((how) => how !== 'MIN')) fields.push(place);
   }
   return fields.filter((field) => field in layer.fields);
 }
@@ -372,6 +375,8 @@ function unheld(layer: Layer, fields: string[], real: NonNullable<LayerSnapshot[
         return grid && row + rowSpan <= real.rows && column + columnSpan <= real.columns;
       }
       if ((GRID_CHILD_FIELDS as readonly string[]).includes(field)) return grid;
+      // A layout places what is in it, whatever place it is given.
+      if (field === 'x' || field === 'y') return none || plainOf(layer, 'layoutPositioning') === 'ABSOLUTE';
       return !none || !(field === 'layoutPositioning' || (SIZINGS.includes(field) && value === 'FILL'));
     }
     if ((GRID_ONLY_FIELDS as readonly string[]).includes(field)) return grid;
@@ -619,20 +624,6 @@ function diffMember(
     });
   }
 
-  if (touched || steps.some(({ kind }) => kind !== 'LEAVE' && kind !== 'OVERWRITE')) {
-    const again = (parent: Layer): void => {
-      for (const layer of parent.children) {
-        const existing = lost.has(layer.address) ? undefined : byAddress.get(layer.address);
-        const kept = left.get(layer.address);
-        const fields = constrained(layer, parent).filter((field) => !kept?.includes(field));
-        if (existing?.kind === layer.kind && fields.length > 0)
-          steps.push({ kind: 'PATCH_LAYER', ...context, nodeId: existing.id, layer: bare(layer), fields, ...(kept ? { kept } : {}) });
-        again(layer);
-      }
-    };
-    again(member.tree);
-  }
-
   // A write that needs the file's layout, where the run keeps a person's, stops the run.
   const entries = new Map(layers.map((entry) => [entry.layer.address, entry]));
   /** The layer a step writes to, the parent it has, and the fields: all of them where the layer is new to its parent. */
@@ -646,9 +637,10 @@ function diffMember(
     }
     const entry = entries.get(step.kind === 'PATCH_LAYER' ? step.layer.address : step.address);
     if (!entry) return { layer: member.tree, fields: (step as { fields: string[] }).fields };
-    // Another component or variant takes the file's other fields with it, which are written again.
+    // Another component or variant takes the file's other fields with it, which are written again. It moves nothing.
     const all = step.kind === 'SWAP_COMPONENT' || step.fields.some((field) => field === 'component' || field.startsWith('set '));
-    const fields = all ? fieldNames(entry.layer).filter((field) => !step.kept?.includes(field)) : step.fields;
+    const others = fieldNames(entry.layer).filter((field) => !step.kept?.includes(field) && field !== 'x' && field !== 'y');
+    const fields = all ? [...others, ...(step.kind === 'PATCH_LAYER' ? step.fields : [])] : step.fields;
     return { ...entry, fields };
   };
   for (const { layer, existing, changed } of relaid) {
@@ -671,6 +663,20 @@ function diffMember(
       nodeIds: [existing.id],
       message: `${what} "${member.name}", layer "${layer.address}": its ${changed.join(' and ')} ${was} changed by hand and ${is} kept, and the file ${[...asks].join(', and ')}; pass --overwrite-drift to write the file's layout, or put the layout back`,
     });
+  }
+
+  if (touched || steps.some(({ kind }) => kind !== 'LEAVE' && kind !== 'OVERWRITE')) {
+    const again = (parent: Layer): void => {
+      for (const layer of parent.children) {
+        const existing = lost.has(layer.address) ? undefined : byAddress.get(layer.address);
+        const kept = left.get(layer.address);
+        const fields = constrained(layer, parent).filter((field) => !kept?.includes(field));
+        if (existing?.kind === layer.kind && fields.length > 0)
+          steps.push({ kind: 'PATCH_LAYER', ...context, nodeId: existing.id, layer: bare(layer), fields, ...(kept ? { kept } : {}) });
+        again(layer);
+      }
+    };
+    again(member.tree);
   }
 
   for (const node of snap.unstamped) {
