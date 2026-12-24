@@ -11,9 +11,11 @@
 import { referencePath, type Collection, type Resolver } from '@toghen/lib';
 import type { DesignSource } from '../../shared/components/axes.js';
 import type { GroupInfo } from '../../shared/components/model.js';
+import { defaultTokenTypeMap } from '../../shared/tokenTypeMap.js';
 import { foldsOf, unfoldedFor, type Folds } from './folds.js';
-import { figmaContexts, pathsInAnyMode, resolveSumModes, snapshotModes } from './resolverModes.js';
+import { figmaCollectionNameFor, figmaContexts, pathsInAnyMode, resolveSumModes, snapshotModes } from './resolverModes.js';
 import type { ModeSnapshot } from './resolverModes.js';
+import { buildSum } from './sum.js';
 
 interface Modifier {
   name: string;
@@ -79,6 +81,15 @@ export function designSourceOf(resolver: Resolver): DesignSource {
     return cell && tokens.getToken(path)?.$type === tokens.getToken(part.twin)?.$type ? part.twin : path;
   };
 
+  /** The token a member's reference is bound to: what a part that folds away refers to in its place, or none where that is a value. */
+  const bound = (path: string): string | undefined => {
+    const at = referencePath(path);
+    if (design().tokens.partsOf(at).parts.length === 0) return at;
+    const sum = buildSum(resolver, figmaCollectionNameFor(resolver), defaultTokenTypeMap);
+    const end = sum.endOf(path);
+    return sum.tokenByPath.has(end) ? referencePath(end) : sum.partsOf.has(path) ? undefined : at;
+  };
+
   return {
     // A component file takes the contexts Figma gets: the others have no mode to pin.
     contexts: (modifier) =>
@@ -133,9 +144,12 @@ export function designSourceOf(resolver: Resolver): DesignSource {
         const token = (snapshot: ModeSnapshot) => snapshot.pathToToken.get(`${prefix}${at[key]}`);
         if (snapshots.every((snapshot) => token(snapshot)?.type !== 'border')) continue;
         const border: NonNullable<GroupInfo['borders']>[string] = {};
-        const members = token(snapshots[0])?.memberOf ?? {};
-        if (members.color) border.color = referencePath(members.color);
-        if (members.width) border.width = referencePath(members.width);
+        // A border that a context makes a reference to another follows neither: its members are left out, as literals are.
+        const whole = token(snapshots[0])?.aliasOf;
+        const varies = whole !== undefined && snapshots.some((snapshot) => token(snapshot) && token(snapshot)?.aliasOf !== whole);
+        const members = (varies ? undefined : token(snapshots[0])?.memberOf) ?? {};
+        if (members.color) border.color = bound(members.color);
+        if (members.width) border.width = bound(members.width);
         if (snapshots.some((snapshot) => token(snapshot) && (token(snapshot)?.value as { style?: unknown } | undefined)?.style !== 'solid'))
           border.unsolid = true;
         (info.borders ??= {})[key] = border;

@@ -157,9 +157,10 @@ A token whose whole value is a reference, `"$value": "{color.brand}"`, becomes a
 
 - The plan writes the alias after the variable it points at is created, and the Tokens pane shows it as `→ <variable name>`.
 - A variable you aliased by hand to the same target agrees with the document instead of reading as drifted.
-- Where Figma cannot alias, the plan writes the value and says why in a warning: the two tokens become different variable types, or the token named is skipped or never becomes a variable. A value written this way does not follow the token.
+- Where Figma cannot alias, the plan writes the value and says why in a warning: the two tokens become different variable types, or the token named is skipped or never becomes a variable. A value written this way does not follow the token, and where contexts give the token another value, or one that cannot be computed, the warning names them.
+- A reference to a part token that was folded into its component's variable, such as `{button.hover.bg}`, is aliased to the token the part itself refers to, or takes the part's value where the part is one. So does a reference that a component inherits through `$extends`. One that leads to another component's token through a token that a context changes can show that component's own part, such as its hover: the plan warns, naming the contexts.
 - A value **computed** from other tokens, such as `"color-mix(in srgb, {bg.base} 80%, black)"` or `"calc({gap.a} * 2)"`, is written, since Figma has nothing to alias it to. Where the contexts of one modifier change what it is computed from, directly or further down, the variable lives in that modifier's collection, with the value of each context, so it follows as the CSS does. Where two modifiers or more change it, no one collection has a mode for each combination: the variable keeps the value computed at the defaults, and the plan warns, naming the token, the one it is computed from and the contexts. To give the variable a value there, write the computed token again, with the same value, in the tokens of each context the warning says to. It names none where another modifier defines the token too, and writing it again would change nothing in Figma, or would change the CSS.
-- A reference inside a composite, such as a typography token's `fontSize`, becomes a binding on the style instead; see [Members become bindings](#members-become-bindings).
+- A reference inside a composite, such as a typography token's `fontSize`, becomes a binding on the style instead, also on the style of a token that is only a reference to that composite or inherits it; see [Members become bindings](#members-become-bindings).
 
 ### A value only CSS can hold
 
@@ -268,7 +269,7 @@ Remove a context, say `dark` from `theme`, and its mode in Figma has nothing lef
 
 A modifier's **default** context is never deleted this way: Figma fixes a collection's default mode when it is created, so a removed default is reported and that collection is left alone. Removing a whole modifier, or the last part of a folded axis, leaves its collection in place, reported. Its tokens get new variables in the collection the document now gives them, and component files and **Apply** take those. What someone bound to an old variable by hand stays bound to it; delete the collection in Figma once nothing uses it.
 
-A base collection stays too when you sync under another `--collection` name. Every run says so, and names the collection it writes now. A component file stops on a name that both hold, until you delete the one you no longer sync into. A document given another name leaves its old base collection as well, and no run mentions that one: its variables carry the old name.
+A base collection stays too when you sync under another `--collection` name. Every run says so, and names the collection it writes now. A component file stops on a name that both hold, until you delete the one you no longer sync into. A document given another name leaves its old base collection as well, and no plan mentions that one: its variables carry the old name. A component file that finds a name in both does. If it is the same document, sync it with `--collection "<old name>"`, which takes the old collection's variables over; if the new collection was made already, delete it in Figma.
 
 ### A token that moves or goes
 

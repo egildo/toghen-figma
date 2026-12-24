@@ -62,6 +62,10 @@ function document(where: Where): string {
   });
 }
 
+const box = (token: string): Desired => {
+  const file = readComponentFile(`component Box\nFRAME Box layoutMode=VERTICAL {\n    fills "{${token}}"\n}\n`);
+  return JSON.parse(JSON.stringify({ component: file.component, members: file.members })) as Desired;
+};
 const plan = (): Operation[] => {
   const { lastPlan } = getState();
   assert.ok(lastPlan, 'a plan should have been stored');
@@ -332,10 +336,6 @@ describe('a collection the document no longer names', () => {
     assert.deepEqual(where(mock, 'checkbox/background').sort(), ['Demo', 'state']);
   });
 
-  const box = (token: string): Desired => {
-    const file = readComponentFile(`component Box\nFRAME Box layoutMode=VERTICAL {\n    fills "{${token}}"\n}\n`);
-    return JSON.parse(JSON.stringify({ component: file.component, members: file.members })) as Desired;
-  };
   /** A document with nothing but the base, as `document('base')` is once both modifiers are taken out of it. */
   const withoutModifiers = (): string => {
     const gone = JSON.parse(document('base'));
@@ -463,6 +463,64 @@ describe('a collection the document no longer names', () => {
       assert.doesNotMatch(error.problems![0], /earlier sync/);
       return true;
     });
+  });
+});
+
+describe('a document given another name', () => {
+  useFigmaMock();
+  const named = (name: string) => JSON.stringify({ ...JSON.parse(document('base')), name });
+  const ambiguous = async (options: Parameters<typeof run>[1]): Promise<string> => {
+    let problem = '';
+    await assert.rejects(run(box('checkbox.background'), options), (error: Error & { problems?: string[] }) => {
+      problem = error.problems![0];
+      return true;
+    });
+    return problem;
+  };
+
+  it('is told, where its component files find a token twice, to keep the old base collection by its name', async () => {
+    const mock = createFigmaMock().install();
+    await sync(named('Kit 2.0'));
+    await LOAD_DOCUMENT(oneFile(named('Kit 3.0')));
+    await PLAN_VARIABLE_SYNC({});
+    const pending = pendingNames(
+      plan(),
+      mock.collections().map((c) => ({ id: c.id, name: c.name })),
+    );
+    const said =
+      '; the one in "Kit 2.0" was written by the document "Kit 2-0": if this is that document under a new name, ' +
+      'sync it with --collection "Kit 2.0", which takes its variables over';
+    const dry = await ambiguous({ dryRun: true, pending });
+    assert.match(
+      dry,
+      /is ambiguous, it matches Kit 2\.0: "checkbox\/background"; Kit 3\.0: "checkbox\/background" \(the sync would create it\);/,
+    );
+    assert.ok(dry.endsWith(said), dry);
+
+    await EXECUTE_VARIABLE_SYNC();
+    const real = await ambiguous({});
+    assert.ok(real.endsWith(`${said}, and delete "Kit 3.0" in Figma`), real);
+
+    // The way out: the old collection taken over, the new one deleted.
+    const twin = mock.collections().find((collection) => collection.name === 'Kit 3.0')!;
+    for (const variable of mock.variables()) if (variable.variableCollectionId === twin.id) variable.remove();
+    await PLAN_VARIABLE_SYNC({ collectionName: 'Kit 2.0' });
+    await EXECUTE_VARIABLE_SYNC();
+    await run(box('checkbox.background'), {});
+    await PLAN_VARIABLE_SYNC({ collectionName: 'Kit 2.0' });
+    assert.deepEqual(
+      plan().filter((op) => op.kind !== 'SKIP' && op.kind !== 'NOTE'),
+      [],
+    );
+  });
+
+  it('is not told so of a collection a person made', async () => {
+    createFigmaMock()
+      .withCollection('Mine', ['default'])
+      .withVariable('Mine', 'checkbox/background', 'COLOR', { default: rgba(0.1, 0.2, 0.3) })
+      .install();
+    await sync(named('Kit 3.0'));
+    assert.doesNotMatch(await ambiguous({}), /--collection/);
   });
 });
 

@@ -92,7 +92,7 @@ describe('values the core computes, in Figma', () => {
     assert.equal(rows[0].cause, 'cannot-write');
     assert.match(
       rows[0].reason,
-      /^"Demo\.glow" cannot be written in Demo \/ default: Token "\w+\.glow" \(mode "[^"]+"\): .*currentColor has no value until an element uses it/,
+      /^"Demo\.glow" cannot be written in Demo \/ default: 'color-mix\(.*currentColor has no value until an element uses it/,
     );
     assert.equal(valueOf(operations, 'Demo.glow'), undefined, 'not half written');
     assert.ok(valueOf(operations, 'Demo.wash'), 'the plan went on');
@@ -209,7 +209,9 @@ describe('a reference to a token the plan skips', () => {
 
     assert.deepEqual(valuesOf(operations, 'Demo.glow'), []);
     assert.deepEqual(valuesOf(operations, 'Demo.ring'), [['default', RED]]);
-    assert.deepEqual(warningsOf(operations, 'Demo.ring'), [said('Demo.ring', 'Demo.glow')]);
+    assert.deepEqual(warningsOf(operations, 'Demo.ring'), [
+      `${said('Demo.ring', 'Demo.glow')} Its value cannot be computed in theme=dark.`,
+    ]);
     assert.deepEqual(valuesOf(operations, 'Demo.halo'), [['default', { type: 'VARIABLE_ALIAS', id: '$var:Demo/ring' }]]);
     assert.deepEqual(writes(await plan(resolver)), [], 'and the next plan has nothing to write');
   });

@@ -40,7 +40,7 @@ import {
 } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { flatMap } from './lists.js';
-import { foldsOf, foldTokens, unfoldedFor, type ComponentFold } from './folds.js';
+import { foldsOf, foldTokens, unfoldedFor, type ComponentFold, type PartReached } from './folds.js';
 import { figmaContexts, pathsInAnyMode, readToken, referrersOf, resolveSumModes, type MultiModeResolution } from './resolverModes.js';
 import { linkVariableName, tokenPathToVariableName } from './tokenPath.js';
 import { assignPurposes, scopesIn, type Declared } from './purpose.js';
@@ -80,7 +80,8 @@ export type SumCell =
    * `computed`: the value was made from other tokens' (`calc({gap.a} * 2)`), which no alias can follow.
    */
   | { kind: 'value'; value: unknown; refused?: string; computed?: true }
-  | { kind: 'reference'; to: string; value?: unknown; refused?: string }
+  /** `from`: the lookup path lib gave the value for, the token's own, a chain link's, or that of a part a fold took in. `to`: a token, or the link of a chain that holds a rest without its parts. */
+  | { kind: 'reference'; to: string; from: string; value?: unknown; refused?: string }
   /** The next link of a chain: always the same token, so always the same variable type. */
   | { kind: 'link'; to: string };
 
@@ -138,6 +139,13 @@ export interface Sum {
   variableByKey: Map<string, SumVariable>;
   /** The tokens of parts a fold took into another token's variable, which have none of their own: that token's path, by theirs. */
   partsOf: ReadonlyMap<string, string>;
+  /** The variable a reference to a token ends at, by its key: the token's own, or, for a part of `partsOf` that is only a reference, the one that leads to. The path itself where there is none. */
+  endOf(path: string): string;
+  /**
+   * Where a reference written as its value is wrong, in words, empty when it is right everywhere: a context of a modifier
+   * other than the variable's own collection gives the document another value there, or one that cannot be computed.
+   */
+  elsewhere(cell: SumCell, collection: string, mode: string): string;
   /** How each component's parts are laid out: which axes folded, and why the others did not. */
   layouts: ComponentFold[];
   /** What the variables have to say apart from a token's refusal: of their purposes, and of a computed value a context changes. */
@@ -156,6 +164,21 @@ function routeTypes(types: readonly string[], conversionMap: TokenTypeConversion
   if (!route.variableType) return { kind: 'missing-route', tokenType: tokenType as string };
 
   return { kind: 'variable', variableType: route.variableType };
+}
+
+/**
+ * The core's reason in the document's names. `valueAt` resolves one combination into a collection of its own, `resolved`,
+ * whose one mode is `default`, and a reason names the token by them. Where the sentence around it names the token
+ * (`path`) and the context, it is left out.
+ */
+function reasonOf(error: unknown, dsName: string, path?: string): string {
+  const message = (error instanceof Error ? error.message : String(error))
+    .split(' (mode "default")')
+    .join('')
+    .split('"resolved.')
+    .join(`"${dsName}.`);
+  const own = path === undefined ? undefined : `Token "${dsName}.${path}": `;
+  return own !== undefined && message.startsWith(own) ? message.slice(own.length) : message;
 }
 
 /** The colour keyword that stands for the text colour around an element. */
@@ -361,43 +384,137 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
     for (const variable of token.variables) byName.set(nameOf(variable), token.path);
   }
 
-  // Asked of the tokens before the fold, so that a part it took in is named by its own path.
-  warnings.push(...computedElsewhere(resolver, ds, tokens, collections, modeOf));
+  // Asked of the tokens before the fold, so that a part it took in is named by its own path. One that is not written has nothing to say.
+  const changes = contextsThatChange(resolver, ds, tokens, collections, modeOf);
+  const refused = new Set(folded.tokens.filter(({ routing }) => routing.kind === 'refused').map(({ path }) => path));
+  warnings.push(
+    ...computedElsewhere(
+      tokens.filter(({ path }) => !refused.has(partsOf.get(path) ?? path)),
+      changes,
+    ),
+  );
+
+  warnings.push(...partsShownInstead(folded.reached(), resolver, collections));
 
   for (const token of folded.tokens) {
     tokenByPath.set(token.path, token);
     for (const variable of token.variables) variableByKey.set(variable.key, variable);
   }
 
-  return { dsName, collections, tokens: folded.tokens, tokenByPath, variableByKey, partsOf, layouts: folds.components, warnings };
+  /** By cell: a plan compares a token more than once, and each answer asks lib for a value in every context. */
+  const said = new WeakMap<SumCell, string>();
+  const elsewhere = (cell: SumCell, home: string, mode: string): string => {
+    if (cell.kind !== 'reference') return '';
+    let words = said.get(cell);
+    if (words === undefined) {
+      const found = changes.of(cell.from, home, mode, cell.value, cell.to);
+      const where = (list: typeof found) => list.map(({ name }) => name).join(', ');
+      const other = found.filter(({ computable }) => computable);
+      const none = found.filter(({ computable }) => !computable);
+      words =
+        (other.length > 0 ? ` The document gives it another value in ${where(other)}.` : '') +
+        (none.length > 0 ? ` Its value cannot be computed in ${where(none)}.` : '');
+      said.set(cell, words);
+    }
+    return words;
+  };
+
+  return {
+    dsName,
+    collections,
+    tokens: folded.tokens,
+    tokenByPath,
+    variableByKey,
+    partsOf,
+    endOf: (path) => {
+      const end = folded.endOf(path);
+      return variableByKey.has(end) ? end : path;
+    },
+    elsewhere,
+    layouts: folds.components,
+    warnings,
+  };
+}
+
+/** A context that gives a cell's token another value than the cell, though the variable has no cell of its own for it. */
+interface Change {
+  /** `modifier=context`. */
+  name: string;
+  /** The nearest token on the way that the context itself gives another value. */
+  source: string;
+  /** Whether the value there can be computed. */
+  computable: boolean;
+  /** Whether the token written again in the context is the variable's value there, and no other definition gives way to it. */
+  open: boolean;
+}
+
+interface Changes {
+  /**
+   * The contexts that change the value `value` of a cell: the one lib gives for `key`, a token or a chain's link, in a
+   * mode of a collection. `to` is what the cell refers to, whose value it is where `figma.value` names it.
+   */
+  of(key: string, home: string, mode: string, value: unknown, to?: string): Change[];
+}
+
+/** A token's value in a combination, to compare; undefined where the core gives none. */
+function valueAt(resolver: Resolver, path: string, input: ResolverInput): string | undefined {
+  try {
+    return JSON.stringify(resolver.valueAt(referencePath(path), input));
+  } catch {
+    return undefined;
+  }
+}
+
+/** A warning for each part that shows another component's part in its mode (`foldTokens`), where that is another value. */
+function partsShownInstead(reached: readonly PartReached[], resolver: Resolver, collections: readonly SumCollection[]): string[] {
+  const wrong = new Map<string, Set<string>>();
+  for (const { part, rest, shown, mode, at } of reached) {
+    const differs = (input: ResolverInput) => valueAt(resolver, part, input) !== valueAt(resolver, shown, input);
+    const nameOf = (input: Record<string, string>) =>
+      Object.entries(input)
+        .map(([modifier, context]) => `${modifier}=${context}`)
+        .join(' with ');
+    const others = flatMap(
+      collections.filter(({ modifier }) => modifier !== undefined && at[modifier] === undefined),
+      ({ name, modes }) => modes.slice(1).map((context) => ({ ...at, [name]: context })),
+    );
+    const where = differs(at) ? [at] : others.filter(differs);
+    if (where.length === 0) continue;
+    const said =
+      `"${part}" leads to "${rest}", whose variable shows "${shown}" in the mode "${mode}", ` +
+      'so Figma shows another value than the document';
+    const names = wrong.get(said) ?? wrong.set(said, new Set()).get(said)!;
+    for (const input of where) names.add(nameOf(input));
+  }
+  return [...wrong].map(([said, names]) => (names.has('') ? `${said}.` : `${said} in ${[...names].join(', ')}.`));
 }
 
 /**
- * A warning for each token whose computed value is another in a context it has neither a definition nor a mode in: two
- * modifiers change it, or a second one changes a token that lives in the first. Such a value is written, where a
- * reference becomes an alias and follows, and shows what was computed with that modifier at its default. It names the
- * nearest token on the way that the context itself gives another value, and says to write the token again in the context
- * only where that gives the variable its value and leaves the CSS as it is.
+ * Where a value written in Figma is not the document's. A computed value (`calc({gap.a} * 2)`) and a reference that can
+ * be no alias are written, where a reference becomes an alias and follows, and show what they are with the other
+ * modifiers at their defaults.
  */
-function computedElsewhere(
+function contextsThatChange(
   resolver: Resolver,
   ds: MultiModeResolution['ds'],
   tokens: readonly SumToken[],
   collections: readonly SumCollection[],
   modeOf: (cell: CellAt) => string | undefined,
-): string[] {
-  const valueIn = (path: string, input: ResolverInput): string | undefined => {
-    try {
-      return JSON.stringify(resolver.valueAt(referencePath(path), input));
-    } catch {
-      return undefined;
-    }
-  };
+): Changes {
+  const valueIn = (path: string, input: ResolverInput) => valueAt(resolver, path, input);
   const linksOf = (path: string) => resolver.contextsOf(referencePath(path)).chains.$value?.links ?? [];
-  const sourceOf = (path: string, cell: CellAt, home: ResolverInput, modifier: string, context: string): string | undefined => {
+  const sourceOf = (
+    path: string,
+    target: string | undefined,
+    cell: CellAt,
+    home: ResolverInput,
+    modifier: string,
+    context: string,
+  ): string | undefined => {
     const walked = [path];
     for (const from of walked) {
-      for (const { to } of ds.referencesOf(from, modeOf(cell))) {
+      const next = ds.referencesOf(from, modeOf(cell)).map(({ to }) => to);
+      for (const to of from === path && target !== undefined ? [target, ...next] : next) {
         if (walked.includes(to)) continue;
         const defined = linksOf(to).some((link) => link.modifier === modifier);
         if (defined && valueIn(to, { ...home, [modifier]: context }) !== valueIn(to, home)) return to;
@@ -408,44 +525,79 @@ function computedElsewhere(
   };
   const modifiers = collections.filter((entry) => entry.modifier !== undefined);
   const order = resolver.getModifiers('precedence').map(({ name }) => name);
+  const paths = new Set(tokens.map(({ path }) => path));
+  /** The token a key is of: a chain's link is named for its token and a modifier. */
+  const tokenOf = (key: string): string => {
+    let path = key;
+    while (!paths.has(path) && path.includes('~')) path = path.slice(0, path.lastIndexOf('~'));
+    return path;
+  };
+
+  return {
+    of: (key, home, mode, value, to) => {
+      const path = tokenOf(key);
+      const target = to === undefined ? undefined : tokenOf(to);
+      /** The contexts that define the token, by their modifier: not one that only carries the base. */
+      const defined = new Map(
+        linksOf(path).map(({ modifier, steps }) => [
+          modifier,
+          Object.keys(steps).filter((context) => 'value' in steps[context] && !steps[context].base),
+        ]),
+      );
+      const own = modifiers.find(({ name }) => name === home);
+      const usual = own === undefined || own.modes[0] === mode;
+      const at: CellAt = own ? { modifier: home, context: mode } : {};
+      const input: ResolverInput = own ? { [home]: mode } : {};
+      const written = JSON.stringify(value);
+      const asked = target !== undefined && valueIn(key, input) !== written ? target : key;
+      const found: Change[] = [];
+      for (const { name: modifier, modes } of modifiers) {
+        if (modifier === home) continue;
+        const later = order.indexOf(modifier) > order.indexOf(home);
+        // Written in this modifier, the token takes no other definition's place, and none has its place at the defaults.
+        const free = modifiers.every(({ name, modes: [first] }) => {
+          const others = name === modifier ? [] : (defined.get(name) ?? []);
+          return others.length === 0 || (order.indexOf(name) > order.indexOf(modifier) && !others.includes(first));
+        });
+        for (const context of modes.slice(1)) {
+          // Shown there instead of this cell, or defined on both sides of a pair that is no collection's mode.
+          if (defined.get(modifier)?.includes(context) && (later || !usual)) continue;
+          const there = valueIn(asked, { ...input, [modifier]: context });
+          if (there === written) continue;
+          const source = sourceOf(path, target, usual ? { modifier, context } : at, input, modifier, context);
+          if (!source) continue;
+          found.push({
+            name: `${modifier}=${context}`,
+            source,
+            computable: there !== undefined,
+            // One that lives in a modifier it is not defined in (`buildToken`) would leave it, and lose the values it has there.
+            open: free && !defined.get(home)?.includes(mode) && (own === undefined || defined.has(home)),
+          });
+        }
+      }
+      return found;
+    },
+  };
+}
+
+/**
+ * A warning for each token whose computed value is another in a context it has neither a definition nor a mode in: two
+ * modifiers change it, or a second one changes a token that lives in the first. It names the nearest token on the way
+ * that the context itself gives another value, and says to write the token again in the context only where that gives the
+ * variable its value and leaves the CSS as it is.
+ */
+function computedElsewhere(tokens: readonly SumToken[], changes: Changes): string[] {
   return flatMap(tokens, (token) => {
     /** The contexts, by the token that has another value there. */
     const changed = new Map<string, Set<string>>();
-    /** Those of them where the token written again is the variable's value, and no other definition gives way to it. */
     const open = new Set<string>();
     if (token.routing.kind !== 'variable') return [];
-    /** The contexts that define the token, by their modifier: not one that only carries the base. */
-    const defined = new Map(
-      linksOf(token.path).map(({ modifier, steps }) => [
-        modifier,
-        Object.keys(steps).filter((context) => 'value' in steps[context] && !steps[context].base),
-      ]),
-    );
     for (const { key, collection: home, cells } of token.variables) {
-      const [usual] = cells.keys();
       for (const [mode, cell] of cells) {
         if (cell.kind !== 'value' || !cell.computed) continue;
-        const at: CellAt = modifiers.some(({ name }) => name === home) ? { modifier: home, context: mode } : {};
-        const input: ResolverInput = at.modifier === undefined ? {} : { [home]: mode };
-        for (const { name: modifier, modes } of modifiers) {
-          if (modifier === home) continue;
-          const later = order.indexOf(modifier) > order.indexOf(home);
-          // Written in this modifier, the token takes no other definition's place, and none has its place at the defaults.
-          const free = modifiers.every(({ name, modes: [first] }) => {
-            const own = name === modifier ? [] : (defined.get(name) ?? []);
-            return own.length === 0 || (order.indexOf(name) > order.indexOf(modifier) && !own.includes(first));
-          });
-          for (const context of modes.slice(1)) {
-            // Shown there instead of this cell, or defined on both sides of a pair that is no collection's mode.
-            if (defined.get(modifier)?.includes(context) && (later || mode !== usual)) continue;
-            if (valueIn(key, { ...input, [modifier]: context }) === JSON.stringify(cell.value)) continue;
-            const source = sourceOf(token.path, mode === usual ? { modifier, context } : at, input, modifier, context);
-            if (!source) continue;
-            const name = `${modifier}=${context}`;
-            (changed.get(source) ?? changed.set(source, new Set()).get(source)!).add(name);
-            // One that lives in a modifier it is not defined in (`buildToken`) would leave it, and lose the values it has there.
-            if (free && !defined.get(home)?.includes(mode) && (at.modifier === undefined || defined.has(home))) open.add(name);
-          }
+        for (const change of changes.of(key, home, mode, cell.value)) {
+          (changed.get(change.source) ?? changed.set(change.source, new Set()).get(change.source)!).add(change.name);
+          if (change.open) open.add(change.name);
         }
       }
     }
@@ -615,10 +767,11 @@ function buildToken(
       try {
         return resolver.valueAt(valuePath, input);
       } catch (error) {
-        if (error instanceof InvalidTokenError) refused = error.message;
+        if (error instanceof InvalidTokenError) refused = reasonOf(error, dsName, valuePath);
         return undefined;
       }
     };
+    const from = `${dsName}.${valuePath}`;
     const key = keyed ? named.at(refPath, at) : undefined;
     let cell: SumCell | undefined;
     if (wholeTarget(raw) !== undefined) {
@@ -631,7 +784,7 @@ function buildToken(
           `"${path}" refers to "${to}", which has no value ${where}, and a hole is not filled or guessed, so it is not written.`,
         );
       }
-      cell = { kind: 'reference', to, value, ...(refused === undefined ? {} : { refused }) };
+      cell = { kind: 'reference', to, from, value, ...(refused === undefined ? {} : { refused }) };
     } else if (holdsReference(raw)) {
       const value = resolved();
       if (refused !== undefined) cell = { kind: 'value', value, refused };
@@ -649,7 +802,7 @@ function buildToken(
         cell = undefined;
       }
     }
-    return key?.key === undefined ? (cell as SumCell) : keyedCell(key.key, cell, at, input);
+    return key?.key === undefined ? (cell as SumCell) : keyedCell(key.key, cell, at, input, from);
   };
   /** Whether the definition a cell's value comes from carries its own `$extensions`, and not the ones another definition of the token gives it by falling through. */
   const definesKey = ({ modifier, context }: CellAt): boolean => {
@@ -661,7 +814,7 @@ function buildToken(
     return step !== undefined && 'value' in step && !step.base;
   };
   /** What a cell that Figma cannot hold is written as instead: the value its key names, checked like any reference. Throws, naming the token and the context. */
-  const keyedCell = (key: unknown, own: SumCell | undefined, at: CellAt, input: ResolverInput): SumCell => {
+  const keyedCell = (key: unknown, own: SumCell | undefined, at: CellAt, input: ResolverInput, from: string): SumCell => {
     const where = `"${path}"${at.modifier === undefined ? '' : ` in ${at.modifier}=${at.context}`}`;
     // A reference to a variable follows the modes, so it never takes a key of its own: one the cell only inherits says nothing about it.
     if (own !== undefined && own.kind === 'reference' && aliasesVariable(own) && unholdable(own.value)) {
@@ -685,14 +838,14 @@ function buildToken(
       try {
         value = resolver.valueAt(target, input);
       } catch (error) {
-        throw new Error(`${said} cannot be resolved: ${error instanceof Error ? error.message : String(error)}`);
+        throw new Error(`${said} cannot be resolved: ${reasonOf(error, dsName)}`);
       }
       const targetType = named.typeOf(target, named.at(refPath, at).mode);
       if (targetType !== type)
         throw new Error(
           `${said} is ${targetType ? `a ${targetType}` : 'not a token'}, and the token is ${type ? `a ${type}` : 'untyped'}.`,
         );
-      cell = { kind: 'reference', to: `${dsName}.${target}`, value };
+      cell = { kind: 'reference', to: `${dsName}.${target}`, from, value };
     } else {
       try {
         cell = { kind: 'value', value: normalizeTokenValue(type as string, key, refPath) };
