@@ -2464,3 +2464,22 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A shadow layer in a list that is itself a whole reference** (`["{a}", …]`) was not looked at.
 
 **Closes:** the *Not covered* line of the parts fold on a rest that refers to one of its own parts; and, as far as the message goes, the *Noticed, not fixed* line on a document given another name, in the entry on a renamed style, above.
+
+## Found in a second review: more ways to a folded part (24 December 2026)
+
+**Status:** fixed, not released. A second reading of the entry above, held against lib on random documents with one to three modifiers, `$extends`, colours and sizes, and contexts that rewrite any token.
+
+- **A context named `default`** was read as the base collection's one mode, so a reference to a rest that such a modifier varies held that context's value in every one, with no warning.
+- **A part that a context rewrites** has a variable of its own, and its references still showed another component's part. They now go on to the rest, as a folded part's do.
+- **A rest reached through a token that is only a reference to it** is reached. Through a token that a modifier varies it cannot be, and a new warning names the part shown and the contexts. It is not given where the values are the same.
+- **A border that names a folded part, or inherits one that does,** stopped a component file with `names no variable`. For an inherited border the entry above had made that so: before, its members were left out with a warning. They now follow the part; a part that is a literal is left out and said. A border that a context makes a reference to another is left out and said, as before.
+- **Each shadow of a list that is a whole reference** has its bindings, in a style and on a layer.
+- **A style whose member is a folded part with a literal value** said to sync the variables first, which never helped. It says again that the part does not become a variable.
+
+**Breaks:** nothing more than the entry above.
+
+**Measured:** on the tests' stand-in, 1283 random documents: 448 wrong values with no warning before the entry above, 233 with it, none now; 8470 values repaired and 46 made wrong, all 46 with a warning, against the version before the entry above. No warning named a context where the value was right, and a second plan was empty for every document. In 3 further runs one value was named only by the warning of the token it ends at. 600 documents that use no part, inheritance or whole reference to a style: the same plans, but for one warning that now says where. Headless in `figcraft-cli` 0.21.0 and 0.20.0: six documents, new and built by 0.2.1 and by the version before, synced with `--prune` and again: every value right, the parts of `variant` too, but for the one the warning names, and nothing left to do.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Closes:** the first and the third *Noticed, not fixed* lines of the entry above.

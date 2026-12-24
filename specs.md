@@ -351,7 +351,7 @@ Only whole-value references on variable-routed tokens are handled here. A member
 
 ### A member becomes a binding
 
-The second reader of `referencesOf()`. `snapshotModes()` records, per path and mode, `memberOf`: each member that is one whole, non-interpolated reference, keyed by its address (the member's place in the composite: `'fontSize'`, `'0.color'`) and naming the target's lookup path. A token that is one whole reference has the members of the token it ends at, so its style, an inherited one too, gets the same bindings. The StyleSyncEngine turns those it can into `bindings` on `CREATE_STYLE` and `UPDATE_STYLE`, beside the `props`, which still carry every resolved value. A bound field follows its variable, and so follows the variable's modes, which a style on its own cannot.
+The second reader of `referencesOf()`. `snapshotModes()` records, per path and mode, `memberOf`: each member that is one whole, non-interpolated reference, keyed by its address (the member's place in the composite: `'fontSize'`, `'0.color'`) and naming the target's lookup path. A token that is one whole reference has the members of the token it ends at, and so has each shadow of a list that is one (`["{glow}", …]`), so its style, an inherited one too, gets the same bindings. The StyleSyncEngine turns those it can into `bindings` on `CREATE_STYLE` and `UPDATE_STYLE`, beside the `props`, which still carry every resolved value. A bound field follows its variable, and so follows the variable's modes, which a style on its own cannot.
 
 | Style | Member | Figma field | Variable type | Bound when |
 |---|---|---|---|---|
@@ -1187,7 +1187,11 @@ Folded, `chip.hover.background` becomes the `hover` mode of the variable `ui/chi
 
 **5. Any reference to a folded part follows it.** Rule 2 holds for every cell of every token: a part of another component, a rest that refers to one of its own parts, a plain token, a style's member. The way ends at a token with a variable, or at the part's value; a loop falls back to the rest. A rest reached beyond a part means the rest alone. Its variable shows its own parts in their modes, so the way goes on to what that rest is, or to the link `<token>~<modifier>` that holds it alone.
 
-*Not covered.* A mode whose part refers to a token that is itself only a reference to such a rest, `room.hover.bg = {link.bg}` with `link.bg = {button.bg}`, shows the button's `hover` and not its rest, with no warning. So does the `hover` of a component that has no `hover` part and whose rest refers to the button's.
+A token on the way that is itself only a reference to such a rest is passed too, and a part that a modifier varies, which keeps a variable of its own, is read the same way in each context.
+
+What cannot be passed is a token that a modifier varies: it may lead to such a rest in one context and not in another, and one cell holds one alias. The aliases are walked as Figma follows them (`reached`, `folds.ts`), and where the part shown has another value than the document's, the plan warns.
+
+*Not covered.* A component with no `hover` part, whose rest refers to the button's, shows the button's `hover` in that mode: no token says what it should be.
 
 ### Three consumer needs on top of the model (*ruled and built 13 October 2026*)
 
