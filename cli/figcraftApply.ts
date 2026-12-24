@@ -26,7 +26,7 @@ import type {
   Value,
 } from '../shared/components/model.js';
 import type { Desired, SetSpec, Step } from '../shared/components/steps.js';
-import { sizesItself } from '../shared/components/validate.js';
+import { shown, sizesItself } from '../shared/components/validate.js';
 import { boundIdOf } from '../main/utils/boundVariables.js';
 import {
   foreignIn,
@@ -201,8 +201,89 @@ export const BUILT = new Set([...Object.keys(PLAIN), ...Object.keys(DIMENSION), 
 /** Where a new member stands while it joins its set: off the set's top-left corner. The end of the run lays the members out. */
 const AWAY = 100000;
 
+/** The fields FigCraft rounds to two decimals. */
+const ROUNDED = ['width', 'height', 'x', 'y', 'rotation', 'lineHeight', 'letterSpacing'];
+
+/**
+ * What a layer says that Figma holds, by its documentation, and FigCraft never settles on: every run would write it
+ * again, or find its own work changed. The field, for its line, and why. Each was measured by three runs (24 December
+ * 2026, 0.20.0 and 0.21.0).
+ */
+function unsettled(
+  layer: Layer,
+  parent: Layer | undefined,
+  resolved: Resolved,
+  properties: readonly Property[],
+): Array<[field: string, why: string]> {
+  const out: Array<[string, string]> = [];
+  const said = (of: Layer, field: string): unknown => (of.fields[field] as { value?: unknown } | undefined)?.value;
+  const again = 'so every run would write it again';
+  const changed = 'so every run would find it changed';
+
+  for (const field of ROUNDED) {
+    const v = layer.fields[field] as Value | undefined;
+    if (!v) continue;
+    // A bound token is its variable, which no run compares by its value.
+    const text = field === 'lineHeight' || field === 'letterSpacing';
+    const written =
+      v.kind !== 'token'
+        ? said(layer, field)
+        : text
+          ? resolved.textValue(field, v.path)?.value
+          : FIELDS[field].token?.bind
+            ? undefined
+            : resolved.valueOf(v.path)?.value;
+    const { value, unit } = (typeof written === 'object' ? written : { value: written }) as { value?: unknown; unit?: string };
+    if (typeof value !== 'number') continue;
+    const kept = Math.round(value * 100) / 100;
+    if (Math.fround(kept) === Math.fround(value)) continue;
+    const rounds = `and FigCraft keeps two decimals, ${again}`;
+    if (v.kind === 'token')
+      out.push([
+        field,
+        `${field} follows {${v.path}}, written as ${value}${unit === 'PERCENT' ? '%' : ''}, ${rounds}; give the token a value that needs no more`,
+      ]);
+    else {
+      const size = field === 'width' || field === 'height';
+      const near = size ? Math.max(kept, 0.01) : kept + 0;
+      out.push([field, `${field} is ${value}, ${rounds}; write ${field}=${field === 'rotation' ? '' : '(literal)'}${near}`]);
+    }
+  }
+
+  const turn = said(layer, 'rotation');
+  if (turn === -180) out.push(['rotation', `rotation is -180, which FigCraft keeps as 180, ${again}; write rotation=180`]);
+
+  for (const [sizing, size, other, along] of [
+    ['layoutSizingHorizontal', 'width', 'height', 'HORIZONTAL'],
+    ['layoutSizingVertical', 'height', 'width', 'VERTICAL'],
+  ] as const) {
+    if (said(layer, sizing) !== 'FILL') continue;
+    // Hidden, it settles on the second run.
+    if (
+      shown(layer, properties) &&
+      typeof turn === 'number' &&
+      turn % 180 !== 0 &&
+      (layer.fields[other] as Value | undefined)?.kind === 'literal'
+    )
+      out.push([
+        other,
+        `it is turned, has ${sizing}=FILL and gives its ${other}, which FigCraft changes as the layer fills, ${again}; give it a ${size} in place of FILL, or drop the ${other} or the rotation`,
+      ]);
+    // Across the flow the layer takes the size of the largest beside it, and that settles.
+    if (parent && said(parent, sizing) === 'HUG' && [along, 'GRID'].includes(String(said(parent, 'layoutMode'))))
+      out.push([
+        sizing,
+        `it fills the ${size} of "${parent.address}", which hugs it, and FigCraft fixes one of the two, ${changed}; give "${parent.address}" a ${size} in place of HUG, or "${layer.address}" in place of FILL`,
+      ]);
+  }
+
+  if (layer.fields.maxLines && layer.fields.maxHeight && said(layer, 'maxHeight') !== null)
+    out.push(['maxLines', `it has maxLines and maxHeight, and FigCraft keeps one of the two, ${changed}; drop one`]);
+  return out;
+}
+
 /** Why a run cannot be built in FigCraft: each field, kind or property it would need that is not built here yet. */
-export function refuses(desired: Desired, steps: Step[], _resolved: Resolved): string[] {
+export function refuses(desired: Desired, steps: Step[], resolved: Resolved): string[] {
   const out = new Set<string>();
   const where = (layer: Layer): string => `"${desired.component.name}" ${layer.address}`;
   const visit = (layer: Layer, fields: readonly string[] = Object.keys(layer.fields), deep = true): void => {
@@ -237,6 +318,14 @@ export function refuses(desired: Desired, steps: Step[], _resolved: Resolved): s
     else if (step.kind === 'CREATE_LAYER' || step.kind === 'REPLACE_LAYER') visit(step.layer, Object.keys(step.layer.fields), false);
     else if (step.kind === 'PATCH_LAYER') visit(step.layer, step.fields, false);
   }
+  const settle = (layer: Layer, parent?: Layer): void => {
+    for (const [field, why] of unsettled(layer, parent, resolved, desired.component.properties)) {
+      const loc = layer.fieldLoc?.[field] ?? layer.loc;
+      out.add(`${where(layer)}: ${why}${loc ? ` (line ${loc.line})` : ''}`);
+    }
+    for (const child of layer.children) settle(child, layer);
+  };
+  for (const { tree } of desired.members) settle(tree);
   for (const property of desired.component.properties) {
     if (preferredOf(property).some((value) => 'key' in value)) {
       out.add(

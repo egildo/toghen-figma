@@ -41,6 +41,14 @@ const plain = (layer: Layer, field: string): string | number | boolean | null | 
   return value && value.kind === 'plain' ? value.value : undefined;
 };
 
+/** Whether the file shows a layer: by its own word, or by the default of the property it is wired to. A token may hide it. */
+export function shown(layer: Layer, properties: readonly Property[] = []): boolean {
+  const visible = layer.fields.visible as Value | undefined;
+  if (visible?.kind === 'property')
+    return properties.some((of) => of.name === visible.name && of.type === 'BOOLEAN' && of.default === true);
+  return !visible || plain(layer, 'visible') === true;
+}
+
 /** What the file has a layer size itself by on an axis: `HUG` or `FILL`, or a text's `textAutoResize`. */
 export function sizesItself(layer: Layer, size: 'width' | 'height'): [field: string, value: string] | undefined {
   const sizing = size === 'width' ? 'layoutSizingHorizontal' : 'layoutSizingVertical';
@@ -84,7 +92,7 @@ export class Report {
  * A grid and a flow layout take disjoint fields, and Figma throws when a field
  * meets the wrong layout, so the file is refused before anything is built.
  */
-export function checkLayout(layer: Layer, parent: Layer | undefined, report: Report): void {
+export function checkLayout(layer: Layer, parent: Layer | undefined, report: Report, properties?: readonly Property[]): void {
   const mode = plain(layer, 'layoutMode') ?? 'NONE';
   const what = describe(layer);
 
@@ -131,6 +139,32 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
       `${what}: "${size}" is bound to {${bound.path}} while ${auto}: ${why('bound')}; write ${auto} and drop the ${size} token, or keep the token and ${keep}`,
       fieldAt(layer, size),
     );
+  }
+
+  // A text's sizing and its `textAutoResize` say one thing: each of these pairs is patched on every run, or read as a hand
+  // edit (measured in FigCraft, 24 December 2026, 0.20.0 and 0.21.0). HEIGHT beside a width of HUG settles out of a flow,
+  // with a height of FILL, and where a limit of the width is met, which only the target can tell. A hidden text settles on
+  // the second run, but for HUG beside NONE.
+  const resize = plain(layer, 'textAutoResize');
+  const settles = !shown(layer, properties);
+  const hugsNothing =
+    !settles &&
+    parent !== undefined &&
+    (plain(parent, 'layoutMode') ?? 'NONE') !== 'NONE' &&
+    plain(layer, 'layoutPositioning') !== 'ABSOLUTE' &&
+    plain(layer, 'layoutSizingVertical') !== 'FILL' &&
+    !['minWidth', 'maxWidth'].some((limit) => limit in layer.fields && plain(layer, limit) !== null);
+  for (const sizing of ['layoutSizingHorizontal', 'layoutSizingVertical']) {
+    const said = plain(layer, sizing);
+    const why =
+      said === 'HUG' && resize === 'NONE'
+        ? 'a text of a given size hugs nothing'
+        : !settles && said === 'FILL' && resize === 'WIDTH_AND_HEIGHT'
+          ? 'a text that takes both sizes from its characters fills nothing'
+          : said === 'HUG' && resize === 'HEIGHT' && sizing === 'layoutSizingHorizontal' && hugsNothing
+            ? 'only the height follows the characters, so the width hugs nothing'
+            : undefined;
+    if (why) report.error(`${what}: ${sizing}=${said} while textAutoResize=${resize}: ${why}; drop one of the two`, fieldAt(layer, sizing));
   }
 
   // Nor does a size stand outside its own limits: the target keeps the limit, or rewrites it (FigCraft 0.21.0 lowers a
@@ -578,7 +612,7 @@ export function validateMember(component: Component, member: Member): Problem[] 
         );
       }
     }
-    checkLayout(layer, parent, report);
+    checkLayout(layer, parent, report, component.properties);
   });
 
   // Slots: each SLOT property has exactly one SLOT layer, and the reverse.

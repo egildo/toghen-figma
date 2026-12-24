@@ -1,0 +1,161 @@
+/**
+ * What a file may say in Figma and FigCraft never settles on: every run would write it again, or find its own work
+ * changed. A run into FigCraft, dry or real, stops before it writes and says what to write instead. Each pair was
+ * measured by three runs with `figcraft-cli` 0.20.0 and 0.21.0. Synthetic fields only.
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Desired } from '../../shared/components/steps.js';
+import type { Resolved } from '../../main/components/resolve.js';
+import { refuses } from '../../cli/figcraftApply.js';
+import { readComponentFile } from '../../shared/components/index.js';
+import { startFakeFigcraft } from '../support/fakeFigcraft.js';
+import { sendFiles } from './support.js';
+
+/** The tokens a field takes as values: a line height of 4/3, one of 1.1 (which is not 110 in floating point), a place. */
+const resolved = {
+  textValue: (_field: string, path: string) =>
+    path === 'space.md' ? undefined : { value: { unit: 'PERCENT', value: path === 'odd' ? 133.33333 : 1.1 * 100 }, context: 'rest' },
+  valueOf: (path: string) => ({ value: path === 'odd' ? 10.125 : 10, context: 'rest' }),
+} as unknown as Resolved;
+
+const refusedIn = (text: string): string[] => {
+  const { component, members, problems } = readComponentFile(text);
+  assert.deepEqual(problems, []);
+  return refuses({ component, members } as Desired, [], resolved);
+};
+const refused = (root: string): string[] => refusedIn(`component Card\n${root}\n`);
+const inBox = (layer: string, box = 'width=(literal)250 height=(literal)150'): string[] => refused(`FRAME Card ${box} {\n    ${layer}\n}`);
+const again = 'so every run would write it again';
+
+describe('what FigCraft never settles on', () => {
+  it('a number of more than two decimals, on the fields it rounds', () => {
+    for (const [layer, field, given, write] of [
+      ['FRAME A width=(literal)10.125', 'width', '10.125', '(literal)10.13'],
+      ['FRAME A height=(literal)0.001', 'height', '0.001', '(literal)0.01'],
+      ['FRAME A x=(literal)-3.333', 'x', '-3.333', '(literal)-3.33'],
+      ['FRAME A y=(literal)0.001', 'y', '0.001', '(literal)0'],
+      ['LINE A width=(literal)10.123', 'width', '10.123', '(literal)10.12'],
+      ['FRAME A rotation=33.333', 'rotation', '33.333', '33.33'],
+      ['TEXT A characters="Go" lineHeight=(literal)10.123', 'lineHeight', '10.123', '(literal)10.12'],
+      ['TEXT A characters="Go" letterSpacing=(literal)0.125', 'letterSpacing', '0.125', '(literal)0.13'],
+    ])
+      assert.deepEqual(inBox(layer), [
+        `"Card" A: ${field} is ${given}, and FigCraft keeps two decimals, ${again}; write ${field}=${write} (line 3)`,
+      ]);
+  });
+
+  it('a token written as a value of more than two decimals', () => {
+    assert.deepEqual(inBox('TEXT A characters="Go" lineHeight="{odd}"'), [
+      `"Card" A: lineHeight follows {odd}, written as 133.33333%, and FigCraft keeps two decimals, ${again}; give the token a value that needs no more (line 3)`,
+    ]);
+    assert.deepEqual(inBox('FRAME A x="{odd}"'), [
+      `"Card" A: x follows {odd}, written as 10.125, and FigCraft keeps two decimals, ${again}; give the token a value that needs no more (line 3)`,
+    ]);
+  });
+
+  it('takes two decimals, a bound token, and any number on a field it does not round', () => {
+    for (const layer of [
+      'FRAME A width=(literal)10.12 height=(literal)0.29 x=(literal)-1.15 y=(literal)99999.99 rotation=-15.55',
+      'FRAME A width="{odd}" x="{even}"',
+      'FRAME A minWidth=(literal)10.125 maxHeight=(literal)10.125 opacity=(literal)0.333 cornerRadius=(literal)0.125',
+      'TEXT A characters="Go" lineHeight="{even}" letterSpacing="{space.md}" fontSize=(literal)10.125',
+    ])
+      assert.deepEqual(inBox(layer), [], layer);
+  });
+
+  it('half a turn the other way', () => {
+    assert.deepEqual(inBox('FRAME A rotation=-180'), [
+      `"Card" A: rotation is -180, which FigCraft keeps as 180, ${again}; write rotation=180 (line 3)`,
+    ]);
+    assert.deepEqual(inBox('FRAME A rotation=180'), []);
+  });
+
+  it('a turned layer that fills one axis and gives the size of the other', () => {
+    const turned = (fields: string): string[] => inBox(`FRAME A ${fields}`, 'layoutMode=HORIZONTAL');
+    assert.deepEqual(turned('rotation=30 layoutSizingHorizontal=FILL height=(literal)20'), [
+      `"Card" A: it is turned, has layoutSizingHorizontal=FILL and gives its height, which FigCraft changes as the layer fills, ${again}; give it a width in place of FILL, or drop the height or the rotation (line 3)`,
+    ]);
+    assert.deepEqual(turned('rotation=-90 layoutSizingVertical=FILL width=(literal)20'), [
+      `"Card" A: it is turned, has layoutSizingVertical=FILL and gives its width, which FigCraft changes as the layer fills, ${again}; give it a height in place of FILL, or drop the width or the rotation (line 3)`,
+    ]);
+    for (const fine of [
+      'rotation=180 layoutSizingHorizontal=FILL height=(literal)20',
+      'rotation=0 layoutSizingHorizontal=FILL height=(literal)20',
+      'rotation=30 layoutSizingHorizontal=FILL height="{odd}"',
+      'rotation=30 layoutSizingHorizontal=FILL layoutSizingVertical=FILL',
+      'rotation=30 width=(literal)20 height=(literal)20',
+      // Hidden, it settles on the second run.
+      'rotation=30 layoutSizingHorizontal=FILL height=(literal)20 visible=#false',
+      'layoutSizingHorizontal=FILL height=(literal)20',
+    ])
+      assert.deepEqual(turned(fine), [], fine);
+    for (const [shown, lines] of [
+      ['#true', 1],
+      ['#false', 0],
+    ] as const) {
+      const root = `properties {\n    BOOLEAN Shown default=${shown}\n}\nFRAME Card layoutMode=HORIZONTAL {\n    FRAME A rotation=30 layoutSizingHorizontal=FILL height=(literal)20 visible=(property)Shown\n}`;
+      assert.equal(refused(root).length, lines, shown);
+    }
+  });
+
+  it('a layer that fills the axis its frame hugs, along the flow and in a grid', () => {
+    const sized = 'FRAME Bar width=(literal)40 height=(literal)30';
+    const frame = (fields: string, kids: string): string[] => refused(`FRAME Card ${fields} {\n    ${kids}\n}`);
+    assert.deepEqual(frame('layoutMode=HORIZONTAL layoutSizingHorizontal=HUG', `${sized}\n    FRAME A layoutSizingHorizontal=FILL`), [
+      '"Card" A: it fills the width of "Card", which hugs it, and FigCraft fixes one of the two, so every run would find it changed; give "Card" a width in place of HUG, or "A" in place of FILL (line 4)',
+    ]);
+    assert.deepEqual(frame('layoutMode=VERTICAL layoutSizingVertical=HUG', `FRAME A layoutSizingVertical=FILL\n    ${sized}`), [
+      '"Card" A: it fills the height of "Card", which hugs it, and FigCraft fixes one of the two, so every run would find it changed; give "Card" a height in place of HUG, or "A" in place of FILL (line 3)',
+    ]);
+    const grid = (fields: string): string[] =>
+      frame(
+        `layoutMode=GRID ${fields}`,
+        'gridRowSizes { FIXED 50; }\n    gridColumnSizes { FIXED 50; }\n    FRAME A layoutSizingVertical=FILL {\n        grid row=0 column=0\n    }',
+      );
+    assert.equal(grid('layoutSizingVertical=HUG').length, 1);
+    assert.deepEqual(grid('layoutSizingHorizontal=HUG'), []);
+
+    // Across the flow the layer takes the width of the widest, and the run settles.
+    assert.deepEqual(frame('layoutMode=VERTICAL layoutSizingHorizontal=HUG', `${sized}\n    FRAME A layoutSizingHorizontal=FILL`), []);
+    assert.deepEqual(frame('layoutMode=HORIZONTAL', `${sized}\n    FRAME A layoutSizingHorizontal=FILL`), []);
+  });
+
+  it('a text with both maxLines and a maxHeight', () => {
+    for (const height of ['(literal)50', '"{odd}"'])
+      assert.deepEqual(inBox(`TEXT A characters="Go" maxLines=(literal)2 maxHeight=${height}`), [
+        '"Card" A: it has maxLines and maxHeight, and FigCraft keeps one of the two, so every run would find it changed; drop one (line 3)',
+      ]);
+    assert.deepEqual(inBox('TEXT A characters="Go" maxLines=(literal)2 maxHeight=#null minHeight=(literal)4'), []);
+    assert.deepEqual(inBox('TEXT A characters="Go" maxHeight=(literal)50'), []);
+  });
+
+  it('says it once for a layer several members share, and in an artboard, inside an instance’s slot', () => {
+    const lines = refused(
+      'properties {\n    VARIANT Size s l\n}\nFRAME Card width=(literal)9 height=(literal)9 {\n    FRAME A width=(literal)1.125\n}',
+    );
+    assert.equal(lines.length, 1);
+    const board =
+      'artboard Board\nFRAME Board layoutMode=VERTICAL {\n    INSTANCE I component=Card {\n        slot Body {\n            FRAME A width=(literal)1.125\n        }\n    }\n}\n';
+    assert.match(refusedIn(board).join('\n'), /^"Board" A: width is 1\.125, .* \(line 5\)$/);
+  });
+
+  it('stops a dry run and a real one, with nothing written', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      const file = { 'card.component.kdl': 'component Card\nFRAME Card width=(literal)10.125\n' };
+      for (const flags of [['--dry-run'], []])
+        await assert.rejects(
+          sendFiles(fake, file, ...flags),
+          /will not build "Card": nothing was written[\s\S]*"Card" Card: width is 10\.125/,
+        );
+      assert.deepEqual(
+        fake.labels.filter((label) => label !== 'Read'),
+        [],
+      );
+    } finally {
+      await fake.close();
+    }
+  });
+});
