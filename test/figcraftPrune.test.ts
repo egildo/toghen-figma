@@ -142,6 +142,30 @@ describe('--prune for tokens', () => {
     assert.deepEqual(names(), ['body', 'surface']);
   });
 
+  it('removes them from the library alone with --library, before it is published, and leaves the target its own', async () => {
+    // The target holds variables and styles of the same document, from a sync of its own.
+    assert.equal((await command('variables', BEFORE, '')).code, 0);
+    const library = ['--library', '/kit.figcraft'];
+    const kit = () => fake.tabs.find((tab) => tab.path === '/kit.figcraft')!;
+    const held = (tab: (typeof fake.tabs)[number]) => [...tab.variables, ...tab.styles].filter(({ id }) => /^(S|VariableID):/.test(id));
+    const namesIn = (tab: (typeof fake.tabs)[number]) => held(tab).map(({ name }) => name as string);
+    const first = await sync(BEFORE, note('lead'), ...library);
+    assert.equal(first.code, 0, first.stdout + first.stderr);
+    fake.active = 0;
+
+    const dry = await sync(AFTER, note('body'), '--prune', '--dry-run', ...library);
+    assert.equal(dry.code, 1);
+    assert.deepEqual(namesIn(kit()).sort(), ['body', 'lead', 'pad', 'surface'], 'a dry run removes nothing');
+    fake.active = 0;
+
+    const done = await sync(AFTER, note('body'), '--prune', '--allow-breaking', ...library);
+    assert.equal(done.code, 0, done.stdout + done.stderr);
+    assert.ok(done.stdout.indexOf('removed the variable "pad" of "Demo"') < done.stdout.indexOf('as version 2'), done.stdout);
+    assert.deepEqual(namesIn(kit()).sort(), ['body', 'surface']);
+    assert.deepEqual(namesIn(fake.tabs[0]).sort(), ['body', 'lead', 'pad', 'surface']);
+    assert.match(done.stdout, /The lock in "Untitled" holds "kit" .*: 1 component · 1 style · 1 variable\./);
+  });
+
   it('finds a style renamed by hand for a component that names it, in a dry run and a real one', async () => {
     await built();
     const lead = fake.tabs[0].styles.find((style) => style.name === 'lead')!;

@@ -1,7 +1,7 @@
 # Component files — the format
 
 > What a `.component.kdl` file may say, node by node, for whoever writes one.
-> How to write one, with a worked example, is in [guide.md](./guide.md#write-a-component-file); why the format is shaped this way is in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files); the reader's API, the engine and the command line are in [reference.md](./reference.md#component-files).
+> How to write one, with a worked example, is in [guide.md](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#write-a-component-file); why the format is shaped this way is in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files); the reader's API, the engine and the command line are in [reference.md](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#component-files).
 
 ---
 
@@ -140,7 +140,7 @@ The reader refuses a structured field written as a KDL property, and a scalar fi
 | Layers | Field | Value |
 |---|---|---|
 | all | `visible` | boolean, a token reference to a `boolean` token (bound), or `(property)` to a `BOOLEAN` property |
-| all | `opacity` | an opacity token, or `(literal)` from 0 to 1. The token must be an opacity (named `opacity`, declared `["OPACITY"]`, or referred to only by opacities); any other token is refused. Its variable holds a percentage, the literal does not: see [the guide](./guide.md#an-opacity-is-a-percentage-in-figma) |
+| all | `opacity` | an opacity token, or `(literal)` from 0 to 1. The token must be an opacity (named `opacity`, declared `["OPACITY"]`, or referred to only by opacities); any other token is refused. Its variable holds a percentage, the literal does not: see [the guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#an-opacity-is-a-percentage-in-figma) |
 | all | `rotation` | an angle: a number in degrees, counter-clockwise as Figma turns, bare or `(literal)`. No token holds an angle, so a bare number is accepted here |
 | all | `modes` | structured |
 | all | `grid` | structured |
@@ -368,11 +368,11 @@ A component's parts, and its bindings, are already in the token document, and th
 
 A part is a subgroup whose key is a value of an axis in the [parts vocabulary](https://codeberg.org/Toghen/lib/src/branch/main/model.md#the-vocabulary) at its parent group. The [model](https://codeberg.org/Toghen/lib/src/branch/main/model.md#components-and-parts) explains parts, and its [glossary](https://codeberg.org/Toghen/lib/src/branch/main/model.md#glossary) defines the terms.
 
-A file written before parts moves in [the guide](./guide.md#move-a-component-file-off-state-modifiers).
+A file written before parts moves in [the guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#move-a-component-file-off-state-modifiers).
 
 ### Axes from the parts
 
-`component Button tokens="{button}"` brings in one axis for each axis of the vocabulary that the group's subgroups use. Each takes the vocabulary's name, with `rest` as its first value and then the part keys the subgroups use, in the vocabulary's order. The [guide](./guide.md#take-a-components-axes-from-its-parts) shows the task.
+`component Button tokens="{button}"` brings in one axis for each axis of the vocabulary that the group's subgroups use. Each takes the vocabulary's name, with `rest` as its first value and then the part keys the subgroups use, in the vocabulary's order. The [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#take-a-components-axes-from-its-parts) shows the task.
 
 - A part nested in another, such as `selected.hover`, is one value on each of two axes.
 - Inferred axes come after the declared ones, in the vocabulary's order.
@@ -389,7 +389,7 @@ A key that is a value of two axes, or two parts of one axis nested in one path, 
 
 ### How parts become variables
 
-`layout=parts` on the component line keeps every axis of the component in the path: no member pins a collection, and each part is a variable of its own. Without it, each axis folds into a collection of modes where the tokens allow, and the dry run says which axes stay and why. The members are the same in both layouts; only the pins and the variables they bind differ. The [guide](./guide.md#choose-how-parts-become-variables) says which to choose.
+`layout=parts` on the component line keeps every axis of the component in the path: no member pins a collection, and each part is a variable of its own. Without it, each axis folds into a collection of modes where the tokens allow, and the dry run says which axes stay and why. The members are the same in both layouts; only the pins and the variables they bind differ. The [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#choose-how-parts-become-variables) says which to choose.
 
 Axes fold in the vocabulary's order, so an earlier axis folds first. Put variant axes before state axes in the vocabulary, and nest a variant's own state under it, as in `button.primary.hover`.
 
@@ -399,7 +399,7 @@ Axes fold in the vocabulary's order, so an earlier axis folds first. Put variant
 
 A part that a modifier varies keeps its own variable, and its name passes. The check reads every file's `layout=parts` before it checks any name, so a file with `layout=parts` keeps its parts whatever order the files come in.
 
-The command line checks the files before it plans the variables, so the sync learns the layout from the check. A sync that did not check the file folds the component, and a build of a `layout=parts` file then stops, as a reference to a missing variable does. The fold is tested against the Figma mock, and ran in a real file on 13 October 2026; the [guide](./guide.md#choose-how-parts-become-variables) says what the file held.
+The command line checks the files before it plans the variables, so the sync learns the layout from the check. A sync that did not check the file folds the component, and a build of a `layout=parts` file then stops, as a reference to a missing variable does. The fold is tested against the Figma mock, and ran in a real file on 13 October 2026; the [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#choose-how-parts-become-variables) says what the file held.
 
 ### Bindings from a group
 
@@ -466,7 +466,7 @@ The checks run in stages that share one report, and a stage that cannot run says
    - **A grid.** A `GRID` layer needs `gridRowSizes` and `gridColumnSizes`, and takes no `primaryAxisAlignItems`, `counterAxisAlignItems` or `itemSpacing`. Every child has `grid`, whose cells are all among the tracks those list. There is no `FLEX` track on an axis the grid hugs. Any other layout takes none of the four grid fields, and its children no `grid`. A `SLOT` is never `GRID`.
    - **What a layout must allow.** `layoutWrap`, `counterAxisAlignContent` and `counterAxisSpacing` need a `HORIZONTAL` or `VERTICAL` layer; `itemSpacing`, `primaryAxisAlignItems`, `counterAxisAlignItems` and the four paddings a `layoutMode` other than `NONE`, since a target may turn a layout on when one is written: `FRAME "Box" has itemSpacing, but no layoutMode: only a frame with a layout spaces and pads what it holds`; a cell alignment a `GRID` parent; `layoutPositioning` and a sizing of `FILL` a parent with a layout (what fills an instance's slot has the slot's); a sizing of `HUG` on a `FRAME` or a `SLOT` a `layoutMode` of its own, and a `LINE` never hugs; `x` or `y` a layer that is not the root and is not placed by its parent's layout.
    - **Wiring.** `(property)` on `visible` names a `BOOLEAN`, on `characters` a `TEXT`, on `component` an `INSTANCE_SWAP`, and never stands on the root. A `SLOT` layer and a `SLOT` property match one to one. An `INSTANCE` names its `component`.
-   - **A given size is a fixed size**, and the target would settle on one of the two. So a `width` or `height`, a `(literal)` or a token, written or from `tokens=`, does not stand beside `HUG` or `FILL` on its axis, nor beside a text's `textAutoResize` that sizes that axis (`HEIGHT` or `WIDTH_AND_HEIGHT` for a height, `WIDTH_AND_HEIGHT` for a width), nor is a `height` given to a text whose width is `HUG`, since such a text hugs its height too: `FRAME "Chip": "width" is (literal)200 while layoutSizingHorizontal=FILL: a given width is a fixed size; drop one of the two`.
+   - **A given size is a fixed size**, and the target would settle on one of the two. So a `width` or `height`, a `(literal)` or a token, written or from `tokens=`, does not stand beside `HUG` or `FILL` on its axis, nor beside a text's `textAutoResize` that sizes that axis (`HEIGHT` or `WIDTH_AND_HEIGHT` for a height, `WIDTH_AND_HEIGHT` for a width), nor is a `height` given to a text whose width is `HUG`, since such a text hugs its height too: `FRAME "Chip": "width" is (literal)200 while layoutSizingHorizontal=FILL: a given width is a fixed size; drop one of the two`. Nor, with no size given, is a text `FIXED` on an axis one of these has it size itself on.
    - **A layer placed by hand fills nothing.** `FILL` on either axis does not stand beside `layoutPositioning=ABSOLUTE`.
    - **A size is within its own limits.** On each axis, a size is not under its minimum nor over its maximum, and a minimum is not over its maximum: `FRAME "Box": "width" is (literal)50 and "minWidth" is (literal)100: a width is not under its own minimum; change one of the two`. Only `(literal)` numbers are compared: a token has a value for each mode, and this check reads none.
    - **Something must size a frame that hugs.** A `HORIZONTAL` or `VERTICAL` frame does not hug an axis that every child in its flow fills, since the target sets one of the two back: `FRAME "Face" fills the width of FRAME "Card", which hugs it: a frame cannot hug children that only fill it; give "Card" a fixed width, or a child a width of its own`.
@@ -474,7 +474,7 @@ The checks run in stages that share one report, and a stage that cannot run says
 6. **Names against the design system**, by `toghen-figma check` and by the plugin's check before a sync: every token and style a file names is in the design system, is not one the sync skips where the file needs its variable (a colour that is `currentColor`, or is computed from it, and names no Figma value, a number written as text, the second of two tokens with one name in Figma), does not hold a gradient, a shadow or a text style Figma cannot take, and is not a part the fold took into its rest's variable ([How parts become variables](#how-parts-become-variables)). What only Figma holds, such as a variable that is ambiguous between collections, is the dry run's.
 7. **What the target does not hold**, by the run, dry or real, before it writes.
    - Into Figma: two layers in one cell of a grid, a `width` or `height` below 0.01, a `maxLines` without `textTruncation=ENDING`, and a preferred value by name. FigCraft holds all four, but rounds a size to two decimals: 0.005 becomes 0.01 and 0.001 becomes 0, so every run writes such a size again.
-   - Into FigCraft: `textTruncation`, `textCase=SMALL_CAPS_FORCED`, `strokeCap=TRIANGLE_FILLED`, a component or a preferred value by a Figma key, and a token as the default of a `TEXT` or `BOOLEAN` property. Figma holds them all. The lines are in the [reference](./reference.md#into-figcraft).
+   - Into FigCraft: `textTruncation`, `textCase=SMALL_CAPS_FORCED`, `strokeCap=TRIANGLE_FILLED`, a component or a preferred value by a Figma key, and a token as the default of a `TEXT` or `BOOLEAN` property. Figma holds them all. The lines are in the [reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#into-figcraft).
 
 A **warning**, found per member: a declared `BOOLEAN`, `TEXT` or `INSTANCE_SWAP` property wired to nothing in that member. It is sometimes what a `when` means, and it is also how a property goes dead by accident. A warning does not stop anything; an error builds nothing.
 
@@ -672,8 +672,8 @@ artboard "Button reference" {
 - two `component` bodies of one name, or two `artboard` bodies of one name;
 - inside a body, whatever its file refuses, such as `each` in a component body.
 
-**What a blueprint needs** is listed from what it reads: the `tokens` line, the `library` names, and every component its bodies name, once each, with where it is first named: `component=` on an `INSTANCE`, an `INSTANCE_SWAP` property's default, and a `(key)"…"` on either or in a `set`, listed as a key. A name a `component` body of the same blueprint defines is satisfied by it. A body that does not read names nothing. The shape is the [reference's](./reference.md#blueprintneedsblueprint-blueprintneeds).
+**What a blueprint needs** is listed from what it reads: the `tokens` line, the `library` names, and every component its bodies name, once each, with where it is first named: `component=` on an `INSTANCE`, an `INSTANCE_SWAP` property's default, and a `(key)"…"` on either or in a `set`, listed as a key. A name a `component` body of the same blueprint defines is satisfied by it. A body that does not read names nothing. The shape is the [reference's](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#blueprintneedsblueprint-blueprintneeds).
 
 ## From the file to Figma
 
-The plugin reads and checks the file, compares it with what Figma holds, and changes the difference. Two ways bring it the file: `toghen-figma sync` or `components` from the repository, and the Build pane, which keeps a file in the Figma file. The drill is in the [guide](./guide.md#from-the-repository-to-figma), and the engine's contract (what it resolves, the steps, the stamps, what breaks instances) is in the [reference](./reference.md#rundesired-options-promisereport).
+The plugin reads and checks the file, compares it with what Figma holds, and changes the difference. Two ways bring it the file: `toghen-figma sync` or `components` from the repository, and the Build pane, which keeps a file in the Figma file. The drill is in the [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#from-the-repository-to-figma), and the engine's contract (what it resolves, the steps, the stamps, what breaks instances) is in the [reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#rundesired-options-promisereport).

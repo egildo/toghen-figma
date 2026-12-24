@@ -95,6 +95,7 @@ const FC_TYPE: Partial<Record<VariableResolvedDataType, FcVariable['resolvedType
   FLOAT: 'number',
   STRING: 'string',
   BOOLEAN: 'boolean',
+  EASING: 'easing',
 };
 
 /** The file as the plans read Figma: collections, variables and local styles, with only the fields they read. */
@@ -139,6 +140,16 @@ export function figmaView(all: FcListing): FigmaView {
   };
 }
 
+/** An easing as FigCraft lists one: a curve or a spring of its own, or the name of one it has. */
+type FcEasing = string | { customBezier: EasingFunctionBezier } | { customSpring: object };
+
+/** An easing in Figma's shape: one of FigCraft's own by its name, `easeOut` as `EASE_OUT`. */
+function easingOf(held: FcEasing): MotionEasing {
+  if (typeof held === 'string') return { type: figmaWord(held) as MotionEasing['type'] };
+  if ('customBezier' in held) return { type: 'CUSTOM_CUBIC_BEZIER', easingFunctionCubicBezier: held.customBezier };
+  return { type: 'CUSTOM_SPRING', easingFunctionSpring: held.customSpring } as unknown as MotionEasing;
+}
+
 /** A listing in Figma's shapes. */
 function shaped(listing: FcListing): Omit<FigmaView, 'copies'> {
   const collections = listing.collections.map((collection) => ({
@@ -156,7 +167,11 @@ function shaped(listing: FcListing): Omit<FigmaView, 'copies'> {
     valuesByMode: Object.fromEntries(
       Object.entries(variable.values).map(([mode, held]): [string, VariableValue] => [
         mode,
-        held.type === 'alias' ? { type: 'VARIABLE_ALIAS', id: String(held.value) } : (held.value as VariableValue),
+        held.type === 'alias'
+          ? { type: 'VARIABLE_ALIAS', id: String(held.value) }
+          : held.type === 'easing'
+            ? easingOf(held.value as FcEasing)
+            : (held.value as VariableValue),
       ]),
     ),
     // A variable FigCraft lists without scopes is offered to every field, as Figma's default is.
@@ -271,9 +286,10 @@ const idAt =
   };
 const fixed = (id: string | undefined) => (): string | undefined => id;
 
-/** A value as `variable.set` takes it: a colour as `{r, g, b, a}` in 0–1, as Figma holds it, and an alias as `{alias}`. */
+/** A value as `variable.set` takes it: a colour as `{r, g, b, a}` in 0–1, as Figma holds it, an alias as `{alias}`, and a curve as `{customBezier}`. */
 function valueFor(value: VariableValue): unknown {
   if (typeof value === 'object' && value !== null && 'type' in value && value.type === 'VARIABLE_ALIAS') return { alias: value.id };
+  if (typeof value === 'object' && 'easingFunctionCubicBezier' in value) return { customBezier: value.easingFunctionCubicBezier };
   return value;
 }
 

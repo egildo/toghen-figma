@@ -40,7 +40,7 @@ export function applyBindings(
     const via = layer.fromAxes?.tokens;
     const plan = groups[planKey(group, selection)] || groups[group];
     if (plan) {
-      // A text has its own part; a frame has one, and a gap adds a second that depends on its layout, which only the evaluated layer knows.
+      // A text has its own part; a frame has one, and a gap or a padding adds a second that depends on its layout, which only the evaluated layer knows.
       const layout = fields.layoutMode ? ((fields.layoutMode as { value?: string }).value as 'NONE') : 'NONE';
       const locs = layer.fieldLoc as Record<string, Loc>;
       for (const laid of layer.kind === 'TEXT' ? [plan.TEXT] : [plan.box, plan[layout]]) {

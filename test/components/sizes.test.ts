@@ -168,6 +168,29 @@ describe('a literal size beside a sizing that lets the layer size itself', () =>
     assert.deepEqual(inside('FRAME Box layoutMode=VERTICAL layoutSizingHorizontal=HUG height=(literal)80'), []);
   });
 
+  it('is refused as FIXED alone, with no size, on an axis the text sizes itself on', () => {
+    const text = (fields: string) => inside(`TEXT Label characters="Go" ${fields}`);
+    assert.deepEqual(text('layoutSizingHorizontal=HUG layoutSizingVertical=FIXED'), [
+      '3: TEXT "Label": layoutSizingVertical=FIXED while layoutSizingHorizontal=HUG: a text that hugs its width hugs its height too; drop one of the two',
+    ]);
+    for (const [fixed, auto] of [
+      ['layoutSizingVertical', 'HEIGHT'],
+      ['layoutSizingVertical', 'WIDTH_AND_HEIGHT'],
+      ['layoutSizingHorizontal', 'WIDTH_AND_HEIGHT'],
+    ])
+      assert.deepEqual(text(`textAutoResize=${auto} ${fixed}=FIXED`), [
+        `3: TEXT "Label": ${fixed}=FIXED while textAutoResize=${auto}: the text sizes itself there; drop one of the two`,
+      ]);
+    for (const fine of [
+      'layoutSizingVertical=FIXED',
+      'layoutSizingHorizontal=FILL layoutSizingVertical=FIXED',
+      'layoutSizingHorizontal=HUG layoutSizingVertical=FILL',
+      'textAutoResize=HEIGHT layoutSizingHorizontal=FIXED',
+    ])
+      assert.deepEqual(text(fine), [], fine);
+    assert.deepEqual(inside('FRAME Box layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical=FIXED'), []);
+  });
+
   it('is refused on an instance of an artboard', () => {
     const file = readArtboardFile(
       'artboard Board\nFRAME Board layoutMode=HORIZONTAL {\n    INSTANCE Stage component=Panel width=(literal)200 layoutSizingHorizontal=FILL\n}\n',

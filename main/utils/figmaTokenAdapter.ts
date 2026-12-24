@@ -82,17 +82,42 @@ function toFigmaRgba(value: string | ColorValue): RGBA {
 }
 
 /**
- * What a number is in Figma: `percent` for an opacity, which a variable bound to a layer's opacity holds as a
- * percentage (`55` is 55%, drawn at 0.55), and nothing for every other number.
+ * What a number is in Figma: `percent` for an opacity, which a variable bound to an opacity holds as a percentage
+ * (`55` is 55%, drawn at 0.55), `milliseconds` for a duration held as a plain number, which FigCraft's motion counts
+ * in, and nothing for every other number. A `TIMING` variable is in seconds.
  */
-export type FigmaUnit = 'percent';
+export type FigmaUnit = 'percent' | 'milliseconds';
 
 /** An opacity from 0 to 1, as the percentage a Figma variable holds. Rounded to what a float can say, so 0.55 is 55 and not 55.00000000000001. */
 const toPercent = (fraction: number): number => Number((fraction * 100).toPrecision(12));
 
+/** A duration in milliseconds, from the structured value or as CSS writes it (`200ms`, `0.2s`). */
+function toMilliseconds(value: unknown): number {
+  const { value: amount, unit } =
+    typeof value === 'string'
+      ? { value: Number(/^(.+?)m?s$/.exec(value.trim())?.[1]), unit: /ms\s*$/.test(value) ? 'ms' : 's' }
+      : ((value ?? {}) as { value?: unknown; unit?: unknown });
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || (unit !== 'ms' && unit !== 's')) {
+    throw new Error(`${JSON.stringify(value)} is not a duration in ms or s.`);
+  }
+  return unit === 'ms' ? amount : Number((amount * 1000).toPrecision(12));
+}
+
+/** A cubic Bézier curve as Figma holds a custom easing. */
+function toFigmaEasing(value: unknown): MotionEasing {
+  if (!Array.isArray(value) || value.length !== 4 || !value.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+    throw new Error(`${JSON.stringify(value)} is not the four numbers of a cubic Bézier curve.`);
+  }
+  const [x1, y1, x2, y2] = value as number[];
+  if ([x1, x2].some((x) => x < 0 || x > 1)) {
+    throw new Error(`${JSON.stringify(value)} is not a cubic Bézier curve: its first and third numbers are from 0 to 1.`);
+  }
+  return { type: 'CUSTOM_CUBIC_BEZIER', easingFunctionCubicBezier: { x1, y1, x2, y2 } };
+}
+
 /**
- * A token value in Figma's representation. `unit` says the number is an opacity: it is written × 100.
- * Both sides of a comparison (`figmaValuesEqual`) are in this representation, so they compare in percent.
+ * A token value in Figma's representation. `unit` says what a number is in: an opacity is written × 100.
+ * Both sides of a comparison (`figmaValuesEqual`) are in this representation, so they compare in that unit.
  */
 export function toFigmaValue(value: unknown, type: string, unit?: FigmaUnit): VariableValue {
   switch (type) {
@@ -133,6 +158,14 @@ export function toFigmaValue(value: unknown, type: string, unit?: FigmaUnit): Va
 
     case 'boolean':
       return Boolean(value);
+
+    case 'duration': {
+      const ms = toMilliseconds(value);
+      return unit === 'milliseconds' ? ms : Number((ms / 1000).toPrecision(12));
+    }
+
+    case 'cubicBezier':
+      return toFigmaEasing(value);
 
     default:
       throw new Error(`Cannot convert type "${type}" to a Figma Variable value.`);
@@ -178,6 +211,9 @@ export function isAlias(value: unknown): value is VariableAlias {
   return typeof value === 'object' && value !== null && (value as VariableAlias).type === 'VARIABLE_ALIAS';
 }
 
+const isEasing = (value: unknown): value is MotionEasing =>
+  typeof value === 'object' && value !== null && !isAlias(value) && typeof (value as MotionEasing).type === 'string';
+
 /** The aliases a value holds: itself, or the colour and the opacity of a composed colour. */
 export function aliasesIn(value: VariableValue): VariableAlias[] {
   return (typeof value === 'object' && 'opacity' in value ? [value.color, value.opacity] : [value]).filter(isAlias);
@@ -208,6 +244,12 @@ export function figmaValuesEqual(a: VariableValue | undefined, b: VariableValue 
   if (isRgbLike(a) && isRgbLike(b)) {
     // Alpha is optional on RGB; Figma treats an absent alpha as opaque.
     return numbersEqual(a.r, b.r) && numbersEqual(a.g, b.g) && numbersEqual(a.b, b.b) && numbersEqual(a.a ?? 1, b.a ?? 1);
+  }
+
+  if (isEasing(a) && isEasing(b)) {
+    // Two springs, or two of Figma's own curves, are never compared: a token is a curve of four numbers.
+    const [p, q] = [a.easingFunctionCubicBezier, b.easingFunctionCubicBezier];
+    return a.type === b.type && !!p && !!q && (['x1', 'y1', 'x2', 'y2'] as const).every((at) => numbersEqual(p[at], q[at]));
   }
 
   return a === b;
@@ -255,6 +297,15 @@ export function fromFigmaValue(
       const hex = `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
       const alphaHex = toHexByte(a);
       return Math.abs(a - 1) < EPSILON ? hex : `${hex}${alphaHex}`;
+    }
+    // Rounded to what a float can say.
+    case 'TIMING':
+      return typeof value === 'number' ? `${Number(value.toPrecision(6))}s` : value;
+    case 'EASING': {
+      if (!isEasing(value)) return value;
+      const curve = value.easingFunctionCubicBezier;
+      if (value.type !== 'CUSTOM_CUBIC_BEZIER' || !curve) return value.type;
+      return `cubic-bezier(${[curve.x1, curve.y1, curve.x2, curve.y2].map((n) => Number(n.toPrecision(6))).join(', ')})`;
     }
     case 'FLOAT':
     case 'STRING':

@@ -268,6 +268,7 @@ The lib accepts a few values that have no Figma spelling, or a different one. Th
   - *Measured in a test file:* a variable in one collection aliasing a role variable in a collection with two modes (the role itself an alias to a plain colour in one mode and to another variable in the other) resolves, for a node in a frame set to either mode, to the colour that mode's chain gives. So the chip follows the tone. Whether a sync run writes these aliases end to end in a real file was not run.
   - *Without the key,* `currentColor` and `inherit` stay skipped and reported as above. With it, the token is a variable like any other, with a value in every mode, and a component file that binds it builds.
   - The lib is unchanged: it stores extensions as written. Reading the `figma` key is the adapter's job, as the PostCSS plugin reads the `css` key.
+- **A duration** is a `TIMING` variable, in seconds, and **a cubic Bézier curve** an `EASING` one, `CUSTOM_CUBIC_BEZIER` with its four numbers. Figma's documentation names no scopes for either type, so none are written, and a declared list that names one is refused. In FigCraft a duration is a number variable in milliseconds, the unit of its motion, and an easing is `{customBezier}`, from 0.21.0; an older FigCraft skips it as an unsupported type. A `transition` joins values Figma keeps apart, and stays unsupported.
 - **A font stack is a fallback in Figma too**. A stack is CSS's way to say "the first of these the platform has", and a text style that names only the first family stops the style sync when Figma cannot load it (`ui-monospace`, a system alias), which leaves every style and component file after it unwritten. A text style takes **the first family of the stack that Figma can load with the style asked for**, as CSS takes the first the platform has.
   - *What is loadable.* A family and style that `figma.listAvailableFontsAsync()` lists. The generic families (`monospace`, `serif`, `sans-serif`, `cursive`, `fantasy`, `system-ui`, `ui-monospace`, `ui-sans-serif`, `ui-serif`, `ui-rounded`) are never in that list and are passed over without being looked up.
   - *It is said.* A style that did not take the first family carries a note naming what it passed over: `"ds.txt.code.sm" uses "Menlo": "ui-monospace" and "SFMono-Regular" are not available in Figma.` A style that takes its first family says nothing.
@@ -434,9 +435,11 @@ base.
   a base that is a reference is an alias to the referenced token's variable,
   wherever that lives, and Figma resolves it at the consumer. Such a token is
   never copied into a modifier's modes. A base computed from other tokens
-  (`color-mix()`, `calc()`) has no variable to alias, so it is written with
-  every modifier at its default: where a context changes a token it is computed
-  from, the variable does not follow, and the plan warns.
+  (`color-mix()`, `calc()`) has no variable to alias. Where the contexts of one
+  modifier alone change its value, it lives in that modifier's collection, with
+  the value of each context. Otherwise it is written with every modifier at its
+  default: where two modifiers or more change it, the variable does not follow,
+  and the plan warns.
 - *One link:* the variable lives in that modifier's collection. A context that
   defines the token has its step; a context that does not carries the base
   (literal, or alias). Every mode has a value: Figma modes are dense.
@@ -451,7 +454,9 @@ base.
 
 - *A hole*, a combination where a token has no value.
 - *A `$type` that varies across contexts*, as today.
-- *A non-factorable token*, which lib reports (a partial composite): binding it early, one variable per cell, would bring the product back for that token.
+- *An inherited token* (`$extends`) whose source has no value in some context: refused as its source is.
+
+A context that changes only part of a composite is lib's own refusal, and it stops the plan. A context that gives the whole value is an ordinary step, whatever the value beneath it.
 
 **Old collections are never rewritten.** The product sync made one collection, named after the document. So a collection with the base collection's name that holds any mode other than `default` was built by it: the plan reports it as built by an earlier sync, writes nothing to it, and the run stops before its first write. A collection named after one of the document's modifiers is the sum's own, whatever modes it holds. Moving a file over from the product sync is a migration, designed when a consumer needs one.
 
@@ -564,10 +569,10 @@ A W3C token says neither thing. Its `$type` is `number` or `dimension`, and a di
 - It may sit on a token or on any group. A token reads the nearest holder: its own key, else the closest group above it with one, up to the collection's root. Lib's `getGroupAttribute()` reads a group's `$extensions`; lib is unchanged.
 - It is read from the token's base definition. A context that redefines it is refused, naming the token and the context: a variable has one list for all its modes.
 - `[]` hides the variable from every picker; it still works as an alias target and as a binding. This is how a design system hides its primitives. Toghen hides nothing by default. An empty list says only that the variable is hidden, not what it is for: its scopes are `[]`, and whether it is an opacity comes from 2 and 3 as if it declared nothing. So `opacity.half`, hidden by `[]` on its group and referred to by `button.opacity`, holds `55`, and `button.opacity` stays an alias to it. A token hidden this way gives nothing to the scopes of what it refers to, but passes an opacity on as any token does.
-- A list holding `OPACITY` makes the token an opacity (below). `OPACITY` with any other scope is refused, since one number cannot be in two units (Figma itself accepts the pair). `ALL_SCOPES` with any other scope, and `ALL_FILLS` with another fill scope, are refused, as Figma refuses them. A scope that does not suit the variable's type (a fill on a number, `OPACITY` on a colour) is refused, as Figma refuses it. A name Figma does not have is refused. `COLOR_OPACITY` is refused (below). A refusal skips the token whole, one `SKIP` naming the token and the reason, as for any value Figma cannot hold.
+- A list of `OPACITY` (a layer's), `COLOR_OPACITY` (a paint's) or both makes the token an opacity (below). Either with any other scope is refused, since one number cannot be in two units (Figma itself accepts `OPACITY` with `GAP`). `ALL_SCOPES` with any other scope, and `ALL_FILLS` with another fill scope, are refused, as Figma refuses them. A scope that does not suit the variable's type (a fill on a number, `OPACITY` on a colour) is refused, as Figma refuses it. A name Figma does not have is refused. FigCraft has no `COLOR_OPACITY`, so a run into it refuses a list naming it. A refusal skips the token whole, one `SKIP` naming the token and the reason, as for any value Figma cannot hold.
 - A declaration reaches a token's chain links (`<path>--<modifier>`) and its folded parts, which are one variable with it. A part that declares a list of its own is ignored, with a `WARNING` naming the part: the variable is judged on its rest token.
 
-**2. The name is the main source.** A token's last key is read through the table component files already use to infer bindings from a CSS-keyed group (`targets()` in `shared/components/groups.ts`, *Bindings from a CSS-keyed group*), on a text layer and on a frame, and each Figma field it gives maps to a scope:
+**2. The name is the main source.** A token's last key (for a group's own token, `$root`, the group's) is read through the table component files already use to infer bindings from a CSS-keyed group (`targets()` in `shared/components/groups.ts`, *Bindings from a CSS-keyed group*), on a text layer and on a frame, and each Figma field it gives maps to a scope:
 
 | Last key | Field | Scope |
 |---|---|---|
@@ -642,7 +647,7 @@ The type never makes a token an opacity. A bare `number` is written as it is, so
 - `ALL_FILLS` with another fill scope is refused: `If ALL_FILLS is set, other fill scopes cannot be set`. `ALL_SCOPES` with another scope is refused: `If ALL_SCOPES is set, other scopes cannot be set`. `FRAME_FILL`, `SHAPE_FILL` and `TEXT_FILL` together are accepted as written. `OPACITY` with `GAP` is accepted.
 - A scope must suit the variable's type: `FRAME_FILL` on a `FLOAT`, and `OPACITY` or `COLOR_OPACITY` on a `COLOR`, are refused with `Invalid scope for this variable type`. `COLOR_OPACITY` is accepted on a `FLOAT`.
 - Figma stores scopes in an order of its own: `["WIDTH_HEIGHT", "GAP", "CORNER_RADIUS"]` reads back `["CORNER_RADIUS", "WIDTH_HEIGHT", "GAP"]`. Hence scopes are compared as sets.
-- A paint's opacity cannot be bound through the Plugin API: `setBoundVariableForPaint` accepts only `color`. So `COLOR_OPACITY`, the opacity of a paint, is a field Toghen never binds. Since Update 139 Figma documents `COLOR_OPACITY` as the scope of colour-opacity pickers, and a composed colour (a `COLOR` variable whose value is `{ color, opacity }`, the opacity a number or an alias to a `FLOAT`) lets a paint's opacity follow a variable. Figma's typings call that opacity a percentage; what Figma draws and reads back is not measured, and a composed colour written and read back in the desktop app would measure it. *Open:* a declaration naming it is refused until that measurement (decisions, *Open questions*, *Measurements only the desktop app can give*); it then joins `OPACITY` as an opacity or is allowed as a plain scope.
+- A paint's opacity cannot be bound through the Plugin API: `setBoundVariableForPaint` accepts only `color`. So `COLOR_OPACITY`, the opacity of a paint, is a field Toghen never binds. A declaration naming it is an opacity, written as a percentage and offered to the opacity of a colour. Since Update 139 Figma documents `COLOR_OPACITY` as the scope of colour-opacity pickers, and a composed colour (a `COLOR` variable whose value is `{ color, opacity }`, the opacity a number or an alias to a `FLOAT`) lets a paint's opacity follow a variable. Figma's typings call that opacity a percentage; what Figma draws and reads back is not measured, and a composed colour written and read back in the desktop app would measure it.
 
 ---
 
@@ -1253,6 +1258,8 @@ document's key order does not matter.
 | `opacity` | `opacity` | all three |
 | `font` (typography) | `textStyle` | `TEXT` |
 
+The paddings and `gap` need a layer with a layout: a `layoutMode` other than `NONE`.
+
 Figma has only horizontal writing, so `paddingBlock` is top and bottom and
 `paddingInline` left and right.
 
@@ -1265,7 +1272,7 @@ tokens, which is the defect component files exist to prevent. A `style` other
 than `solid` refuses the file: a dash pattern is written on the layer as
 `dashPattern`, never inferred from a border.
 
-**Skipped, into the notes.** The engine skips a key the table does not have for the layer's kind (`transition`, `cursor`, `backgroundColor` on a `TEXT`, `gap` on a layer with `layoutMode=NONE`, `rowGap` outside a grid) and lists it in the run report's notes, once per key and layer, not as a warning. A design system whose CSS says more than Figma can hold is the normal case.
+**Skipped, into the notes.** The engine skips a key the table does not have for the layer's kind (`transition`, `cursor`, `backgroundColor` on a `TEXT`, a gap or a padding on a layer with no `layoutMode`, `rowGap` outside a grid) and lists it in the run report's notes, once per key and layer, not as a warning. A design system whose CSS says more than Figma can hold is the normal case.
 
 **Left out.** Layout values (`flexDirection`, `justifyContent`, `alignItems`):
 DTCG has no type for them and Figma binds none of them to a variable, so the
@@ -1780,7 +1787,7 @@ Run with `--collection Other`, the variable plan makes a second `space/xl` in `O
 
 `variables`, `components`, `sync` and `lock` write into FigCraft with `--figcraft <port>`, the file the running app shows, or `--figcraft-file <path.figcraft>`, a file with no app.
 
-[FigCraft](https://github.com/storytold/figcraft) is an open-source design app that reads and writes Figma's model. It runs no Figma plugin: its own plugins are WebAssembly modules that act through its commands, and its documentation says JavaScript plugins written for other apps do not run. So the plugin cannot be the way in. What FigCraft offers instead is a loopback control socket (`figcraft --control <port>`): newline-delimited JSON, one request and one reply, running the same commands as its menus. From 0.19.0 each launch has a token, in a file only the person's account can read, and a connection's first request has to carry it; the command line reads that file, since it runs as the same person, so there is still nothing to pair. Its variables are Figma's model spelled its own way: collections with named modes, five types (`easing`, since 0.21.0, is one Toghen never writes), values per mode id, aliases, scopes, Web code syntax; and its text, effect and paint styles bind variables to their fields as Figma's do.
+[FigCraft](https://github.com/storytold/figcraft) is an open-source design app that reads and writes Figma's model. It runs no Figma plugin: its own plugins are WebAssembly modules that act through its commands, and its documentation says JavaScript plugins written for other apps do not run. So the plugin cannot be the way in. What FigCraft offers instead is a loopback control socket (`figcraft --control <port>`): newline-delimited JSON, one request and one reply, running the same commands as its menus. From 0.19.0 each launch has a token, in a file only the person's account can read, and a connection's first request has to carry it; the command line reads that file, since it runs as the same person, so there is still nothing to pair. Its variables are Figma's model spelled its own way: collections with named modes, five types (`easing` since 0.21.0), values per mode id, aliases, scopes, Web code syntax; and its text, effect and paint styles bind variables to their fields as Figma's do.
 
 **A second back end, not a second engine.** The command line runs the plugin's own handlers in its own process (`cli/figcraft.ts`). Their reads go to a `figma` that answers from what FigCraft lists (`variable.list`, `style.list`, `text.fonts`), in Figma's shapes (`figmaView` in `cli/figcraftFile.ts`); their writes go through one seam, the operation writer (`writeOperationsWith` in `main/engines/operationExecutor.ts`), which turns each plan operation into FigCraft commands (`translate`). The plans, their checks, the dry run and the report are the Figma run's, step for step (*A run*). Nothing pairs: the socket listens on 127.0.0.1 only, and FigCraft's own trust model is the person who started it with the port.
 

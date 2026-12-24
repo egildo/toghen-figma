@@ -38,7 +38,7 @@ import type { CorrespondenceState } from '../../shared/protocol.js';
 import { hashOf } from '../components/stamp.js';
 import { getIndexedVariableByCollectionAndName, type FigmaCollectionIndex, type IndexedVariable } from './figmaCollectionIndex.js';
 import { aliasesIn, figmaValuesEqual, toFigmaValue, type FigmaUnit } from './figmaTokenAdapter.js';
-import { sameScopes } from './purpose.js';
+import { hasScopes, sameScopes } from './purpose.js';
 import { flatMap } from './lists.js';
 import type { CollectionStanding } from './standing.js';
 import { closedBecause } from './standing.js';
@@ -199,8 +199,12 @@ function compareVariable(
     codeSyntax: variable.codeSyntax,
   };
 
-  // A number that is an opacity is written as the percentage Figma holds, and its hash says so.
-  const unit: FigmaUnit | undefined = token.purpose?.opacity ? 'percent' : undefined;
+  // A number that is an opacity is written as the percentage Figma holds, and its hash says so. A duration that is a number is FigCraft's.
+  const unit: FigmaUnit | undefined = token.purpose?.opacity
+    ? 'percent'
+    : tokenType === 'duration' && variableType === 'FLOAT'
+      ? 'milliseconds'
+      : undefined;
   const planned = token.purpose?.scopes ?? ['ALL_SCOPES'];
 
   const link = linkVariable(variable, variableType, args);
@@ -287,13 +291,9 @@ function compareVariable(
     modes,
     aliasWarnings: [...aliasWarnings],
     codeSyntaxHeld: held?.codeSyntaxWeb === variable.codeSyntax,
-    scopes: compareScopes(
-      planned,
-      link,
-      held?.scopes,
-      receipt.scopes,
-      token.type === 'letterSpacing' ? ['LETTER_SPACING'] : ['ALL_SCOPES'],
-    ),
+    scopes: hasScopes(variableType)
+      ? compareScopes(planned, link, held?.scopes, receipt.scopes, token.type === 'letterSpacing' ? ['LETTER_SPACING'] : ['ALL_SCOPES'])
+      : { planned, state: 'same' },
   };
 }
 
@@ -484,6 +484,28 @@ export function skippedTokens(args: Omit<CompareTokenArgs, 'token'>): ReadonlySe
     }
   }
   return skipped;
+}
+
+/**
+ * Whether a stamp names a token of the document that the plan writes no variable for though it should, so that what an
+ * earlier sync wrote for it stays: a token that is refused or skipped, a part folded into one, or a link of either's
+ * chain (`<token>~<modifier>`). A style's token is not one: whether it is built is the style plan's to say.
+ */
+export function unwritten(args: Omit<CompareTokenArgs, 'token'>): (key: string) => boolean {
+  const { sum } = args;
+  return (key) => {
+    const token = tokenOfKey(sum, key);
+    if (!token || token.routing.kind === 'style') return false;
+    return token.routing.kind !== 'variable' || skippedTokens(args).has(token.path);
+  };
+}
+
+/** The token a stamp's key is for: its own path, that of a part folded into it, or either with a link's modifiers after `~`. */
+export function tokenOfKey(sum: Sum, key: string): SumToken | undefined {
+  for (let path = key; ; path = path.slice(0, path.lastIndexOf('~'))) {
+    const token = sum.tokenByPath.get(sum.partsOf.get(path) ?? path);
+    if (token || !path.includes('~')) return token;
+  }
 }
 
 /* ─── The Inspector's view: what is ─── */

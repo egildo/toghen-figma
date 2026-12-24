@@ -18,9 +18,12 @@
  * Nothing here touches Figma, so the Inspector, the plan and the style plan all
  * ask one place, and the tests need no mock. What Figma holds is `standing.ts`'s.
  *
+ * One with no link whose value is computed from other tokens (`calc({gap.a} * 2)`) has no alias to follow them by. Where
+ * the contexts of one modifier alone change that value, its home is that modifier's collection, with a value for each.
+ *
  * A token that has no home is not filled and not guessed: a hole, a `$type` that
- * varies, a token lib reports as non-factorable. Each is a `refused` routing with
- * the reason in words, and the engine reports it and writes nothing for it.
+ * varies. Each is a `refused` routing with the reason in words, and the engine
+ * reports it and writes nothing for it.
  */
 
 import {
@@ -59,7 +62,7 @@ export type TokenRouting =
   /** Routed to a variable by the conversion map, but with no `variableType`. */
   | { kind: 'missing-route'; tokenType: string }
   /**
-   * A variable token with no home: a hole, a non-factorable value, or one that cannot be read in a context.
+   * A variable token with no home: a hole, or a value that cannot be read in a context.
    * `skip`: refused for what it asks of Figma (a scope list, an opacity outside 0 to 1), and said as a skip and not a warning.
    */
   | { kind: 'refused'; reason: string; skip?: true };
@@ -133,6 +136,8 @@ export interface Sum {
   tokens: SumToken[];
   tokenByPath: Map<string, SumToken>;
   variableByKey: Map<string, SumVariable>;
+  /** The tokens of parts a fold took into another token's variable, which have none of their own: that token's path, by theirs. */
+  partsOf: ReadonlyMap<string, string>;
   /** How each component's parts are laid out: which axes folded, and why the others did not. */
   layouts: ComponentFold[];
   /** What the variables have to say apart from a token's refusal: of their purposes, and of a computed value a context changes. */
@@ -306,7 +311,7 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
     let token = built.get(refPath);
     if (!token) {
       building.add(refPath);
-      token = buildToken(resolver, dsName, baseName, refPath, types, conversionMap, defaults, leftOut, named, targetOf, declared);
+      token = buildToken(resolver, dsName, collections, refPath, types, conversionMap, defaults, leftOut, named, targetOf, declared);
       building.delete(refPath);
       built.set(refPath, token);
     }
@@ -364,14 +369,15 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
     for (const variable of token.variables) variableByKey.set(variable.key, variable);
   }
 
-  return { dsName, collections, tokens: folded.tokens, tokenByPath, variableByKey, layouts: folds.components, warnings };
+  return { dsName, collections, tokens: folded.tokens, tokenByPath, variableByKey, partsOf, layouts: folds.components, warnings };
 }
 
 /**
- * A warning for each token whose computed value is another in a context it has no definition in. Such a value is written,
- * where a reference becomes an alias and follows: the variable has no mode for that context, and shows what was computed
- * with the modifier at its default. It names the nearest token on the way that the context itself gives another value, and
- * says to write the token again in the context only where that gives the variable its value and leaves the CSS as it is.
+ * A warning for each token whose computed value is another in a context it has neither a definition nor a mode in: two
+ * modifiers change it, or a second one changes a token that lives in the first. Such a value is written, where a
+ * reference becomes an alias and follows, and shows what was computed with that modifier at its default. It names the
+ * nearest token on the way that the context itself gives another value, and says to write the token again in the context
+ * only where that gives the variable its value and leaves the CSS as it is.
  */
 function computedElsewhere(
   resolver: Resolver,
@@ -437,7 +443,8 @@ function computedElsewhere(
             if (!source) continue;
             const name = `${modifier}=${context}`;
             (changed.get(source) ?? changed.set(source, new Set()).get(source)!).add(name);
-            if (free && !defined.get(home)?.includes(mode)) open.add(name);
+            // One that lives in a modifier it is not defined in (`buildToken`) would leave it, and lose the values it has there.
+            if (free && !defined.get(home)?.includes(mode) && (at.modifier === undefined || defined.has(home))) open.add(name);
           }
         }
       }
@@ -471,7 +478,8 @@ function declarationIn(contexts: ReturnType<Resolver['contextsOf']>, out: (modif
 function buildToken(
   resolver: Resolver,
   dsName: string,
-  baseName: string,
+  /** The base collection, then one for each modifier with the contexts Figma gets, as `Sum.collections` has them. */
+  [baseCollection, ...modifiers]: readonly SumCollection[],
   refPath: string,
   modeTypes: ReadonlySet<string>,
   conversionMap: TokenTypeConversionMap,
@@ -547,11 +555,6 @@ function buildToken(
   if (routing.kind !== 'variable') return { path, type, routing, variables: [] };
 
   if (!contexts) return unhomed(`lib cannot read this token across contexts: ${contextsError}`);
-  const unfactorable = contexts.nonFactorable.find((entry) => entry.property === '$value');
-  if (unfactorable) {
-    // A chain cannot hold it, and binding it early, one variable per cell, would bring the product back for this one token.
-    return unhomed(`${unfactorable.detail} A chain cannot hold it, so it is not written.`);
-  }
   const chain = contexts.chains.$value;
   if (!chain) return unhomed('The token defines no value in any context.');
   // A hole in a context Figma does not get is not one: nothing is written there.
@@ -620,7 +623,15 @@ function buildToken(
     let cell: SumCell | undefined;
     if (wholeTarget(raw) !== undefined) {
       const value = resolved();
-      cell = { kind: 'reference', to: `${dsName}.${wholeTarget(raw)}`, value, ...(refused === undefined ? {} : { refused }) };
+      const to = `${dsName}.${wholeTarget(raw)}`;
+      // lib refuses a reference to a token with no value in a context, but for the one an inherited token is (`$extends`).
+      if (value === undefined && refused === undefined) {
+        const where = at.modifier === undefined ? 'at the defaults' : `in ${at.modifier}=${at.context}`;
+        throw new Error(
+          `"${path}" refers to "${to}", which has no value ${where}, and a hole is not filled or guessed, so it is not written.`,
+        );
+      }
+      cell = { kind: 'reference', to, value, ...(refused === undefined ? {} : { refused }) };
     } else if (holdsReference(raw)) {
       const value = resolved();
       if (refused !== undefined) cell = { kind: 'value', value, refused };
@@ -692,10 +703,33 @@ function buildToken(
     if (unholdable(cell.value)) throw new Error(`${said} is a value Figma cannot hold either.`);
     return cell;
   };
+  /** Whether a context of the modifier gives the token another value than `usual`. One where the core refuses the value does: its cell then says why. */
+  const changes =
+    (usual: unknown) =>
+    ({ name: modifier, modes }: SumCollection): boolean =>
+      modes.some((context) => {
+        try {
+          return JSON.stringify(resolver.valueAt(refPath, { [modifier]: context })) !== JSON.stringify(usual);
+        } catch {
+          return true;
+        }
+      });
 
   try {
-    // No link: the base, in the base collection.
+    // No link: the base, in the base collection, or with a value for each context of the one modifier that changes what it is computed from.
     if (chain.links.length === 0) {
+      const cell = cellFor(chain.base, refPath, {});
+      const changing = cell.kind === 'value' && cell.computed ? modifiers.filter(changes(cell.value)) : [];
+      const [home] = changing.length === 1 ? changing : [baseCollection];
+      const cells =
+        home === baseCollection
+          ? new Map([['default', cell]])
+          : new Map(
+              home.modes.map((context) => [
+                context,
+                cellFor(chain.base, refPath, { [home.name]: context }, { modifier: home.name, context }),
+              ]),
+            );
       return withoutUnholdable({
         path,
         type,
@@ -704,9 +738,9 @@ function buildToken(
           {
             key: path,
             name,
-            collection: baseName,
+            collection: home.name,
             codeSyntax: `var(${cssPropertyName(path)})`,
-            cells: new Map([['default', cellFor(chain.base, refPath, {}, {})]]),
+            cells,
           },
         ],
       });

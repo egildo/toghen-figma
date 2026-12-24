@@ -116,6 +116,13 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
     const why = (given: string): string => (own ? `a ${given} ${size} is a fixed size` : 'a text that hugs its width hugs its height too');
     const auto = sized.join('=');
     const given = literal(layer, size);
+    // With no size given, a text fixed on an axis it sizes itself on is patched on every run too (measured in FigCraft, 24 December 2026).
+    const sizing = size === 'width' ? 'layoutSizingHorizontal' : 'layoutSizingVertical';
+    if (bound === undefined && layer.kind === 'TEXT' && plain(layer, sizing) === 'FIXED')
+      report.error(
+        `${what}: ${sizing}=FIXED while ${auto}: ${own ? 'the text sizes itself there' : why('')}; drop one of the two`,
+        fieldAt(layer, sizing),
+      );
     if (given !== undefined)
       report.error(`${what}: "${size}" is (literal)${given} while ${auto}: ${why('given')}; drop one of the two`, fieldAt(layer, size));
     if (bound?.kind !== 'token') continue;
