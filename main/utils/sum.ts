@@ -34,6 +34,7 @@ import {
   normalizeTokenValue,
   parseReferencePath,
   referencePath,
+  referencesIn,
   referenceTarget,
   type Resolver,
   type ResolverInput,
@@ -142,8 +143,8 @@ export interface Sum {
   /** The variable a reference to a token ends at, by its key: the token's own, or, for a part of `partsOf` that is only a reference, the one that leads to. The path itself where there is none. */
   endOf(path: string): string;
   /**
-   * Where a reference written as its value is wrong, in words, empty when it is right everywhere: a context of a modifier
-   * other than the variable's own collection gives the document another value there, or one that cannot be computed.
+   * Where a reference written as its value is wrong, in words, empty when no context or pair of contexts makes it so: one of
+   * a modifier other than the variable's own collection gives the document another value there, or one that cannot be computed.
    */
   elsewhere(cell: SumCell, collection: string, mode: string): string;
   /** How each component's parts are laid out: which axes folded, and why the others did not. */
@@ -436,11 +437,11 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
   };
 }
 
-/** A context that gives a cell's token another value than the cell, though the variable has no cell of its own for it. */
+/** A context, or two together, that give a cell's token another value than the cell, though the variable has no cell of its own for it. */
 interface Change {
-  /** `modifier=context`. */
+  /** `modifier=context`, or two joined by ` with ` where only they together change it. */
   name: string;
-  /** The nearest token on the way that the context itself gives another value. */
+  /** The nearest token on the way that the context, or one of the two, itself gives another value. */
   source: string;
   /** Whether the value there can be computed. */
   computable: boolean;
@@ -452,6 +453,7 @@ interface Changes {
   /**
    * The contexts that change the value `value` of a cell: the one lib gives for `key`, a token or a chain's link, in a
    * mode of a collection. `to` is what the cell refers to, whose value it is where `figma.value` names it.
+   * Then the pairs of contexts that change it together, where neither does alone. Three are not looked at.
    */
   of(key: string, home: string, mode: string, value: unknown, to?: string): Change[];
 }
@@ -503,27 +505,56 @@ function contextsThatChange(
 ): Changes {
   const valueIn = (path: string, input: ResolverInput) => valueAt(resolver, path, input);
   const linksOf = (path: string) => resolver.contextsOf(referencePath(path)).chains.$value?.links ?? [];
-  const sourceOf = (
-    path: string,
-    target: string | undefined,
-    cell: CellAt,
-    home: ResolverInput,
-    modifier: string,
-    context: string,
-  ): string | undefined => {
-    const walked = [path];
-    for (const from of walked) {
-      const next = ds.referencesOf(from, modeOf(cell)).map(({ to }) => to);
-      for (const to of from === path && target !== undefined ? [target, ...next] : next) {
-        if (walked.includes(to)) continue;
-        const defined = linksOf(to).some((link) => link.modifier === modifier);
-        if (defined && valueIn(to, { ...home, [modifier]: context }) !== valueIn(to, home)) return to;
-        walked.push(to);
+  const modifiers = collections.filter((entry) => entry.modifier !== undefined);
+  /** The modifiers that can change a token's value, alone or together: all, where lib finds references that go round between contexts. */
+  const dependencies = new Map<string, ReadonlySet<string>>();
+  const dependsOn = (path: string): ReadonlySet<string> => {
+    let names = dependencies.get(path);
+    if (!names) {
+      try {
+        const { direct, through } = resolver.dependsOn(referencePath(path));
+        names = new Set([...direct, ...through]);
+      } catch {
+        names = new Set(modifiers.map(({ name }) => name));
       }
+      dependencies.set(path, names);
+    }
+    return names;
+  };
+  /**
+   * Whether a token's value is not the same in two combinations. Each value is asked once for the contexts it depends on, so the
+   * tokens computed from it share the answer, and a pair that changes none of what a token refers to costs next to nothing.
+   */
+  const values = new Map<string, string | undefined>();
+  const differs = (path: string, one: ResolverInput, other: ResolverInput): boolean => {
+    const asks = dependsOn(path);
+    const [first, second] = [one, other].map((input) => {
+      const own: Record<string, string> = {};
+      for (const { name } of modifiers) if (asks.has(name) && input[name] !== undefined) own[name] = input[name];
+      const key = JSON.stringify([path, own]);
+      if (!values.has(key)) values.set(key, valueIn(path, own));
+      return values.get(key);
+    });
+    return first !== second;
+  };
+  /**
+   * The nearest token on the way from `direct`, what the cell's own definition refers to, that a context `joint` adds to `home`
+   * itself gives another value. A token those contexts do not define refers to the same there as in the cell's own mode, `at`,
+   * and one with the same value leads to nothing that matters.
+   */
+  const sourceOf = (direct: readonly string[], at: CellAt, home: ResolverInput, joint: ResolverInput): string | undefined => {
+    const names = Object.keys(joint).filter((name) => home[name] === undefined);
+    const walked = [...direct];
+    for (const to of walked) {
+      if (!differs(to, home, joint)) continue;
+      if (linksOf(to).some(({ modifier }) => names.includes(modifier))) return to;
+      for (const next of ds.referencesOf(to, modeOf(at))) if (!walked.includes(next.to)) walked.push(next.to);
     }
     return undefined;
   };
-  const modifiers = collections.filter((entry) => entry.modifier !== undefined);
+  /** The contexts of a combination, in the order the document declares their modifiers. */
+  const nameOf = (joint: Readonly<Record<string, string>>): string =>
+    flatMap(modifiers, ({ name }) => (name in joint ? [`${name}=${joint[name]}`] : [])).join(' with ');
   const order = resolver.getModifiers('precedence').map(({ name }) => name);
   const paths = new Set(tokens.map(({ path }) => path));
   /** The token a key is of: a chain's link is named for its token and a modifier. */
@@ -537,9 +568,10 @@ function contextsThatChange(
     of: (key, home, mode, value, to) => {
       const path = tokenOf(key);
       const target = to === undefined ? undefined : tokenOf(to);
+      const links = linksOf(path);
       /** The contexts that define the token, by their modifier: not one that only carries the base. */
       const defined = new Map(
-        linksOf(path).map(({ modifier, steps }) => [
+        links.map(({ modifier, steps }) => [
           modifier,
           Object.keys(steps).filter((context) => 'value' in steps[context] && !steps[context].base),
         ]),
@@ -550,6 +582,29 @@ function contextsThatChange(
       const input: ResolverInput = own ? { [home]: mode } : {};
       const written = JSON.stringify(value);
       const asked = target !== undefined && valueIn(key, input) !== written ? target : key;
+      const step = links.find(({ modifier }) => modifier === home)?.steps[mode];
+      const raw =
+        step === undefined ? resolver.contextsOf(referencePath(path)).chains.$value?.base : 'value' in step ? step.value : undefined;
+      /** What the cell's own definition refers to: unless a pair changes one of these, it does not change the value. */
+      const direct = [
+        ...(target === undefined ? [] : [target]),
+        ...referencesIn(raw, ds.getCollectionNames()[0]).map((reference) => reference.to),
+      ];
+      /** The modifier whose link Figma shows in a combination instead of this cell: the first of the chain that does not fall through there. */
+      const coverIn = (joint: ResolverInput): string | undefined => {
+        const first = links.find(({ modifier, steps }) => {
+          const context = joint[modifier] ?? modifiers.find(({ name }) => name === modifier)?.modes[0];
+          return context !== undefined && 'value' in steps[context];
+        });
+        return own === undefined || first?.modifier === home ? undefined : first?.modifier;
+      };
+      /** Whether the cell is wrong where Figma shows it: in a combination, or, where a default covers it there, beside a context that does not. */
+      const wrongIn = (joint: ResolverInput): boolean => {
+        const cover = coverIn(joint);
+        if (cover === undefined) return valueIn(asked, joint) !== written;
+        const modes = joint[cover] === undefined ? modifiers.find(({ name }) => name === cover)?.modes : undefined;
+        return modes?.slice(1).some((context) => wrongIn({ ...joint, [cover]: context })) === true;
+      };
       const found: Change[] = [];
       for (const { name: modifier, modes } of modifiers) {
         if (modifier === home) continue;
@@ -562,19 +617,47 @@ function contextsThatChange(
         for (const context of modes.slice(1)) {
           // Shown there instead of this cell, or defined on both sides of a pair that is no collection's mode.
           if (defined.get(modifier)?.includes(context) && (later || !usual)) continue;
-          const there = valueIn(asked, { ...input, [modifier]: context });
-          if (there === written) continue;
-          const source = sourceOf(path, target, usual ? { modifier, context } : at, input, modifier, context);
+          const joint = { ...input, [modifier]: context };
+          const there = valueIn(asked, joint);
+          if (there === written || !wrongIn(joint)) continue;
+          const source = sourceOf(direct, at, input, joint);
           if (!source) continue;
+          // The source may have its other value only beside the cell's own context: then the two are named, and no one context is the way out.
+          const beside = !usual && valueIn(source, { [modifier]: context }) === valueIn(source, {});
           found.push({
-            name: `${modifier}=${context}`,
+            name: beside ? nameOf({ [home]: mode, [modifier]: context }) : `${modifier}=${context}`,
             source,
             computable: there !== undefined,
             // One that lives in a modifier it is not defined in (`buildToken`) would leave it, and lose the values it has there.
-            open: free && !defined.get(home)?.includes(mode) && (own === undefined || defined.has(home)),
+            open: free && !beside && !defined.get(home)?.includes(mode) && (own === undefined || defined.has(home)),
           });
         }
       }
+
+      const alone = new Set(found.map(({ name }) => name));
+      const together = (joint: Record<string, string>): void => {
+        if (coverIn(joint) !== undefined || !direct.some((to) => differs(to, input, joint))) return;
+        const there = valueIn(asked, joint);
+        if (there === written) return;
+        const source = sourceOf(direct, at, input, joint);
+        if (!source) return;
+        found.push({ name: nameOf(joint), source, computable: there !== undefined, open: false });
+      };
+      const asks = dependsOn(asked);
+      const others = modifiers.filter(({ name }) => name !== home && asks.has(name));
+      if (!usual) {
+        // Above, a context that defines the token was passed over: the home's own definition wins there, computed without it.
+        for (const { name, modes } of others)
+          for (const context of modes.slice(1)) if (defined.get(name)?.includes(context)) together({ [home]: mode, [name]: context });
+        return found;
+      }
+      const contexts = flatMap(others, ({ name, modes }) => modes.slice(1).map((context) => ({ name, context }))).filter(
+        ({ name, context }) => !alone.has(`${name}=${context}`),
+      );
+      contexts.forEach((one, index) => {
+        for (const two of contexts.slice(index + 1))
+          if (two.name !== one.name) together({ [one.name]: one.context, [two.name]: two.context });
+      });
       return found;
     },
   };
@@ -584,7 +667,7 @@ function contextsThatChange(
  * A warning for each token whose computed value is another in a context it has neither a definition nor a mode in: two
  * modifiers change it, or a second one changes a token that lives in the first. It names the nearest token on the way
  * that the context itself gives another value, and says to write the token again in the context only where that gives the
- * variable its value and leaves the CSS as it is.
+ * variable its value and leaves the CSS as it is. Two contexts that only together change the value are named as a pair.
  */
 function computedElsewhere(tokens: readonly SumToken[], changes: Changes): string[] {
   return flatMap(tokens, (token) => {

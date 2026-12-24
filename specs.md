@@ -439,7 +439,7 @@ base.
   modifier alone change its value, it lives in that modifier's collection, with
   the value of each context. Otherwise it is written with every modifier at its
   default: where two modifiers or more change it, the variable does not follow,
-  and the plan warns.
+  and the plan warns, also where only two contexts together change it.
 - *One link:* the variable lives in that modifier's collection. A context that
   defines the token has its step; a context that does not carries the base
   (literal, or alias). Every mode has a value: Figma modes are dense.
