@@ -191,6 +191,48 @@ describe('a literal size beside a sizing that lets the layer size itself', () =>
     assert.deepEqual(inside('FRAME Box layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical=FIXED'), []);
   });
 
+  it('is refused as a sizing that is not what textAutoResize says, at the sizing', () => {
+    const text = (fields: string, parent = 'layoutMode=HORIZONTAL') =>
+      errors(`component Chip\nFRAME Chip ${parent} {\n    TEXT Label characters="Go" ${fields}\n}\n`);
+    const both = ['layoutSizingHorizontal', 'layoutSizingVertical'];
+    for (const [resize, sizing, why, axes] of [
+      ['NONE', 'HUG', 'a text of a given size hugs nothing', both],
+      ['WIDTH_AND_HEIGHT', 'FILL', 'a text that takes both sizes from its characters fills nothing', both],
+      ['HEIGHT', 'HUG', 'only the height follows the characters, so the width hugs nothing', both.slice(0, 1)],
+    ] as const)
+      for (const axis of axes)
+        assert.deepEqual(text(`textAutoResize=${resize} ${axis}=${sizing}`), [
+          `TEXT "Label": ${axis}=${sizing} while textAutoResize=${resize}: ${why}; drop one of the two`,
+        ]);
+    assert.equal(text('textAutoResize=NONE layoutSizingHorizontal=HUG', '').length, 1);
+    assert.equal(text('textAutoResize=HEIGHT layoutSizingHorizontal=HUG maxWidth=#null').length, 1);
+    assert.equal(text('textAutoResize=NONE layoutSizingHorizontal=HUG visible=#false').length, 1);
+    assert.equal(text('textAutoResize=HEIGHT layoutSizingHorizontal=HUG visible=#true').length, 1);
+    for (const fine of [
+      'textAutoResize=WIDTH_AND_HEIGHT layoutSizingHorizontal=HUG layoutSizingVertical=HUG',
+      'textAutoResize=HEIGHT layoutSizingHorizontal=FILL layoutSizingVertical=HUG',
+      'textAutoResize=HEIGHT layoutSizingVertical=FILL',
+      'textAutoResize=NONE layoutSizingHorizontal=FILL layoutSizingVertical=FIXED',
+      // Out of a flow, with a height that fills, or at a limit of its width, HEIGHT beside HUG settles in FigCraft.
+      'textAutoResize=HEIGHT layoutSizingHorizontal=HUG maxWidth=(literal)200',
+      'textAutoResize=HEIGHT layoutSizingHorizontal=HUG minWidth="{chip.height}"',
+      'textAutoResize=HEIGHT layoutSizingHorizontal=HUG layoutSizingVertical=FILL',
+      'textAutoResize=HEIGHT layoutSizingHorizontal=HUG layoutPositioning=ABSOLUTE',
+      // Hidden, it settles on the second run, and a token may hide it.
+      'textAutoResize=HEIGHT layoutSizingHorizontal=HUG visible=#false',
+      'textAutoResize=WIDTH_AND_HEIGHT layoutSizingVertical=FILL visible=#false',
+      'textAutoResize=WIDTH_AND_HEIGHT layoutSizingHorizontal=FILL visible="{chip.shown}"',
+    ])
+      assert.deepEqual(text(fine), [], fine);
+    assert.deepEqual(text('textAutoResize=HEIGHT layoutSizingHorizontal=HUG', ''), []);
+    const wired = (first: string) =>
+      errors(
+        `component Chip\nproperties {\n    BOOLEAN Shown default=${first}\n}\nFRAME Chip layoutMode=HORIZONTAL {\n    TEXT Label characters="Go" textAutoResize=WIDTH_AND_HEIGHT layoutSizingVertical=FILL visible=(property)Shown\n}\n`,
+      );
+    assert.equal(wired('#true').length, 1);
+    assert.deepEqual(wired('#false'), []);
+  });
+
   it('is refused on an instance of an artboard', () => {
     const file = readArtboardFile(
       'artboard Board\nFRAME Board layoutMode=HORIZONTAL {\n    INSTANCE Stage component=Panel width=(literal)200 layoutSizingHorizontal=FILL\n}\n',

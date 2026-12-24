@@ -136,6 +136,19 @@ describe('per-corner radii, rotation and effectStyle: the reader', () => {
     assert.deepEqual(errors(readComponentFile(layer('rotation="90deg"')).problems), ['"rotation" takes a number of degrees, not "90deg"']);
   });
 
+  it('refuses a rotation past half a turn, which reads back as another number, and says which', () => {
+    for (const [given, same] of [
+      ['270', -90],
+      ['(literal)-190.5', 169.5],
+      ['360', 0],
+      ['540', 180],
+    ])
+      assert.deepEqual(errors(readComponentFile(layer(`rotation=${given}`)).problems), [
+        `"rotation" takes a number of degrees from -180 to 180, not ${given}: write ${same}`,
+      ]);
+    for (const fine of [180, -180, 0]) assert.deepEqual(errors(readComponentFile(layer(`rotation=${fine}`)).problems), []);
+  });
+
   it('reads effectStyle as a token reference, on a FRAME or SLOT only', () => {
     const file = readComponentFile(layer('effectStyle="{shadow.raised}"'));
     assert.deepEqual(file.problems, []);

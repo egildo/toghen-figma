@@ -2483,3 +2483,54 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Not measured:** Figma itself, and the running FigCraft app.
 
 **Closes:** the first and the third *Noticed, not fixed* lines of the entry above.
+
+## Ruled and built: files that never settle, and a layout the file drops (24 December 2026)
+
+**Status:** done, not released.
+
+**Where it comes from.** Answers 6a and 7a of [the questions of 24 December 2026](https://codeberg.org/Toghen/house), both Egildo's.
+
+**Built, 6a, in the check.** What says two things in either target, or reads back as another number, is refused with its line:
+
+- **A text's sizing against its `textAutoResize`:** `HUG` beside `NONE`, and `FILL` beside `WIDTH_AND_HEIGHT`, on either axis; a width of `HUG` beside `HEIGHT`, in a frame with a layout. The last passes where the text is placed by hand, fills the height, or has a `minWidth` or a `maxWidth`, since it can settle there. A hidden text passes too, but for `HUG` beside `NONE`: it settles on the second run.
+- **A `rotation` past half a turn.** 270 reads back as -90. Figma's typings say the same: it returns -180 to 180.
+
+**Built, 6a, in a run into FigCraft only.** Figma's documentation has nothing against these, so the check passes them. A run into FigCraft, dry or real, stops before it writes and says what to write instead:
+
+- **More than two decimals** on `width`, `height`, `x`, `y`, `rotation`, `lineHeight` and `letterSpacing`, the last two and the place also where a token is written as its value. The other fields keep their decimals.
+- **`rotation=-180`**, which FigCraft keeps as 180.
+- **A turned layer that fills one axis and gives a literal size on the other.** Filling moves both. At half a turn, with a token for the size, or with none, it settles. Hidden, it settles on the second run.
+- **A layer that fills the axis its frame hugs**, beside another, along the flow or in a grid. This supersedes *Measured but left alone* in the entry of 25 October 2026 on two sizing issues.
+- **`maxLines` beside `maxHeight`.** FigCraft keeps the one written last.
+
+**Built, 7a.** A file that drops `layoutMode` from a frame or a slot that has a layout stops the run before it writes, in both targets, in a set and in an artboard, `--overwrite-drift` or not. The line names the layer and both ways on: `layoutMode=NONE`, or the layout back. Where the receipt no longer holds the field, because an earlier version ran after the file dropped it, the run stops only if the file places a layer in that frame.
+
+**What breaks.** A file that says one of these stops, where it was built and then written, or called changed by hand, on every run. A unitless line height such as 1.33333 stops a run into FigCraft; 1.3333, which is 133.33%, passes.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, each file run three times by 0.3.0 from npm and by this version: some 2000 written cases on both, 3500 random files on one of the two (1050 on 0.20.0), and on both the examples of the documents that are whole files, or could be made whole. Every pair above failed on both. No file that 0.3.0 settles is refused, but for one kind: a layer turned by 90 degrees whose literal size happens to be the one that filling gives it.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Noticed, not refused:**
+
+- **A text with `textAutoResize` and a `minWidth` or a `maxWidth`**, in a frame with a layout, settles or not by how long its characters are: `WIDTH_AND_HEIGHT` never does where the limit is met, `HEIGHT` beside `HUG` where it is not. Without `textAutoResize` both settle.
+- **A layer whose `visible` is a token** passes the rules that a hidden one passes, since the token may hide it. A `visible` wired to a property goes by the property's default.
+- **A size outside a limit that is a token**, or the reverse, never settles. The check compares two literals only, as decided under 31a.
+- **`HEIGHT` beside a width of `HUG` in an instance's slot**, whose layout the file does not say.
+- **A frame that hugs across its flow, whose first layer fills it**, is built fixed by the first run and put right by the second. The third has nothing to do. So is a layer whose size the first run squeezes, in a small frame with a large gap.
+- **A size smaller than the frame's own paddings and stroke** never settles in 0.20.0, and does in 0.21.0.
+
+**Closes** two lines of the list that ends the entry of 23 December 2026 on what FigCraft keeps, drops and reports: *A width or a height with more than two decimals*, and *A layer that is turned and fills grows with each write*. *A field the file drops keeps its value* is closed for `layoutMode`.
+
+## Found in review: files that never settle, and a dropped layout (24 December 2026)
+
+**Status:** fixed, not released. A second reading of the entry above, held against 0.3.0 from npm.
+
+- **A `rotation` just above -180, such as -179.996,** stopped a run into FigCraft with the advice to write -180, which the next run refused. The line now says 180.
+- **Two tests were missing:** a layer that only the second member has is refused too, and a dropped `layoutMode` is said once for each layer.
+
+**Measured** headless with `figcraft-cli` 0.21.0 and 0.20.0, three runs of each file by both versions: some 1900 written cases on both, 1400 new random files on one of the two, and the examples of the documents. No file that settles with 0.3.0 was refused. Every number the FigCraft lines say to write for a layer inside the root settles, with the fix above. In 60 files that 0.3.0 had built in 0.21.0, none that had settled gained a step or a stop.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Noticed, not refused:** a `fontSize` below 1, or in the thousands (1234.567 settles, 12345.678 does not), is patched on every run by both versions.

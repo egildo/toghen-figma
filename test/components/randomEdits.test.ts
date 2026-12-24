@@ -227,6 +227,7 @@ function* versions(target: Target, seed: number, count: number): Generator<strin
     tones: ['calm'],
     properties: Object.fromEntries(Object.entries(PROPERTIES).map(([name, [first]]) => [name, first])),
   };
+  let laid = new Set<string>();
   for (let made = 0; made < count; made++) {
     for (let edits = 1 + below(5); edits > 0; ) {
       const next = structuredClone(card);
@@ -235,6 +236,10 @@ function* versions(target: Target, seed: number, count: number): Generator<strin
       card = next;
       edits--;
     }
+    // A layout is turned off in words: a file that only drops one is refused (`droppedLayout.test.ts`).
+    const frames = [card.root, ...under(card.root)].filter(({ kind }) => kind === 'FRAME' || kind === 'SLOT');
+    for (const { name, fields } of frames) if (laid.has(name)) fields.layoutMode ??= 'NONE';
+    laid = new Set(frames.filter(({ fields }) => (fields.layoutMode ?? 'NONE') !== 'NONE').map(({ name }) => name));
     yield textOf(card, target);
   }
 }
