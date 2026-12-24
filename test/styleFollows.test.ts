@@ -28,11 +28,12 @@ const documentOf = (large: number, step: string) =>
       base: {
         sources: [
           {
+            strong: { $type: 'fontWeight', $value: 700 },
             size: { $type: 'dimension', large: { $value: px(large) }, huge: { $value: px(32) } },
             text: {
               heading: {
                 $type: 'typography',
-                $value: { fontFamily: 'Inter', fontSize: `{size.${step}}`, fontWeight: 400, lineHeight: 1.5 },
+                $value: { fontFamily: 'Inter', fontSize: `{size.${step}}`, fontWeight: '{strong}', lineHeight: 1.5 },
               },
             },
             lift: {
@@ -102,5 +103,58 @@ describe('a style that follows a variable whose value changed', () => {
     const unbound = await rescaled();
     (unbound.styles('TEXT')[0] as unknown as TextStyle).setBoundVariable('fontSize', null);
     assert.equal((await planned())['Demo.text.heading'], 'drifted');
+  });
+});
+
+describe('a style that follows a variable whose value a person changed', () => {
+  useFigmaMock();
+
+  /** Both styles on `large` at 32, then `large` made 9 and `strong` 400 by hand, which the variable sync keeps. */
+  async function kept(json = documentOf(32, 'large')): Promise<FigmaMockHandle> {
+    const mock = createFigmaMock()
+      .withFonts(['Regular', 'Bold', 'Italic'].map((style) => ({ family: 'Inter', style })))
+      .install();
+    await variables(documentOf(32, 'large'));
+    await PLAN_STYLE_SYNC({});
+    await EXECUTE_STYLE_SYNC();
+    for (const [name, value] of [
+      ['size/large', 9],
+      ['strong', 400],
+    ] as const) {
+      const variable = mock.variable('Demo', name)!;
+      for (const mode of Object.keys(variable.valuesByMode)) variable.valuesByMode[mode] = value;
+    }
+    for (const style of ['Regular', 'Italic']) await figma.loadFontAsync({ family: 'Inter', style });
+    mock.styles('TEXT')[0].fontSize = 9;
+    mock.styles('TEXT')[0].fontName = { family: 'Inter', style: 'Regular' };
+    const effect = mock.styles('EFFECT')[0];
+    effect.effects = (effect.effects as Shadow[]).map((shadow) => ({ ...shadow, offset: { ...shadow.offset, y: 9 } }));
+    await variables(json);
+    assert.equal(mock.valueFor('Demo', 'size/large', 'default'), 9, 'the variable is kept');
+    return mock;
+  }
+
+  it('is unchanged: the style holds its binding, and the value is the variable’s', async () => {
+    await kept();
+    assert.deepEqual(await planned(), { 'Demo.text.heading': 'unchanged', 'Demo.lift': 'unchanged' });
+  });
+
+  it('is still written where the document changes another field, and the row names that field', async () => {
+    const next = documentOf(32, 'large').replace('"lineHeight":1.5', '"lineHeight":1.2').replace('"value":8,', '"value":6,');
+    await kept(next);
+    assert.deepEqual(await planned(), { 'Demo.text.heading': 'update lineHeight', 'Demo.lift': 'update effects' });
+  });
+
+  it('is still written where its face is not an upright one, which a weight does not give', async () => {
+    const mock = await kept();
+    mock.styles('TEXT')[0].fontName = { family: 'Inter', style: 'Italic' };
+    assert.equal((await planned())['Demo.text.heading'], 'update fontName');
+  });
+
+  it('is still a local edit where a person changed a field of the style itself', async () => {
+    const mock = await kept();
+    mock.styles('TEXT')[0].textCase = 'UPPER';
+    (mock.styles('EFFECT')[0].effects as Shadow[])[0].radius = 40;
+    assert.deepEqual(await planned(), { 'Demo.text.heading': 'drifted', 'Demo.lift': 'drifted' });
   });
 });

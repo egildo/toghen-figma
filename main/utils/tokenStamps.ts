@@ -74,7 +74,7 @@ const FONT_FIELDS = ['fontFamily', 'fontStyle', 'fontWeight'];
  * The fields of a stamped style that were edited since Toghen wrote them: Figma reports them otherwise than the receipt,
  * and not because a variable they are still bound to has another value.
  */
-export function editedFields(style: BaseStyle, receipt: Record<string, string>): { moved: string[]; edited: string[] } {
+export function editedFields(style: BaseStyle, receipt: Record<string, string>): string[] {
   const reported = reportOf(style);
   const now = receiptOf(reported);
   const moved = Object.keys(now).filter((field) => receipt[field] !== now[field]);
@@ -85,7 +85,7 @@ export function editedFields(style: BaseStyle, receipt: Record<string, string>):
     if (moved.includes('boundVariables')) return false;
     return (field === 'fontName' ? FONT_FIELDS : [field]).some((bound) => aliases[bound] !== undefined);
   };
-  return { moved, edited: moved.filter((field) => !follows(field)) };
+  return moved.filter((field) => !follows(field));
 }
 
 export type StyleKind = 'TEXT' | 'EFFECT' | 'PAINT';

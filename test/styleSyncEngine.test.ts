@@ -492,7 +492,7 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
    * PERCENT. `text.fixed` refers to a font stack and a line height in pixels.
    * `effects.raised` has two layers; only the second one's colour is a reference.
    */
-  function bindingDocument(size = 16): Resolver {
+  function bindingDocument(size = 16, leading = 1.5): Resolver {
     return new Resolver({
       version: '2025-11-01',
       name: 'Demo',
@@ -520,7 +520,7 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
                     fontFamily: '{font.family.sans}',
                     fontSize: '{font.size.md}',
                     fontWeight: 400,
-                    lineHeight: 1.5,
+                    lineHeight: leading,
                     fontStyle: 'Regular',
                   },
                 },
@@ -579,7 +579,7 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
     return (name: string) => mock.variable('Demo', name)!.id;
   }
 
-  const plan = (size?: number) => new StyleSyncEngine().buildPlan(bindingDocument(size), defaultTokenTypeMap);
+  const plan = (size?: number, leading?: number) => new StyleSyncEngine().buildPlan(bindingDocument(size, leading), defaultTokenTypeMap);
 
   const styleOf = (operations: Operation[], path: string) => {
     const op = operations.find((o) => (o.kind === 'CREATE_STYLE' || o.kind === 'UPDATE_STYLE') && o.tokenPath === path);
@@ -794,7 +794,8 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
   });
 
   it('finishes a style whose update Figma refused halfway, and never reads what it left as a local edit', async () => {
-    // Six fields are cleared before the values are written, so the seventh call binds the size.
+    // Six fields are cleared before the values are written, so the seventh call binds the size. The line height is what
+    // the update is for: the size is the variable's to show.
     for (const call of [4, 7]) {
       const mock = createFigmaMock().withCollection('Demo', ['default']).withVariable('Demo', 'font/size/md', 'FLOAT').install();
       await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
@@ -803,12 +804,12 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
       assert.equal(await run((await plan()).operations), 0);
 
       mock.failOn('style.setBoundVariable', call);
-      assert.equal(await run(body((await plan(30)).operations)), 1);
+      assert.equal(await run(body((await plan(30, 2)).operations)), 1);
 
-      const next = (await plan(30)).operations;
+      const next = (await plan(30, 2)).operations;
       assert.equal(styleOf(next, 'Demo.text.body').kind, 'UPDATE_STYLE', `refused at call ${call}`);
       assert.equal(await run(next), 0);
-      assert.deepEqual(body((await plan(30)).operations), []);
+      assert.deepEqual(body((await plan(30, 2)).operations), []);
     }
   });
 
@@ -816,13 +817,13 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
     const mock = createFigmaMock().withCollection('Demo', ['default']).withVariable('Demo', 'font/size/md', 'FLOAT').install();
     await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
     await runOperations((await plan()).operations, { onProgress: () => {} });
-    const update = styleOf((await plan(30)).operations, 'Demo.text.body');
+    const update = styleOf((await plan(30, 2)).operations, 'Demo.text.body');
     // Between the plan and the run, a person edits the style and the variable goes.
     mock.styles('TEXT').find((style) => style.name === 'text/body')!.textCase = 'UPPER';
     mock.variable('Demo', 'font/size/md')!.remove();
 
     assert.equal((await runOperations([update], { onProgress: () => {} })).failed, 1);
-    const { operations } = await plan(30);
+    const { operations } = await plan(30, 2);
     assert.ok(operations.some((op) => op.kind === 'SKIP' && op.path === 'Demo.text.body' && op.reason === 'drifted'));
   });
 

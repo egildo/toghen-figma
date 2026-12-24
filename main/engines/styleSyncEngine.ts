@@ -79,8 +79,16 @@ async function indexStyles(): Promise<StyleIndex> {
  * What Figma would report for the fields a style plan writes, in `reportOf`'s shape: the props, and every field a
  * binding can name bound to its variable or to nothing. Compared with what Figma reports by `holds`, it says whether
  * the document asks for something else than the style holds.
+ *
+ * A field `reported` already shows bound to its variable is asked for by the binding alone. The value it shows is the
+ * variable's, which is not the document's where a person changed the variable and the variable plan keeps it.
  */
-export function wantedOf(styleType: StyleKind, props: Record<string, unknown>, bindings: readonly StyleBinding[]): Record<string, unknown> {
+export function wantedOf(
+  styleType: StyleKind,
+  props: Record<string, unknown>,
+  bindings: readonly StyleBinding[],
+  reported: Record<string, unknown> = {},
+): Record<string, unknown> {
   const bound = (fields: Record<string, BindableField>, index?: number) => {
     const aliases: Record<string, unknown> = {};
     for (const { field } of Object.values(fields)) {
@@ -89,21 +97,42 @@ export function wantedOf(styleType: StyleKind, props: Record<string, unknown>, b
     }
     return aliases;
   };
+  type Shown = Record<string, unknown> & { boundVariables?: Record<string, unknown> };
+  const follows = (field: string, aliases: Record<string, unknown>, shown: Shown): boolean =>
+    aliases[field] !== undefined && holds(shown.boundVariables?.[field], aliases[field]);
+  const asShown = (fields: Record<string, unknown>, aliases: Record<string, unknown>, shown: Shown): Record<string, unknown> => {
+    const asked = { ...fields };
+    for (const field of Object.keys(asked)) if (follows(field, aliases, shown)) asked[field] = shown[field];
+    return asked;
+  };
   if (styleType === 'TEXT') {
-    const { fontFamily, fontStyle, ...rest } = props;
-    const named = weightNamesFace && bindings.some(({ field }) => field === 'fontWeight');
+    const boundVariables = bound(TEXT_FIELDS);
+    const face = (reported.fontName ?? {}) as Partial<FontName>;
+    const { fontFamily, fontStyle, ...rest } = asShown(props, boundVariables, {
+      ...reported,
+      fontFamily: face.family,
+      fontStyle: face.style,
+    });
+    const named = weightNamesFace && boundVariables.fontWeight !== undefined;
+    // A bound weight picks the face among the family's upright ones.
+    const weighed =
+      follows('fontWeight', boundVariables, reported) && weightOf(fontStyle) !== undefined && weightOf(face.style) !== undefined;
     return {
       ...rest,
-      fontName: { family: fontFamily, ...(named ? {} : { style: fontStyle }) },
-      boundVariables: bound(TEXT_FIELDS),
+      fontName: { family: fontFamily, ...(named || weighed ? {} : { style: fontStyle }) },
+      boundVariables,
     };
   }
   if (styleType === 'EFFECT') {
+    // `offsetX` and `offsetY` bind the two halves of one field.
+    const flat = ({ offset, ...effect }: Shown & { offset?: Vector }): Shown => ({ ...effect, offsetX: offset?.x, offsetY: offset?.y });
+    const shown = (reported.effects ?? []) as Shown[];
     return {
-      effects: (props.effects as Record<string, unknown>[]).map((effect, index) => ({
-        ...effect,
-        boundVariables: bound(EFFECT_FIELDS, index),
-      })),
+      effects: (props.effects as Shown[]).map((effect, index) => {
+        const boundVariables = bound(EFFECT_FIELDS, index);
+        const { offsetX, offsetY, ...rest } = asShown(flat(effect), boundVariables, flat(shown[index] ?? {}));
+        return { ...rest, ...('offset' in effect ? { offset: { x: offsetX, y: offsetY } } : {}), boundVariables };
+      }),
     };
   }
   return props;
@@ -475,15 +504,16 @@ export class StyleSyncEngine {
       const styleId = found?.id;
       if (stamped) {
         const reported = reportOf(stamped.style);
-        const { moved, edited } = editedFields(stamped.style, stamped.stamp?.receipt ?? {});
+        const edited = editedFields(stamped.style, stamped.stamp?.receipt ?? {});
         // What this machine would write, or what one with the first family would: two machines with different
         // fonts each leave the other's style alone.
         const agrees =
-          holds(reported, wantedOf(route.styleType, props, written)) || holds(reported, wantedOf(route.styleType, asked, bindings));
-        const skips = (agrees && moved.length === 0) || (!agrees && edited.length > 0 && !options.overwriteDrift);
+          holds(reported, wantedOf(route.styleType, props, written, reported)) ||
+          holds(reported, wantedOf(route.styleType, asked, bindings, reported));
+        const skips = agrees ? edited.length === 0 : edited.length > 0 && !options.overwriteDrift;
         // A style that moved records its own id on its next write; one the plan does not write is stamped on its own.
         if (skips && stamped.moved) operations.push({ kind: 'STAMP', target: 'style', id: stamped.id, path });
-        if (agrees && moved.length === 0) {
+        if (agrees && edited.length === 0) {
           operations.push({ kind: 'SKIP', reason: 'unchanged', path, cause: 'unchanged' });
           continue;
         }
@@ -508,7 +538,7 @@ export class StyleSyncEngine {
           props,
           tokenPath: path,
           ...(written.length > 0 ? { bindings: written } : {}),
-          changes: changedFields(reportOf(found.style), wantedOf(route.styleType, props, written)),
+          changes: changedFields(reportOf(found.style), wantedOf(route.styleType, props, written, reportOf(found.style))),
         });
       } else {
         // Two styles of one name are ambiguous to a component file, so the other one takes its own name back first.

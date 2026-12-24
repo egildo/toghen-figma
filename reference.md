@@ -727,7 +727,7 @@ Drift is a field Figma reports otherwise than right after Toghen wrote it: its h
 
 Where Figma reports what the stamp says, it holds exactly what was written, and the plan compares the document with it: a variable's mode by `figmaValuesEqual()`, a style by every field it writes, both with float32's relative tolerance. It writes where they disagree.
 
-One difference on a style is not drift: a field that Figma reports otherwise only because a variable it is still bound to has another value (`editedFields` in `main/utils/tokenStamps.ts`). For an effect style, whose bound and plain values come back together, the receipt keeps a second hash, of the effects without what their variables give.
+One difference on a style is not drift: a field that Figma reports otherwise only because a variable it is still bound to has another value (`editedFields` in `main/utils/tokenStamps.ts`). For an effect style, whose bound and plain values come back together, the receipt keeps a second hash, of the effects without what their variables give. Such a field holds what the document asks for as long as it is bound to the variable the document names, whatever value the variable has, so a style whose only difference is a variable's value is `unchanged`: the variable plan is what writes that value, or keeps a person's.
 
 A receipt counts only for the object it is on, and only for one found by its stamp: a variable or style adopted by name is written whole, and so is a mode Figma holds no value in. The variable or style another token of the document is linked to is never adopted ([specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#sync-state-persistence)). The first write under a token to an object stamped for another starts its stamp again.
 

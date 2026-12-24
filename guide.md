@@ -217,7 +217,7 @@ A value counts as drifted only on a variable or style stamped for its token. One
 
 Scopes follow the same rule. Scopes changed in Figma since the last sync are kept and reported, and `--overwrite-drift` writes the document's. A variable the sync made before it stamped scopes is narrowed only if it still holds what older versions wrote, all scopes (or letter spacing for a letter spacing); anything else counts as yours.
 
-A style field that follows a variable is not an edit when that variable's value changes: a heading on a size that went from 32 to 24 is written as its token now says. Changing the field, or its variable, by hand still is.
+A style field that follows a variable is not an edit when that variable's value changes: a heading on a size that went from 32 to 24 is written as its token now says. Changing the field, or giving it another variable, by hand still is. A style bound to a variable whose value someone changed by hand shows that value for as long as the sync keeps it, and is not written.
 
 This holds whether or not the JSON changed too. The stamp records what Figma reported right after the write, so a hand edit is seen even where the document has moved since: it is kept and reported as drift, not overwritten by the new value. A value Figma moved to exactly what the document now asks for is not drift either: the next sync stamps it again, with no visible change. Component and artboard fields follow the same rule.
 
