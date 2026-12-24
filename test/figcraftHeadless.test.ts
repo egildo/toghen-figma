@@ -174,6 +174,41 @@ describe('a headless run into a .figcraft file', () => {
     assert.ok(!calls().some((call) => call.tool === 'save_file'));
   });
 
+  it('says what was not saved after an error that stops the run: a document that does not load, a library that does not open', async () => {
+    const document = join(folder, 'loose.resolver.json');
+    const base = { ink: { $type: 'color', text: { $value: '{ink.none}' } } };
+    writeFileSync(
+      document,
+      JSON.stringify({ version: '2025-11-01', sets: { base: { sources: [base] } }, resolutionOrder: [{ $ref: '#/sets/base' }] }),
+    );
+    const library = join(folder, 'kit.figcraft');
+    const notSaved = `${file} was not saved: the run did not complete.\n`;
+    const run = async (...argv: string[]) => {
+      let stderr = '';
+      const code = await main([...argv, '--figcraft-file', file], {
+        cwd: here,
+        readFile: (path) => readFileSync(path, 'utf8'),
+        stdout: () => {},
+        stderr: (text) => (stderr += text),
+        pairingFile: join(here, 'never-written'),
+      });
+      assert.equal(code, 1);
+      assert.ok(!calls().some((call) => call.tool === 'save_file'));
+      return stderr;
+    };
+    const why = /^LOAD_DOCUMENT: Unresolvable reference \{ink\.none\} [^\n]*\n/;
+    assert.equal((await run('sync', document, ...FILES)).replace(why, ''), notSaved);
+    assert.equal((await run('sync', document, ...FILES, '--dry-run')).replace(why, ''), '', 'a dry run was to save nothing');
+    assert.equal(
+      (await run('sync', document, ...FILES, '--library', library)).replace(why, ''),
+      `The library was not published and the lock in the target was not written: the build in the library did not complete.\n${notSaved}`,
+    );
+    assert.ok(!existsSync(library), 'no library made');
+    writeFileSync(library, '');
+    fake.refuse = 'library.add';
+    assert.match(await run('components', ...FILES, '--use', library), new RegExp(`^[^\\n]+\\n${notSaved}$`));
+  });
+
   it('refuses a file, or a library, that could not be saved at the end, before it starts figcraft-cli', async () => {
     const missing = join(folder, 'missing');
     const link = join(folder, 'link.figcraft');
