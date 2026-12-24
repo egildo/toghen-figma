@@ -590,6 +590,21 @@ function contextsThatChange(
         ...(target === undefined ? [] : [target]),
         ...referencesIn(raw, ds.getCollectionNames()[0]).map((reference) => reference.to),
       ];
+      /** The modifier whose link Figma shows in a combination instead of this cell: the first of the chain that does not fall through there. */
+      const coverIn = (joint: ResolverInput): string | undefined => {
+        const first = links.find(({ modifier, steps }) => {
+          const context = joint[modifier] ?? modifiers.find(({ name }) => name === modifier)?.modes[0];
+          return context !== undefined && 'value' in steps[context];
+        });
+        return own === undefined || first?.modifier === home ? undefined : first?.modifier;
+      };
+      /** Whether the cell is wrong where Figma shows it: in a combination, or, where a default covers it there, beside a context that does not. */
+      const wrongIn = (joint: ResolverInput): boolean => {
+        const cover = coverIn(joint);
+        if (cover === undefined) return valueIn(asked, joint) !== written;
+        const modes = joint[cover] === undefined ? modifiers.find(({ name }) => name === cover)?.modes : undefined;
+        return modes?.slice(1).some((context) => wrongIn({ ...joint, [cover]: context })) === true;
+      };
       const found: Change[] = [];
       for (const { name: modifier, modes } of modifiers) {
         if (modifier === home) continue;
@@ -604,7 +619,7 @@ function contextsThatChange(
           if (defined.get(modifier)?.includes(context) && (later || !usual)) continue;
           const joint = { ...input, [modifier]: context };
           const there = valueIn(asked, joint);
-          if (there === written) continue;
+          if (there === written || !wrongIn(joint)) continue;
           const source = sourceOf(direct, at, input, joint);
           if (!source) continue;
           // The source may have its other value only beside the cell's own context: then the two are named, and no one context is the way out.
@@ -619,18 +634,9 @@ function contextsThatChange(
         }
       }
 
-      /** Whether Figma shows this cell in a combination: the first link of the chain that does not fall through there is the cell's. */
-      const shows = (joint: ResolverInput): boolean => {
-        if (own === undefined || links.length === 0) return true;
-        const first = links.find(({ modifier, steps }) => {
-          const context = joint[modifier] ?? modifiers.find(({ name }) => name === modifier)?.modes[0];
-          return context !== undefined && 'value' in steps[context];
-        });
-        return first?.modifier === home;
-      };
       const alone = new Set(found.map(({ name }) => name));
       const together = (joint: Record<string, string>): void => {
-        if (!shows(joint) || !direct.some((to) => differs(to, input, joint))) return;
+        if (coverIn(joint) !== undefined || !direct.some((to) => differs(to, input, joint))) return;
         const there = valueIn(asked, joint);
         if (there === written) return;
         const source = sourceOf(direct, at, input, joint);

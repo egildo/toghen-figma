@@ -586,6 +586,27 @@ describe('a value computed from a token that a context changes', () => {
       },
       [],
     ],
+    [
+      'the context that uncovers the token writes the source too',
+      { u: px(1), pad: px(3) },
+      {
+        density: { roomy: {}, tight: { pad: twice('u') } },
+        theme: { light: {}, night: { u: px(5) } },
+        size: { m: { pad: px(9) }, l: { u: px(1) } },
+      },
+      [],
+    ],
+    [
+      'the defaults of two later modifiers cover it, and their other contexts do not',
+      { u: px(1), pad: px(3) },
+      {
+        density: { roomy: { pad: twice('u') }, tight: {} },
+        theme: { light: {}, night: { u: px(5) } },
+        size: { m: { pad: px(9) }, l: {} },
+        brand: { a: { pad: px(8) }, b: {} },
+      },
+      [jointly('u', 'theme=night')],
+    ],
   ];
   for (const [what, base, contexts, messages] of together)
     it(`names the combination where only two contexts together change it, and nothing where the value is right: ${what}`, async () => {

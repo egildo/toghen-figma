@@ -2501,3 +2501,9 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Not covered:** a value that only three contexts together change, 153 of the 43,933 wrong values met at three contexts in 29,755 of those documents, is written with no warning. In a chain, a pair can be named where a third modifier's default hides the wrong value, and one pair in some 8500 was named where the value was right.
 
 **Not measured:** Figma itself, and FigCraft. Only warnings change, and no value written does.
+
+### Found in review: a context named where the value is right (24 December 2026)
+
+- **A context is named only where Figma can show the cell and it is wrong.** Where a later modifier's default covers a cell, the context that uncovers it may write the source too, and the value is then right in every combination. The warning named another modifier's context all the same, which 0.3.0 did in fewer cases. Now the contexts that uncover the cell are asked first. They are walked only for a cell that is covered.
+
+**Measured:** 54,946 random documents of two to four modifiers, 10,247 of them with colours, `$extends`, folded parts, `currentColor` and `figma.include`: no value wrong at one context or at two without a warning, and no context or pair named that is right in every combination. This closes the last clause of *Not covered* above. The times of the entry above did not change. Values that only three contexts change are still not looked for.
