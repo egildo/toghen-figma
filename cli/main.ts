@@ -1,7 +1,7 @@
 /**
  * `toghen-figma`: the one command.
  *
- *     toghen-figma variables <entry.json>… [--name <name>] [--overrides <map.json>] [--collection <name>] [--dry-run] [--allow-breaking] [--overwrite-drift] [--verbose] [--figcraft <port> | --figcraft-file <path.figcraft>]
+ *     toghen-figma variables <entry.json>… [--name <name>] [--overrides <map.json>] [--collection <name>] [--dry-run] [--allow-breaking] [--overwrite-drift] [--prune] [--verbose] [--figcraft <port> | --figcraft-file <path.figcraft>]
  *     toghen-figma components <file>… [--resolver <entry.json>] [--name <name>] [--overrides <map.json>] [--input <document>] [--page <name>] [--dry-run] [--allow-breaking] [--overwrite-drift] [--skip-unchanged] [--prune] [--verbose] [--figcraft <port> | --figcraft-file <path.figcraft>]
  *     toghen-figma sync <entry.json>… <file>… [--name <name>] [--overrides <map.json>] [--collection <name>] [--input <document>] [--page <name>] [--dry-run] [--allow-breaking] [--overwrite-drift] [--skip-unchanged] [--prune] [--verbose] [--figcraft <port> | --figcraft-file <path.figcraft>]
  *     toghen-figma check <entry.json>… <file>… [--name <name>] [--overrides <map.json>] [--input <document>]
@@ -29,7 +29,7 @@ import { run, type RunIo } from './run.js';
 
 export type { RunIo as Io } from './run.js';
 
-const USAGE = `usage: toghen-figma variables <entry.json>… [--name <name>] [--overrides <map.json>] [--collection <name>] [--dry-run] [--allow-breaking] [--overwrite-drift] [--verbose] [--figcraft <port> | --figcraft-file <path.figcraft>] [--library <library>]
+const USAGE = `usage: toghen-figma variables <entry.json>… [--name <name>] [--overrides <map.json>] [--collection <name>] [--dry-run] [--allow-breaking] [--overwrite-drift] [--prune] [--verbose] [--figcraft <port> | --figcraft-file <path.figcraft>] [--library <library>]
        toghen-figma components <file>… [--resolver <entry.json>] [--name <name>] [--overrides <map.json>] [--input <document>] [--page <name>] [--dry-run] [--allow-breaking] [--overwrite-drift] [--skip-unchanged] [--prune] [--verbose] [--figcraft <port> | --figcraft-file <path.figcraft>] [--library <library> | --use <library>…]
        toghen-figma sync <entry.json>… <file>… [--name <name>] [--overrides <map.json>] [--collection <name>] [--input <document>] [--page <name>] [--dry-run] [--allow-breaking] [--overwrite-drift] [--skip-unchanged] [--prune] [--verbose] [--figcraft <port> | --figcraft-file <path.figcraft>] [--library <library> | --use <library>…]
        toghen-figma check <entry.json>… <file>… [--name <name>] [--overrides <map.json>] [--input <document>]
@@ -60,7 +60,8 @@ a plan prints its skips counted by cause, and lists the rows of every cause but 
 --skip-unchanged leaves unread each set and artboard whose stamp holds the fingerprint of what this run would write for it, and says it is unchanged.
 it trusts the fingerprint: a change made by hand in such a set or artboard is not looked for. Without it, every one is read and compared, as before.
 --prune says the files given are the whole system: each set and artboard Toghen made in the file that none of them declares is listed as breaking,
-and a real run with --allow-breaking too removes it at its end; a page it leaves empty stays. A dry run that lists any exits 1, for a check to fail on.
+and, where tokens are synced, so is each variable and style the document's sync wrote that no token has any more. A real run with --allow-breaking too
+removes them at its end; a page or a collection it leaves empty stays. A dry run that lists any exits 1, for a check to fail on.
 `;
 
 /** An artboard file by its name; any other file is a component file. */
@@ -76,7 +77,7 @@ const LOAD = ['--name', '--overrides'];
 const FLAGS: Record<string, { value: string[]; switches: string[] }> = {
   variables: {
     value: ['--collection', '--figcraft', '--figcraft-file', '--library', ...LOAD],
-    switches: ['--dry-run', '--allow-breaking', '--overwrite-drift', '--verbose'],
+    switches: ['--dry-run', '--allow-breaking', '--overwrite-drift', '--prune', '--verbose'],
   },
   components: {
     value: ['--page', '--resolver', '--input', '--figcraft', '--figcraft-file', '--library', '--use', ...LOAD],
