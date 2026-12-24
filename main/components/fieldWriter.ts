@@ -263,12 +263,13 @@ function keptText(value: unknown): unknown {
 
 /**
  * What Figma reports for a paint: a bound paint as its variable only (ruling 8a). Its opacity is left out: the colour's
- * alpha is the variable's, which a target paints in the layer's mode (FigCraft) or Toghen writes at the defaults
- * (Figma), so it is not something the file says. A receipt that held the opacity is taken again, with no write.
+ * alpha is the variable's, which Toghen writes at the defaults, so it is not something the file says. A receipt that held
+ * the opacity is taken again, with no write. In FigCraft the bound colour brings its alpha (`bindAlpha`), so an opacity
+ * beside it is a second one, and is reported.
  */
 export function reportedPaint(paint: Paint): unknown {
   const bound = (paint as SolidPaint).boundVariables?.color;
-  if (bound) return { variable: bound.id };
+  if (bound) return { variable: bound.id, ...(alphaBinds && (paint.opacity ?? 1) !== 1 ? { opacity: paint.opacity } : {}) };
   if (paint.type.startsWith('GRADIENT_')) return reportedGradient(paint as GradientPaint);
   if (paint.type !== 'SOLID') return { type: paint.type };
   return { color: [paint.color.r, paint.color.g, paint.color.b].map(f32), opacity: f32(paint.opacity ?? 1) };

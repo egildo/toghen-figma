@@ -914,6 +914,45 @@ FRAME Picker layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertical
     }
   });
 
+  it("takes back, once, the colour's alpha an earlier version wrote as a bound paint's opacity, and keeps another as a hand change", async () => {
+    const fake = await startFakeFigcraft();
+    // The colour follows another, whose alpha it has in the light theme, the default.
+    const document = JSON.parse(sample());
+    document.sets.primitives.sources[0].color.haze = { $value: { colorSpace: 'srgb', components: [0.2, 0.3, 0.4], alpha: 0.5 } };
+    document.sets.primitives.sources[0].color.veil = { $value: '{color.haze}' };
+    const files = { [SAMPLE]: JSON.stringify(document), [VEIL]: veil };
+    const run = (flags: string[] = []) => sync(fake, flags, files, ['fixtures/figcraft/veil.component.kdl']);
+    const fills = () =>
+      ['Theme=light', 'Theme=dark'].flatMap((name) => {
+        const member = named(fake, 'COMPONENT', name);
+        return [member.fills![0], member.children![0].fills![0]];
+      });
+    try {
+      assert.equal((await run()).code, 0);
+      // As 0.1.22 left it: the default theme's alpha, in every theme, in FigCraft's bytes.
+      for (const paint of fills()) paint.opacity = Math.fround(128 / 255);
+      assert.match((await run(['--dry-run'])).stdout, /Veil \(dry run\): 4 steps · 0 would create · 2 would update/);
+      const taken = await run();
+      assert.match(taken.stdout, /Veil: 4 steps · 0 created · 2 updated/);
+      assert.doesNotMatch(taken.stdout, /changed in Figma/);
+      assert.deepEqual(
+        fills().map((paint) => paint.opacity),
+        [undefined, undefined, undefined, undefined],
+      );
+      const labels = fake.labels.length;
+      read(fake, await run(), /Veil: 0 steps · 0 created · 0 updated · 0 deleted/, labels);
+
+      fills()[1].opacity = 0.25;
+      for (const _run of [1, 2]) assert.match((await run()).stdout, /member "Theme=light", layer "Dot": "fills" was changed in Figma/);
+      assert.equal(fills()[1].opacity, 0.25, 'kept');
+      assert.match((await run(['--overwrite-drift'])).stdout, /"fills" was changed in Figma since Toghen wrote it; the file's value/);
+      assert.equal(fills()[1].opacity, undefined, 'written over');
+      read(fake, await run(), /Veil: 0 steps · 0 created · 0 updated · 0 deleted/, fake.labels.length);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('restamps, and does not write, a bound paint whose receipt holds the opacity the code before 8a compared', async () => {
     const fake = await startFakeFigcraft();
     const files = { [SAMPLE]: sample(), [VEIL]: veil };

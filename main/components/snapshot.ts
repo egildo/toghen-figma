@@ -26,7 +26,7 @@ import type { LayerKind, SlotSettings as SlotModelSettings } from '../../shared/
 import { slotNodesOf } from './apply.js';
 import { ComponentRunError } from './errors.js';
 import { isOwn, receiptOf, sortNodes, stampedAs, stampOn, type Sorted, type Stamp } from './stamp.js';
-import { orphanedOf, reportedOf } from './receipt.js';
+import { alphaTwiceOf, orphanedOf, reportedOf } from './receipt.js';
 import { loadLock } from '../utils/lockStore.js';
 
 /** What an older build recorded of a field whose parts differ: bound apart, or `figma.mixed`, which hashes as no value. */
@@ -48,8 +48,9 @@ async function receiptAndReported(
   for (const field of Object.keys(BOUND_BY_PARTS)) if (APART.includes(receipt[field])) receipt[field] = '';
   const fields = Object.keys(receipt).filter((field) => receipt[field] !== '');
   const read = async (names: string[]) => {
-    const reported = receiptOf(await reportedOf(node, names, Object.keys(receipt)));
-    const orphaned = await orphanedOf(stamp.bound, receipt, reported);
+    const values = await reportedOf(node, names, Object.keys(receipt));
+    const reported = receiptOf(values);
+    const orphaned = [...(await orphanedOf(stamp.bound, receipt, reported)), ...(await alphaTwiceOf(receipt, values))];
     return { receipt, reported, ...(orphaned.length > 0 ? { orphaned } : {}) };
   };
   if (node.type !== 'INSTANCE') return read(fields);
