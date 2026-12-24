@@ -1,7 +1,7 @@
 # The Rulebook — agreed rules & exceptions
 
 _Project:_ `@toghen/figma`
-_Last updated:_ 2026-10-22
+_Last updated:_ 2026-12-24
 
 ## Rules
 
@@ -71,7 +71,7 @@ _Last updated:_ 2026-10-22
 
 ### R8 — Two states, and they look different
 - **Spot:** the Load pane; and, with nothing loaded, the tabs of the panes that
-  need a document (Sync, Tokens, Selection).
+  need a document (Sync, Tokens, Apply).
 - **What it's for:** getting a design system into view: what it is made of, the
   files it reads and how they combine.
 - **Limit:** with nothing loaded, show one way in and nothing else. Inert
@@ -165,7 +165,7 @@ _Last updated:_ 2026-10-22
 > A builder asked to break a rule; the sign-off allowed it.
 > If it's made general, update the rule above instead of leaving it here.
 
-### The status bar carries two controls — *pending sign-off*
+### The status bar carries two controls
 - **Spot:** the status bar.
 - **What it's for:** the plugin's own condition, plus the two things that are
   about the plugin itself rather than the design system: the command line's
@@ -178,10 +178,21 @@ _Last updated:_ 2026-10-22
   so putting them in a pane would make that pane own something it is not about
   (R3), and the status bar is the one region always on screen. The map's own
   row for the status bar had said "nothing more" than busy or failed; this
-  widens it, which is why it waits for sign-off.
+  widens it, signed off by the maintainer on 24 December 2026.
+
+### The checkbox that allows breaking steps sits under the rows it permits
+- **Spot:** the result surface, under the last breaking row of a build plan the
+  Build pane asked for.
+- **What it's for:** letting that plan's Execute take the steps that break
+  instances.
+- **Limit:** that checkbox and nothing else, and only under a build plan with a
+  breaking row that can be executed from there. It starts off with each plan.
+- **Reason:** R3 would put it in the pane. What it permits is the rows above it
+  and no lasting setting, and a permission is given where what it permits is
+  read (R10). Signed off by the maintainer on 24 December 2026.
 
 ### Not exceptions, checked
-- **The Selection pane's one-click Bind** acts from a standing picture, which
+- **The Apply pane's one-click Bind** acts from a standing picture, which
   R15 allows as long as what the command produces goes to the result surface.
   It does: the Bind plans the one binding, the plan replaces what the surface
   showed, and its Execute follows and reports there too.
