@@ -2234,3 +2234,25 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 - **An instance that follows a property and is swapped by hand in one member of a set** is not seen in FigCraft: the property's default stays, and the receipt holds the property. `--overwrite-drift` leaves it too. Nor is one that an earlier run left on the last component after a new default.
 - **The line for a library the lock holds nothing for** sends its reader to the Build pane, which a run into FigCraft has not: there a run without `--dry-run` writes the entry.
+
+## Built: the screen follows its rulebook, and its words can be read (24 December 2026)
+
+**Status:** built. Rulings 22a, 23a and 24a of [the rulings of 23 December 2026](https://codeberg.org/Toghen/house), the screen's part. The colours of 24a are `@toghen/ui`'s.
+
+**22a. The code follows the rulebook.**
+
+- **A drifted token counts once (R14).** Its row counted under *skip* and under *drifted*. It now counts under *drifted* alone, and still reads `SKIP`. The engines' summary and the command line's line are as they were: there `drifted` is a part of `skips`, printed once as such.
+- **The picture of the tokens survives a run (R15).** `OPERATION_COMPLETE` cleared it. It now stays, and the Tokens pane looks again only when it is in front. Its time is said in the two places that drew its dots without one, Sync's label row and Apply's counts, and in the drift popover. The layer counts and an open popover are still cleared: a count carries no time (R11).
+- **A load still clears it.** The picture compares one document with the file. So a sync from the command line, which loads the document first, still loses it.
+
+**23a. Three sign-offs in the rulebook.** The status bar's two controls are signed off. The checkbox that allows breaking steps is an exception of its own, under the rows it permits. *Selection* is *Apply* in R8's spot and in *Not exceptions, checked*. No code changed. This closes *Not changed, needing sign-off* in *Built: the Apply pane (22 October 2026)*.
+
+**24a. Contrast, the screen's two rules.** No faint grey reaches 4.5 on a tint in dark and stays apart from the labels' grey. So a problem row's short reason takes the labels' grey, and a token's detail in its row takes the sunken ground it has as a panel.
+
+- **Decided in the build:** the detail's ground reaches the row's edges, over the row's padding. With the padding of the plan alone it was a box inside the tinted row, its words against the box's left edge.
+
+**Two rows for what a style sync will do.** `RENAME_STYLE` and `DELETE_STYLE` are drawn as a variable's rename and removal are.
+
+**What changes for a user.** The *skip* count is lower where something drifted. After a run the dots may be older than the file, and say so.
+
+**Measured** in the preview page with headless Chromium, at 460 × 720, 320 × 600 and 980 × 620, light and dark: the fixture's plan went from `22 skip · 2 drifted` to `20 skip · 2 drifted`; after a run behind another pane the three times are drawn, and no pane runs sideways. **Not measured:** the look in Figma's own window; the contrast with `@toghen/ui`'s new colours, which these two rules do not need but the rest of the screen does.

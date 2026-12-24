@@ -5,7 +5,7 @@
 > Status: open · real problem · fixed · fine as-is.
 
 _Project:_ `@toghen/figma`
-_Last updated:_ 2026-12-23
+_Last updated:_ 2026-12-24
 
 Status, read today: a row marked *fixed* was found as a real problem and has since been met, by the fix its note names or by the rule it became; rows 41, 42, 45, 48, 49 and 50 are still *open*.
 
@@ -117,6 +117,14 @@ Eleventh pass: 2026-10-24, while a plan's skips were counted by cause.
 | # | Where | What I smelled (principle) | Strength | Status | Note |
 |---|---|---|---|---|---|
 | 53 | Result surface, a sync plan | The variable plan drew one `SKIP` row per style token (*style-type (handled in style sync phase)*), and the style plan one per variable token: rows that recorded nothing that happened in that plan, most of a large document's skips, and the same token counted in both plans (R14) | strong | fixed | Closed under R14 on 24 October 2026: each plan lists only the tokens it is for, so the Plan shows fewer `SKIP` rows. The footer's `skipped` after a run also counted the plan's warnings and notes, one count under two names; it counts skips, failed prerequisites and cancellations now |
+
+Twelfth pass: 2026-12-24, while the code was brought back to the rulebook.
+
+| # | Where | What I smelled (principle) | Strength | Status | Note |
+|---|---|---|---|---|---|
+| 54 | Result surface, a sync plan's chips | Four drifted tokens beside two unchanged ones read `6 skip · 4 drifted`: a drifted row counted under both chips (R14) | medium | fixed | A chip counts a row once: `2 skip · 4 drifted`. The row still reads `SKIP` |
+| 55 | Tokens, Sync and Apply, after a run | Any run wiped the picture of the tokens, so every dot went back to *not looked* though somebody had looked (R15) | medium | fixed | The picture stays, and says when it was taken wherever it is drawn. The Tokens pane looks again after a run only when it is in front |
+| 56 | A problem's reason, and a token's detail in its row | Faint words on a tinted ground, amber, red or the blue of the chosen row, where no faint grey can be read | medium | fixed | The reason is written in the labels' grey, and the detail has the ground it has as a panel |
 
 ## Rethink candidates from the second pass
 
