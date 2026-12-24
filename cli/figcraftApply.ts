@@ -53,7 +53,7 @@ import {
   variantFor,
   type Updated,
 } from '../main/components/update.js';
-import { reportedBy, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
+import { isNative, reportedBy, SLOT_LIMITS, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
 import { splitKey } from './figcraftLibrary.js';
 
@@ -811,16 +811,17 @@ const wireCommands = (batch: Batch, build: Build): void => {
 };
 
 /**
- * A slot property's description and settings, kept on the set beside its stamp. FigCraft's slots hold no description;
- * from 0.21.0 they hold the settings, which Toghen does not write there.
+ * A slot property's description and settings, kept on the set beside its stamp: FigCraft's slots hold no description,
+ * and before 0.21.0 no settings. `native` says that FigCraft took the settings.
  */
-function slotRecord(batch: Batch, set: Ref, spec: SetSpec): void {
+function slotRecord(batch: Batch, set: Ref, spec: SetSpec, native = false): void {
   const slots: Unreported['slots'] = {};
   for (const property of spec.properties) {
     if (property.type !== 'SLOT') continue;
     slots[property.name] = {
       ...(property.description !== undefined ? { description: property.description } : {}),
       ...(property.slotSettings ? { slotSettings: property.slotSettings as Record<string, number | boolean> } : {}),
+      ...(native ? { native } : {}),
     };
   }
   if (Object.keys(slots).length > 0)
@@ -954,6 +955,33 @@ export function figcraftWriter(to: Target) {
       }
     },
   };
+
+  /** Whether this FigCraft takes a slot's limits, as 0.21.0 does: one that refused them is not asked again in the run. */
+  let limits = true;
+  /**
+   * The settings of a set's slots, all five of each, so one the file dropped goes back to FigCraft's default. In a batch
+   * of their own, since a FigCraft that does not take them refuses the whole batch (measured 24 December 2026, 0.20.0),
+   * and the record then holds them alone.
+   */
+  const limitSlots = async (set: number, spec: SetSpec): Promise<void> => {
+    if (!limits) return;
+    const batch = new Batch();
+    for (const property of spec.properties) {
+      if (property.type !== 'SLOT') continue;
+      const { minChildren = 0, maxChildren = 0, ...flags } = property.slotSettings ?? {};
+      const given: Record<string, number | boolean> = { minChildren, maxChildren, ...flags };
+      const settings = Object.entries(SLOT_LIMITS).map(([name, limit]) => [limit, given[name] ?? false]);
+      batch.add('component.editProperty', { id: set, name: property.name, ...Object.fromEntries(settings) });
+    }
+    slotRecord(batch, set, spec, true);
+    try {
+      await target.batch(`Limit the slots of ${spec.name}`, batch.commands);
+    } catch (error) {
+      if (!/unknown parameters? .*`minItems`/.test((error as Error).message)) throw error;
+      limits = false;
+    }
+  };
+
   /** A component set that does not exist yet: every member, combined, named, given its properties and wired, in one batch. */
   async function createSet(step: Extract<Step, { kind: 'CREATE_SET' }>, resolved: Resolved): Promise<Applied> {
     const build = buildOf(resolved, step.component);
@@ -990,6 +1018,8 @@ export function figcraftWriter(to: Target) {
       made.map(({ ref, layer, is }) => ({ id: idOf(results, ref), layer, is: is ?? {} })),
       'Toghen stamps',
     );
+    if (step.component.properties.some((property) => property.type === 'SLOT' && property.slotSettings))
+      await limitSlots(setId, step.component);
     return {
       setId: String(setId),
       created: step.members.map((member) => member.name),
@@ -1127,7 +1157,16 @@ export function figcraftWriter(to: Target) {
       }
     };
 
-    const plan = [...steps];
+    /** Whether a step frees a place in a slot of an instance, which may hold no more than it does: a layer nothing is taken out of. */
+    const frees = (step: Step): boolean => {
+      if (step.kind !== 'DELETE_LAYER' || scene.byId(step.nodeId)?.parent?.type !== 'SLOT') return false;
+      const inside = new Set(idsIn(Number(step.nodeId)).map(String));
+      return !steps.some(
+        (other) =>
+          (other.kind === 'MOVE_LAYER' && inside.has(other.nodeId)) || (other.kind === 'REPLACE_LAYER' && inside.has(other.nodeId)),
+      );
+    };
+    const plan = artboard ? [...steps.filter(frees), ...steps.filter((step) => !frees(step))] : [...steps];
     /**
      * After an instance on an artboard took another component or variant: its slots are found again, and what filled one
      * it no longer has went with it. The layers the file still wants are made again where the file has them, in place of
@@ -1162,6 +1201,20 @@ export function figcraftWriter(to: Target) {
             .filter(([, { type }]) => type === 'SLOT')
             .map(([name]) => name),
     );
+    // A slot's limits are written where a step changes them, or makes a slot or a member; and once into a set that an
+    // earlier Toghen built, or an earlier FigCraft held, whose record alone has them.
+    const slotted = spec.properties.flatMap((property) => (property.type === 'SLOT' && property.slotSettings ? [property.name] : []));
+    const limitsMissing =
+      !artboard &&
+      (steps.some((step) => step.kind === 'EDIT_PROPERTY' && step.changes.includes('slotSettings')) ||
+        (slotted.length > 0 &&
+          (steps.some(
+            (step) =>
+              step.kind === 'CREATE_MEMBER' ||
+              (step.kind === 'EDIT_PROPERTY' && step.property.type === 'SLOT') ||
+              ((step.kind === 'CREATE_LAYER' || step.kind === 'REPLACE_LAYER') && step.layer.kind === 'SLOT'),
+          ) ||
+            slotted.some((name) => !isNative((root as unknown as ComponentSetNode).componentPropertyDefinitions[name])))));
     let createdMembers = false;
     const foreign = artboard ? [] : foreignIn(root as unknown as ComponentSetNode);
     const write = async (step: Step): Promise<void> => {
@@ -1298,10 +1351,6 @@ export function figcraftWriter(to: Target) {
           if (parent === undefined)
             throw new Error(`"${step.member}": the parent "${keyName(step.parent)}" of "${step.layer.address}" does not exist`);
           const made: Array<{ ref: Ref; layer: Layer }> = [];
-          const ref = createCommands(batch, build, step.layer, parent, made);
-          if (step.layer.kind === 'SLOT' && !artboard) slotRecord(batch, Number(rootId), spec);
-          const index = indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined);
-          batch.add('node.reorder', { id: ref, index });
           // What was inside the old layer comes along where the new kind holds it; else what the file still wants of it
           // waits beside the new layer, unless a step has moved it out already.
           const old = step.kind === 'REPLACE_LAYER' ? scene.byId(step.nodeId) : undefined;
@@ -1310,11 +1359,25 @@ export function figcraftWriter(to: Target) {
           if (step.kind === 'REPLACE_LAYER') {
             const inside = new Set(idsIn(Number(step.nodeId)));
             stays = holds ? [...childrenOf(Number(step.nodeId))] : (step.rescue ?? []).map(Number).filter((id) => inside.has(id));
-            if (stays.length > 0) reparent(batch, stays, holds ? ref : parent);
-            for (const id of stays) takeOut(id);
+          }
+          const deleteOld = (): void => {
+            if (step.kind !== 'REPLACE_LAYER') return;
             batch.add('edit.delete', { ids: [Number(step.nodeId)] });
             goes(step.nodeId);
+          };
+          // A slot of an instance may hold no more than it does: the old layer goes first, with nothing of it to keep.
+          const first = artboard && stays.length === 0 && old?.parent?.type === 'SLOT';
+          if (first) {
+            deleteOld();
+            takeOut(Number(old!.id));
           }
+          const ref = createCommands(batch, build, step.layer, parent, made);
+          if (step.layer.kind === 'SLOT' && !artboard) slotRecord(batch, Number(rootId), spec);
+          const index = indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined);
+          batch.add('node.reorder', { id: ref, index });
+          if (stays.length > 0) reparent(batch, stays, holds ? ref : parent);
+          for (const id of stays) takeOut(id);
+          if (!first) deleteOld();
           slotsMade(batch, build, held);
           wireCommands(batch, build);
           const results = await send(`${step.kind === 'CREATE_LAYER' ? 'Add' : 'Replace'} ${step.layer.address}`, batch);
@@ -1432,6 +1495,7 @@ export function figcraftWriter(to: Target) {
     await orStampWhatItWrote(
       async () => {
         for (const step of plan) await write(step);
+        if (limitsMissing) await limitSlots(Number(rootId), spec);
         // The file's description, over whatever the set has: one FigCraft does not report (0.20.0) is written each run.
         if (artboard || spec.description === undefined || (root as unknown as ComponentSetNode).description === spec.description) return;
         const batch = new Batch();

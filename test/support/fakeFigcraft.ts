@@ -84,7 +84,7 @@ export interface FakeFigcraft {
   lists: number;
   /** A command the fake refuses, for a test of a run that fails partway. */
   refuse?: string;
-  /** Answers as 0.20.0 does, which does not report a set's description; else as 0.21.0. */
+  /** Answers as 0.20.0 does, which does not report a set's description and takes no limits for a slot; else as 0.21.0. */
   old?: true;
   /** Called after every request, for a test that moves tabs between them. */
   afterRequest?: () => void;
@@ -337,6 +337,28 @@ const newId = (f: File): number => {
   return f.nextNode++;
 };
 
+/** What `component.editProperty` takes of a slot's limits (0.21.0). */
+const LIMITS = ['minItems', 'maxItems', 'preferredOnly', 'showEmpty', 'fillItems'];
+
+/**
+ * Refuses a layer that a slot of an instance does not hold, by the limits of its property (measured 24 December 2026,
+ * 0.21.0): the slot of a main takes any, and one that is over its limit already keeps what it has.
+ */
+function admits(f: File, slot: Layer, coming: Layer[]): void {
+  const holder = slot.slot === undefined ? undefined : ancestorsOf(f, slot.id).find((above) => above.type === 'INSTANCE');
+  const property = holder && layer(f, holder.mainComponent).componentPropertyDefinitions?.[slot.slot!];
+  const { maxItems, preferredOnly } = property?.settings ?? {};
+  const arriving = coming.filter((node) => !(slot.children ?? []).includes(node));
+  if (preferredOnly)
+    for (const { type, name, mainComponent } of arriving) {
+      const set = type === 'INSTANCE' ? ancestorsOf(f, mainComponent).at(-1)?.id : undefined;
+      if (type !== 'INSTANCE' || ![mainComponent, set].some((id) => property.preferred.includes(id)))
+        throw new Error(`"${name}" can't go into the slot "${slot.name}": it only takes instances of its preferred components`);
+    }
+  if (maxItems && arriving.length > 0 && (slot.children ?? []).length + arriving.length > maxItems)
+    throw new Error(`the slot "${slot.name}" holds at most ${maxItems} layer${maxItems === 1 ? '' : 's'}`);
+}
+
 /** Puts a new layer in its parent, or on the page shown. */
 function place(f: File, node: Layer, parent: number | undefined): void {
   if (parent === undefined) {
@@ -344,6 +366,7 @@ function place(f: File, node: Layer, parent: number | undefined): void {
     (page.children ??= []).push(node);
   } else {
     const into = layer(f, parent);
+    admits(f, into, [node]);
     (into.children ??= []).push(node);
     // A slot of an instance that holds something is one of its overrides (measured 23 December 2026).
     if (into.slot !== undefined && ancestorsOf(f, into.id).some((above) => above.type === 'INSTANCE')) into.overrides = ['slot'];
@@ -767,12 +790,13 @@ export async function startFakeFigcraft(
   const run = (command: string, params: Record<string, any>): unknown => {
     const f = tab();
     if (command === fake.refuse) throw new Error(`refused ${command}`);
-    const takes = PARAMETERS[command];
-    if (!takes) throw new Error(`unknown command ${command}`);
-    const unknown = Object.keys(params).find((key) => key !== 'id' && key !== 'ids' && !takes.includes(key));
-    if (unknown)
+    const known = PARAMETERS[command];
+    if (!known) throw new Error(`unknown command ${command}`);
+    const takes = command === 'component.editProperty' && !fake.old ? [...known, ...LIMITS] : known;
+    const unknown = Object.keys(params).filter((key) => key !== 'id' && key !== 'ids' && !takes.includes(key));
+    if (unknown.length > 0)
       throw new Error(
-        `invalid parameters for \`${command}\`: unknown parameter \`${unknown}\` (it takes ${takes.length > 0 ? takes.join(', ') : 'none'})`,
+        `invalid parameters for \`${command}\`: unknown parameter${unknown.length > 1 ? 's' : ''} ${unknown.map((key) => `\`${key}\``).join(', ')} (it takes ${takes.length > 0 ? takes.join(', ') : 'none'})`,
       );
     switch (command) {
       case 'doc.list':
@@ -1144,6 +1168,11 @@ export async function startFakeFigcraft(
             for (const { node } of walk(member.children ?? []))
               if (node.propertyReferences?.characters === name) setProps(node, { characters: params.default });
           if (params.preferred !== undefined && definitions[name]) definitions[name].preferred = params.preferred;
+          // Only what is not the default is listed (measured 24 December 2026, 0.21.0).
+          const { settings: were, ...definition } = definitions[name] ?? {};
+          const settings = { ...were, ...Object.fromEntries(Object.entries(params).filter(([key]) => LIMITS.includes(key))) };
+          for (const key of LIMITS) if (!settings[key]) delete settings[key];
+          if (definitions[name]) definitions[name] = { ...definition, ...(Object.keys(settings).length > 0 ? { settings } : {}) };
           member.componentPropertyDefinitions = definitions;
         }
         return { ok: true };
@@ -1190,6 +1219,7 @@ export async function startFakeFigcraft(
         const slot = at.slot !== undefined ? at : [...walk(at.children ?? [])].find(({ node }) => node.slot === params.slot)?.node;
         if (!slot) throw new Error(`no slot ${params.slot}`);
         const node = instanceOf(f, layer(f, params.component));
+        admits(f, slot, [node]);
         (slot.children ??= []).splice(params.index ?? slot.children.length, 0, node);
         slot.overrides = ['slot'];
         return { id: node.id, slot: slot.id };
@@ -1263,6 +1293,7 @@ export async function startFakeFigcraft(
         for (const id of params.ids) layer(f, id);
         const moving = allLayers(f).flatMap(({ node }) => (params.ids.includes(node.id) ? [node] : []));
         const into = layer(f, params.parent);
+        admits(f, into, moving);
         // Each keeps its place and its turn on the canvas, not in its parent (measured 23 December 2026, 0.20.0 and 0.21.0).
         for (const node of moving) {
           const { x, y, turn } = onCanvas(f, node);

@@ -617,7 +617,7 @@ FRAME Sheet layoutMode=VERTICAL {
       assert.equal(holder.children!.find((node) => node.name === 'Mark')!.exposedInstance, true);
       const set = named(fake, 'COMPONENT_SET', 'Holder');
       assert.deepEqual(JSON.parse(set.pluginData!['toghen.unreported']).slots, {
-        Content: { description: 'What the holder holds.', slotSettings: { minChildren: 0 } },
+        Content: { description: 'What the holder holds.', slotSettings: { minChildren: 0 }, native: true },
       });
 
       // The artboard's instance holds an Icon in its slot, stamped there by Toghen.
@@ -1899,6 +1899,116 @@ FRAME Holder layoutMode=VERTICAL {
       await sendFiles(fake, files('Chip'));
       assert.deepEqual(shows(fake, 'Inner'), usual(fake, 'Chip', true, 'Mark'));
       assert.match(await sendFiles(fake, files('Chip')), /Holder: 0 steps/);
+    } finally {
+      await fake.close();
+    }
+  });
+});
+
+describe('the limits of a slot in FigCraft', () => {
+  const tray = (limits: string, tones = '') => ({
+    'tray.component.kdl': `component Tray
+properties {
+${tones && `    VARIANT Tone ${tones}\n`}    SLOT Body ${limits}
+}
+FRAME Tray layoutMode=VERTICAL {
+    SLOT Body layoutMode=VERTICAL
+}
+`,
+  });
+  const board = (...inside: string[]) => ({
+    'board.artboard.kdl': `artboard Board
+FRAME Board layoutMode=VERTICAL {
+    INSTANCE One component=Tray {
+        slot Body {
+            ${inside.join('\n            ')}
+        }
+    }
+}
+`,
+  });
+  const text = (name: string) => `TEXT ${name} characters=(literal)"${name}"`;
+  const members = (fake: FakeFigcraft) => named(fake, 'COMPONENT_SET', 'Tray').children!;
+  const limitsOf = (fake: FakeFigcraft) => members(fake).map((member) => member.componentPropertyDefinitions.Body.settings);
+  const recordOf = (fake: FakeFigcraft) => JSON.parse(named(fake, 'COMPONENT_SET', 'Tray').pluginData!['toghen.unreported']).slots.Body;
+
+  it('are written, changed, dropped and given to a new member, and a second run plans nothing', async () => {
+    const fake = await startFakeFigcraft();
+    const settles = async (limits: string, tones?: string) => {
+      await sendFiles(fake, tray(limits, tones), '--allow-breaking');
+      const found = limitsOf(fake);
+      assert.match(await sendFiles(fake, tray(limits, tones)), /Tray: 0 steps/, limits);
+      return found;
+    };
+    try {
+      const all = 'minChildren=1 maxChildren=3 allowPreferredValuesOnly=#true stretchChildOnInsert=#true displayEmptyByDefault=#true';
+      assert.deepEqual(await settles(all), [{ minItems: 1, maxItems: 3, preferredOnly: true, fillItems: true, showEmpty: true }]);
+      assert.deepEqual(await settles('maxChildren=2'), [{ maxItems: 2 }]);
+      assert.deepEqual(await settles('maxChildren=2', 'soft loud'), [{ maxItems: 2 }, { maxItems: 2 }]);
+      assert.deepEqual(await settles('minChildren=0 stretchChildOnInsert=#false', 'soft loud'), [undefined, undefined]);
+      assert.deepEqual(await settles('', 'soft loud'), [undefined, undefined]);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('stay in Toghen’s data where FigCraft takes none, which a run asks once', async () => {
+    const fake = await startFakeFigcraft();
+    fake.old = true;
+    try {
+      await sendFiles(fake, tray('maxChildren=2'));
+      assert.deepEqual([limitsOf(fake), recordOf(fake)], [[undefined], { slotSettings: { maxChildren: 2 } }]);
+      const other = { 'plate.component.kdl': tray('maxChildren=2')['tray.component.kdl'].replaceAll('Tray', 'Plate') };
+      await sendFiles(fake, { ...tray('maxChildren=2'), ...other });
+      const from = fake.labels.length;
+      assert.match(await sendFiles(fake, { ...tray('maxChildren=2'), ...other }), /Tray: 0 steps[\s\S]*Plate: 0 steps/);
+      assert.equal(fake.labels.slice(from).filter((label) => label.startsWith('Limit')).length, 1);
+
+      // The file opened in a FigCraft that takes them, its limits go in at the next run.
+      delete fake.old;
+      assert.match(await sendFiles(fake, tray('maxChildren=2')), /Tray: 0 steps/);
+      assert.deepEqual([limitsOf(fake), recordOf(fake)], [[{ maxItems: 2 }], { slotSettings: { maxChildren: 2 }, native: true }]);
+      const settled = fake.labels.length;
+      await sendFiles(fake, tray('maxChildren=2'));
+      assert.deepEqual(
+        fake.labels.slice(settled).filter((label) => label.startsWith('Limit')),
+        [],
+      );
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('are the file’s again after a person changed them', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      await sendFiles(fake, tray('maxChildren=2'));
+      const hand = async (settings: Record<string, unknown> | undefined) => {
+        const definition = members(fake)[0].componentPropertyDefinitions.Body;
+        if (settings) definition.settings = settings;
+        else delete definition.settings;
+        assert.doesNotMatch(await sendFiles(fake, tray('maxChildren=2')), /Tray: 0 steps/);
+        assert.deepEqual(limitsOf(fake), [{ maxItems: 2 }]);
+      };
+      await hand({ maxItems: 5, showEmpty: true });
+      await hand(undefined);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('let a full slot change what it holds', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (...inside: string[]) => ({ ...tray('maxChildren=1'), ...board(...inside) });
+    const held = () => named(fake, 'INSTANCE', 'One').children![0].children!.map((node) => `${node.type} ${node.name}`);
+    try {
+      await sendFiles(fake, files(text('First')));
+      await sendFiles(fake, files(text('Second')), '--allow-breaking');
+      assert.deepEqual(held(), ['TEXT Second']);
+      await sendFiles(fake, files('FRAME Second'), '--allow-breaking');
+      assert.deepEqual(held(), ['FRAME Second']);
+      assert.match(await sendFiles(fake, files('FRAME Second')), /Board: 0 steps/);
+      await assert.rejects(sendFiles(fake, files('FRAME Second', text('Third'))), /the slot "Body" holds at most 1 layer/);
     } finally {
       await fake.close();
     }
