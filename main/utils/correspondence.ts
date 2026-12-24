@@ -486,6 +486,28 @@ export function skippedTokens(args: Omit<CompareTokenArgs, 'token'>): ReadonlySe
   return skipped;
 }
 
+/**
+ * Whether a stamp names a token of the document that the plan writes no variable for though it should, so that what an
+ * earlier sync wrote for it stays: a token that is refused or skipped, a part folded into one, or a link of either's
+ * chain (`<token>~<modifier>`). A style's token is not one: whether it is built is the style plan's to say.
+ */
+export function unwritten(args: Omit<CompareTokenArgs, 'token'>): (key: string) => boolean {
+  const { sum } = args;
+  return (key) => {
+    const token = tokenOfKey(sum, key);
+    if (!token || token.routing.kind === 'style') return false;
+    return token.routing.kind !== 'variable' || skippedTokens(args).has(token.path);
+  };
+}
+
+/** The token a stamp's key is for: its own path, that of a part folded into it, or either with a link's modifiers after `~`. */
+export function tokenOfKey(sum: Sum, key: string): SumToken | undefined {
+  for (let path = key; ; path = path.slice(0, path.lastIndexOf('~'))) {
+    const token = sum.tokenByPath.get(sum.partsOf.get(path) ?? path);
+    if (token || !path.includes('~')) return token;
+  }
+}
+
 /* ─── The Inspector's view: what is ─── */
 
 export interface StateDescription {

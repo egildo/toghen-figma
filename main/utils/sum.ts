@@ -136,6 +136,8 @@ export interface Sum {
   tokens: SumToken[];
   tokenByPath: Map<string, SumToken>;
   variableByKey: Map<string, SumVariable>;
+  /** The tokens of parts a fold took into another token's variable, which have none of their own: that token's path, by theirs. */
+  partsOf: ReadonlyMap<string, string>;
   /** How each component's parts are laid out: which axes folded, and why the others did not. */
   layouts: ComponentFold[];
   /** What the variables have to say apart from a token's refusal: of their purposes, and of a computed value a context changes. */
@@ -367,7 +369,7 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
     for (const variable of token.variables) variableByKey.set(variable.key, variable);
   }
 
-  return { dsName, collections, tokens: folded.tokens, tokenByPath, variableByKey, layouts: folds.components, warnings };
+  return { dsName, collections, tokens: folded.tokens, tokenByPath, variableByKey, partsOf, layouts: folds.components, warnings };
 }
 
 /**
@@ -621,7 +623,15 @@ function buildToken(
     let cell: SumCell | undefined;
     if (wholeTarget(raw) !== undefined) {
       const value = resolved();
-      cell = { kind: 'reference', to: `${dsName}.${wholeTarget(raw)}`, value, ...(refused === undefined ? {} : { refused }) };
+      const to = `${dsName}.${wholeTarget(raw)}`;
+      // lib refuses a reference to a token with no value in a context, but for the one an inherited token is (`$extends`).
+      if (value === undefined && refused === undefined) {
+        const where = at.modifier === undefined ? 'at the defaults' : `in ${at.modifier}=${at.context}`;
+        throw new Error(
+          `"${path}" refers to "${to}", which has no value ${where}, and a hole is not filled or guessed, so it is not written.`,
+        );
+      }
+      cell = { kind: 'reference', to, value, ...(refused === undefined ? {} : { refused }) };
     } else if (holdsReference(raw)) {
       const value = resolved();
       if (refused !== undefined) cell = { kind: 'value', value, refused };

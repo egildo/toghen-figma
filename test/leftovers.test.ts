@@ -213,6 +213,39 @@ describe('what no token has any more', () => {
     assert.deepEqual(await listed(documentOf('Demo', broken)), []);
   });
 
+  const parts = { $extensions: { 'com.toghen': { css: { parts: { mood: { alert: '[data-mood=alert]' } } } } } };
+  const tag = (fill: object, alert: object = color(0.8, 0.2, 0.2)) => ({ tag: { fill, alert: { fill: alert } } });
+
+  it('is not a part, or a chain’s link, of a token that is refused or skipped: neither has another variable to go to', async () => {
+    createFigmaMock().install();
+    const night = { ui: { tag: { fill: { $value: srgb(0.1, 0.1, 0.1) } } }, ink: { $value: srgb(1, 1, 1) } };
+    const ink = color(0, 0, 0);
+    // Without the vocabulary each part is a variable of its own; `ink` has a value in `theme` alone.
+    await sync(documentOf('Demo', { ui: tag(color(0.9, 0.9, 0.9)), ink }, night));
+
+    const wrong = { $extensions: { 'com.toghen': { figma: { scopes: ['NOT_A_SCOPE'] } } } };
+    const refused = { ui: { ...parts, ...tag({ ...color(0.9, 0.9, 0.9), ...wrong }) }, ink };
+    assert.deepEqual(await listed(documentOf('Demo', refused, night)), [], 'its rest is refused');
+    const skipped = { ui: { ...parts, ...tag({ $type: 'color', $value: 'currentColor' }) }, ink };
+    assert.deepEqual(await listed(documentOf('Demo', skipped, { ink: night.ink })), [], 'its rest cannot be written');
+  });
+
+  it('is not the old variable of a token that is a style now and cannot be built, nor the old style of one that is refused', async () => {
+    const mock = createFigmaMock().install();
+    await sync(documentOf('Demo', { gap: size(8), pad: shadow(2), fx: shadow(4) }));
+    const unbuilt = { ...shadow(2), $value: { ...shadow(2).$value, color: 'currentColor' } };
+    const refused = { $type: 'number', $value: 40, $extensions: { 'com.toghen': { figma: { scopes: ['OPACITY'] } } } };
+    const next = documentOf('Demo', { gap: unbuilt, pad: refused, fx: { $type: 'color', $value: 'currentColor' } });
+
+    assert.deepEqual(await listed(next), []);
+    await run(await prune(next, { prune: 'remove' }));
+    assert.deepEqual(names(mock), ['fx', 'gap', 'pad']);
+
+    // Once it can be written, the old one goes.
+    const fixed = documentOf('Demo', { gap: shadow(2), pad: { ...refused, $value: 0.4 }, fx: shadow(4) });
+    assert.equal((await listed(fixed)).length, 2);
+  });
+
   it('is not a style whose token only a context that is not the default defines', async () => {
     createFigmaMock().install();
     await sync(documentOf('Demo', all, {}));

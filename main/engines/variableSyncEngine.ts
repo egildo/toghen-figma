@@ -1,6 +1,6 @@
 import type { Resolver } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
-import { countSkipsByCause, type Operation, type SkipCounts, type SyncPlan } from '../../shared/operations.js';
+import { countSkipsByCause, type Operation, type SkipCause, type SkipCounts, type SyncPlan } from '../../shared/operations.js';
 import { indexFigmaCollections, type FigmaCollectionIndex, type IndexedVariable } from '../utils/figmaCollectionIndex.js';
 import { flatMap } from '../utils/lists.js';
 import {
@@ -8,7 +8,9 @@ import {
   describeRouting,
   driftedModes as driftedModesOf,
   staleModes as staleModesOf,
+  tokenOfKey,
   unwritableCells,
+  unwritten,
 } from '../utils/correspondence.js';
 import { builtEarlier, closedBecause, standingOf, type CollectionStanding } from '../utils/standing.js';
 import { MAX_MODES } from '../utils/resolverModes.js';
@@ -16,6 +18,7 @@ import { layoutSaid } from '../utils/folds.js';
 import { hasScopes } from '../utils/purpose.js';
 import { movesOf } from '../utils/moves.js';
 import { keepsNoStamp } from '../components/stamp.js';
+import { StyleSyncEngine } from './styleSyncEngine.js';
 import { buildSum, type Sum, type SumCollection } from '../utils/sum.js';
 import { leftOverNote, looksLikeBase, takenFromOthers } from '../utils/syncState.js';
 
@@ -111,27 +114,28 @@ function codeSyntaxOperation(variableId: string, value: string, path: string): O
  * is one whose token was deleted or became a style, and also one of a part that is now a mode, of a chain's link the
  * chain lost, and of a token only a context Figma does not get defines: nothing writes them any more.
  *
- * Not one of a token that is in the document and refused, which keeps what it has; nor one another token takes by its
- * name (`adopted`); nor one in a collection nothing may be written to; nor a person's copy, which the index leaves out.
+ * Not one of a token that is in the document and refused or skipped, which keeps what it has (`unwritten`, and
+ * `unbuilt`, the tokens the style plan skips); nor one another token takes by its name (`adopted`); nor one in a
+ * collection nothing may be written to; nor a person's copy, which the index leaves out.
  */
-function leftOver(
+async function leftOver(
   sum: Sum,
   standing: ReadonlyMap<string, CollectionStanding>,
   figmaIndex: FigmaCollectionIndex,
   adopted: ReadonlySet<string>,
-): IndexedVariable[] {
-  const withheld = sum.tokens.filter(({ routing }) => routing.kind !== 'variable' && routing.kind !== 'style').map(({ path }) => path);
+  unbuilt: () => Promise<ReadonlySet<string>>,
+): Promise<IndexedVariable[]> {
+  const kept = unwritten({ sum, standing, figmaIndex });
   const closed = ({ variableCollectionId }: IndexedVariable): boolean => {
     const home = standing.get(figmaIndex.byId[variableCollectionId]?.name);
     return home !== undefined && closedBecause(home) !== undefined;
   };
-  return flatMap(Object.entries(figmaIndex.variablesByToken), ([key, stamped]) =>
-    !key.startsWith(`${sum.dsName}.`) ||
-    sum.variableByKey.has(key) ||
-    // A chain's link is keyed `<token>~<modifier>`.
-    withheld.some((path) => key === path || key.startsWith(`${path}~`))
-      ? []
-      : stamped.filter((variable) => !adopted.has(variable.id) && !closed(variable)),
+  const left = Object.entries(figmaIndex.variablesByToken).filter(
+    ([key]) => key.startsWith(`${sum.dsName}.`) && !sum.variableByKey.has(key) && !kept(key),
+  );
+  const skipped = left.some(([key]) => tokenOfKey(sum, key)?.routing.kind === 'style') ? await unbuilt() : new Set<string>();
+  return flatMap(left, ([key, stamped]) =>
+    skipped.has(tokenOfKey(sum, key)?.path ?? '') ? [] : stamped.filter((variable) => !adopted.has(variable.id) && !closed(variable)),
   );
 }
 
@@ -312,7 +316,11 @@ export class VariableSyncEngine {
       for (const { link } of variables) if (link.action === 'use' && link.adopted) adopted.add(link.variableId);
     }
 
-    const left = leftOver(sum, standing, figmaIndex, adopted);
+    const left = await leftOver(sum, standing, figmaIndex, adopted, async () => {
+      const { operations: ofStyles } = await new StyleSyncEngine().buildPlan(resolver, conversionMap, collectionName);
+      const causes: (SkipCause | undefined)[] = ['cannot-build', 'no-font', 'refused-routing'];
+      return new Set(flatMap(ofStyles, (op) => (op.kind === 'SKIP' && causes.includes(op.cause) ? [op.path] : [])));
+    });
     const removals = flatMap(left, (variable): Operation[] => {
       const copies = figmaIndex.copies.filter(({ of }) => of.id === variable.id).map(({ copy }) => copy);
       const from = figmaIndex.byId[variable.variableCollectionId]?.name ?? '';

@@ -9,7 +9,7 @@ import { flatMap } from '../utils/lists.js';
 import { isPlainObject } from '../utils/shardedData.js';
 import { editedFields, localStyles, reportOf, type StyleKind } from '../utils/tokenStamps.js';
 import { toEffectStyleProps, toPaintStyleProps, toTextStyleProps } from '../utils/figmaStyleAdapter.js';
-import { ownerOf, skippedTokens } from '../utils/correspondence.js';
+import { ownerOf, skippedTokens, unwritten } from '../utils/correspondence.js';
 import { figmaCollectionNameFor, resolveSumModes, snapshotModes, type SnapshotToken } from '../utils/resolverModes.js';
 import { closedBecause, standingOf } from '../utils/standing.js';
 import { buildSum } from '../utils/sum.js';
@@ -406,6 +406,8 @@ export class StyleSyncEngine {
     /** The styles the plan takes by their names, and those of them it writes, by the token their stamps name until then. */
     const adopted = new Set<string>();
     const taken: { token: string }[] = [];
+    /** The tokens the plan builds no style for: what an earlier sync wrote for one, of another kind, stays. */
+    const skipped = new Set<string>();
 
     for (const [path, token] of snapshot.pathToToken) {
       const route = conversionMap[token.type];
@@ -444,6 +446,7 @@ export class StyleSyncEngine {
           cause: 'refused-routing',
           reported: true,
         });
+        skipped.add(path);
         continue;
       }
 
@@ -487,6 +490,7 @@ export class StyleSyncEngine {
           path,
           cause: 'cannot-build',
         });
+        skipped.add(path);
         continue;
       }
 
@@ -504,6 +508,7 @@ export class StyleSyncEngine {
         const choice = chooseFamily(stack, props.fontStyle as string, listed, weight);
         if (!choice) {
           operations.push({ kind: 'SKIP', reason: noFamilyReason(path, stack), path, cause: 'no-font', reported: true });
+          skipped.add(path);
           continue;
         }
         props.fontStyle = choice.style;
@@ -600,16 +605,18 @@ export class StyleSyncEngine {
     }
 
     // As a variable is left over (`variableSyncEngine.ts`): no token of the default mode has a style of this kind. One whose
-    // token only another context defines is not: the token is there. A document with no token says nothing: a mistake, more often than a wish.
+    // token only another context defines is not: the token is there. Nor is one whose token is skipped here, or by the variable plan. A document with no token says nothing: a mistake, more often than a wish.
     const isStyleOf = (token: string, styleType: StyleKind): boolean => {
       const held = snapshot.pathToToken.get(token);
       return held ? conversionMap[held.type]?.styleType === styleType : sum.tokenByPath.has(token);
     };
+    const kept = unwritten({ sum, standing, figmaIndex });
     const left =
       sum.tokens.length === 0
         ? []
         : styleIndex.ours.filter(
-            ({ style, styleType, token }) => token.startsWith(document) && !adopted.has(style.id) && !isStyleOf(token, styleType),
+            ({ style, styleType, token }) =>
+              token.startsWith(document) && !adopted.has(style.id) && !isStyleOf(token, styleType) && !skipped.has(token) && !kept(token),
           );
     const removals = flatMap(left, ({ style, styleType, token }): Operation[] => {
       const copies = styleIndex.copies.filter(({ of }) => of.id === style.id).map(({ copy }) => copy);

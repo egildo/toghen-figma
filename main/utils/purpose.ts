@@ -107,6 +107,12 @@ export function sameScopes(a: readonly VariableScope[], b: readonly VariableScop
   return left.size === right.size && [...left].every((scope) => right.has(scope));
 }
 
+/** The key a token is named by: its last, or for a group's own token (`$root`) the group's. */
+const keyOf = (refPath: string): string => {
+  const keys = refPath.split('.');
+  return keys[keys.length - 1] === '$root' ? (keys[keys.length - 2] ?? '') : keys[keys.length - 1];
+};
+
 /** The two scopes a percentage fills: a layer's opacity and a paint's. */
 const isOpacity = (scope: string): boolean => scope === 'OPACITY' || scope === 'COLOR_OPACITY';
 
@@ -241,13 +247,13 @@ export function assignPurposes(input: PurposeInput): string[] {
         );
         result = { scopes: [], opacity: false, source: 'declaration' };
       } else if (checked.scopes.length === 0) {
-        const named = scopesOfKey(refPath.slice(refPath.lastIndexOf('.') + 1))?.filter((scope) => suits(type, scope)) ?? [];
+        const named = scopesOfKey(keyOf(refPath))?.filter((scope) => suits(type, scope)) ?? [];
         result = { scopes: [], opacity: named.includes('OPACITY'), source: 'declaration', hidden: true, named: named.length > 0 };
       } else {
         result = { scopes: checked.scopes, opacity: checked.scopes.some(isOpacity), source: 'declaration' };
       }
     } else {
-      const named = scopesOfKey(refPath.slice(refPath.lastIndexOf('.') + 1))?.filter((scope) => suits(type, scope));
+      const named = scopesOfKey(keyOf(refPath))?.filter((scope) => suits(type, scope));
       if (named && named.length > 0) result = { scopes: named, opacity: named.includes('OPACITY'), source: 'name' };
     }
     own.set(token.path, result);
