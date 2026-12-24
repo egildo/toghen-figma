@@ -40,19 +40,11 @@ import {
   type AppliedArtboard,
 } from '../main/components/apply.js';
 import { effectsOf, gradientPaint, layoutGridOf, literalBlur, plannedValueLines, withAlias } from '../main/components/fieldWriter.js';
-import { stampReceipts, type Written } from '../main/components/receipt.js';
+import { definitionsOf, stampReceipts, type Written } from '../main/components/receipt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
 import { isOwn, stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
-import {
-  definitionsOf,
-  givenOn,
-  keepsChildren,
-  orStampWhatItWrote,
-  staleDefaults,
-  variantFor,
-  type Updated,
-} from '../main/components/update.js';
+import { givenOn, keepsChildren, orStampWhatItWrote, staleDefaults, variantFor, type Updated } from '../main/components/update.js';
 import { isNative, reportedBy, SLOT_LIMITS, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
 import { splitKey } from './figcraftLibrary.js';

@@ -1840,7 +1840,9 @@ FRAME ${name} layoutMode=HORIZONTAL {
       shows(fake, 'One').Label = 'Mine';
       await sendFiles(fake, { ...parts(), ...board() });
       assert.equal(shows(fake, 'One').Label, 'Mine');
-      await sendFiles(fake, { ...parts(), ...board('Badge', 'set Label="Badge"') });
+      const same = { ...parts(), ...board('Badge', 'set Label="Badge"') };
+      await sendFiles(fake, same);
+      assert.match(await sendFiles(fake, same), /Board: 0 steps/, 'a text that is also the component’s name is a text');
       await sendFiles(fake, { ...parts(), ...board('Chip', 'set Label="Badge"') });
       assert.equal(shows(fake, 'One').Label, 'Badge', 'the file gives it');
     } finally {
