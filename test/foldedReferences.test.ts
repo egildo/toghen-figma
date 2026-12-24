@@ -147,10 +147,11 @@ describe('a reference to a part that is folded away', () => {
       button: BUTTON,
       chip: { bg: color('{button.bg}'), hover: { bg: color('{chip.bg}') }, pressed: { bg: color('{button.bg}') } },
       room: { bg: color(srgb(0, 1, 1)), hover: { bg: color('{chip.pressed.bg}') } },
+      tab: { bg: color('{tab.hover.bg}'), hover: { bg: color('{blue}') } },
     });
     const plan = await sync(document);
     assert.deepEqual(warnings(plan), []);
-    heldAgainstLib(mock, document, ['chip.bg', 'chip.hover.bg', 'chip.pressed.bg', 'room.bg', 'room.hover.bg']);
+    heldAgainstLib(mock, document, ['chip.bg', 'chip.hover.bg', 'chip.pressed.bg', 'room.bg', 'room.hover.bg', 'tab.bg', 'tab.hover.bg']);
     assert.deepEqual(writes(await sync(document)), []);
   });
 

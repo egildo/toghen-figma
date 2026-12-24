@@ -2439,3 +2439,28 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 ## Found in review: the plugin's screen (24 December 2026)
 
 **Fixed: what a plan removes is one row (R14).** A plan that may break holds a `BREAKING` row and the step that removes, and the screen drew both: one style with no token read `2 breaking` after `sync --prune --dry-run`, and a removed mode or a moved variable did the same with `--allow-breaking`. The plan's rows now leave out `DELETE_MODE`, `DELETE_VARIABLE` and `DELETE_STYLE`. The sentence beside each says it, and one that failed still has its own row. The plans and the command line are as they were.
+
+## Found in review: folded parts, inherited styles, and a renamed document (24 December 2026)
+
+**Status:** fixed, not released. Found where rulings 3, 16, 17 and 38 of the same day meet.
+
+- **A reference to a folded part follows it.** `small.hover.bg = {button.hover.bg}`, which `$extends` now writes for every inherited part, got the default context's value in every context, because the part it names has no variable. It is now an alias of the token that part ends at, or that part's value. So are a plain token's reference and a shadow's colour, in a style and on a layer.
+- **A part that refers to another component's rest gets that rest**, not the part that rest shows in the same mode.
+- **A style given by a whole reference has its source's bindings**, an inherited one too. It had none, and stayed at the default context.
+- **A reference written as a value says where it is wrong**: the warning names the contexts that give another value, or one that cannot be computed.
+- **A skip gives lib's reason in the document's names.** It showed the ones lib uses inside, `resolved.…` and mode `default`.
+- **A component file stopped by a name in two collections says the way out** where another document wrote one of the two in a base collection: `--collection "<old name>"`, if it is the same document renamed. *Not chosen:* to take the old collection over without being asked. A second document that shares token names looks the same, and that is a question for Egildo.
+
+**Breaks:** the first sync rewrites the values above, and binds the styles. It needs no `--allow-breaking`. A tool that matches the text of these warnings and skips must be changed.
+
+**Measured** headless with `figcraft-cli` 0.21.0 and 0.20.0: nine synthetic documents, each built by 0.2.1 and by the version before this fix, synced once with this one, and again. The first run needed no flag and called nothing changed by hand; the second planned nothing. In the five whose variables were held against lib, every value was right in every context, bar the parts of the `variant` axis, which that script does not read. A renamed document with a component went through the message and `--collection` to a run with nothing to do. On the tests' stand-in, 1465 random documents were held against lib: 465 wrong values with no warning before, 30 now.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Noticed, not fixed:**
+
+- **A rest reached through a token that is only a reference to it** still shows its parts: `room.hover.bg = {link.bg}`, `link.bg = {button.bg}` shows the button's `hover`, with no warning. The 30 are these.
+- **A component with no `hover` part whose rest refers to the button's** shows the button's `hover` in that mode.
+- **A shadow layer in a list that is itself a whole reference** (`["{a}", …]`) was not looked at.
+
+**Closes:** the *Not covered* line of the parts fold on a rest that refers to one of its own parts; and, as far as the message goes, the *Noticed, not fixed* line on a document given another name, in the entry on a renamed style, above.

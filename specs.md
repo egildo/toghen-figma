@@ -351,7 +351,7 @@ Only whole-value references on variable-routed tokens are handled here. A member
 
 ### A member becomes a binding
 
-The second reader of `referencesOf()`. `snapshotModes()` records, per path and mode, `memberOf`: each member that is one whole, non-interpolated reference, keyed by its address (the member's place in the composite: `'fontSize'`, `'0.color'`) and naming the target's lookup path. The StyleSyncEngine turns those it can into `bindings` on `CREATE_STYLE` and `UPDATE_STYLE`, beside the `props`, which still carry every resolved value. A bound field follows its variable, and so follows the variable's modes, which a style on its own cannot.
+The second reader of `referencesOf()`. `snapshotModes()` records, per path and mode, `memberOf`: each member that is one whole, non-interpolated reference, keyed by its address (the member's place in the composite: `'fontSize'`, `'0.color'`) and naming the target's lookup path. A token that is one whole reference has the members of the token it ends at, so its style, an inherited one too, gets the same bindings. The StyleSyncEngine turns those it can into `bindings` on `CREATE_STYLE` and `UPDATE_STYLE`, beside the `props`, which still carry every resolved value. A bound field follows its variable, and so follows the variable's modes, which a style on its own cannot.
 
 | Style | Member | Figma field | Variable type | Bound when |
 |---|---|---|---|---|
@@ -1185,7 +1185,9 @@ Folded, `chip.hover.background` becomes the `hover` mode of the variable `ui/chi
 
 **4. The mock refuses an alias that loops.** `setValueForMode` in the test mock throws when the alias reaches the variable it is set on, itself included, through any mode. *Unmeasured:* Figma's exact message, and whether Figma follows every mode or only some; the mock follows every mode, which is the stricter reading. A test that wrote the old self-alias now fails.
 
-*Not covered.* A rest token that refers to one of its own parts (`chip.background = {ui.chip.hover.background}`) keeps today's behaviour: the value, with the warning that the part does not become a variable.
+**5. Any reference to a folded part follows it.** Rule 2 holds for every cell of every token: a part of another component, a rest that refers to one of its own parts, a plain token, a style's member. The way ends at a token with a variable, or at the part's value; a loop falls back to the rest. A rest reached beyond a part means the rest alone. Its variable shows its own parts in their modes, so the way goes on to what that rest is, or to the link `<token>~<modifier>` that holds it alone.
+
+*Not covered.* A mode whose part refers to a token that is itself only a reference to such a rest, `room.hover.bg = {link.bg}` with `link.bg = {button.bg}`, shows the button's `hover` and not its rest, with no warning. So does the `hover` of a component that has no `hover` part and whose rest refers to the button's.
 
 ### Three consumer needs on top of the model (*ruled and built 13 October 2026*)
 
