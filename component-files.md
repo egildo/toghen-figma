@@ -450,7 +450,7 @@ The members are the cartesian product of the `VARIANT` axes in declared order, t
 
 Each member is kdlet's evaluation of the document with that combination as its inputs, read as a tree of layers. The members' trees may differ in more than fields: a `when` may add a child layer, and a call under a guard may put a layer in another parent. The engine's diff reads a layer by address and takes care of both.
 
-A token reference resolves in Figma to the variable `tokenPathToVariableName(path)` names, the path without the collection segment with `/` between groups (`space/md`), looked for across every local collection; a `textStyle` to the text style of the same name. A name that matches nothing stops the run, and so does one found in two collections.
+A token reference resolves in Figma to the variable `tokenPathToVariableName(path)` names, the path without the collection segment with `/` between groups (`space/md`), looked for across every local collection; a `textStyle` to the text style of the same name. A name that matches nothing stops the run, and so does one found in two collections, not counting what the sync left in a collection the document no longer has.
 
 ## What is checked
 

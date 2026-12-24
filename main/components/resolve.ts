@@ -32,6 +32,7 @@ import { toEffectStyleProps, toFigmaLetterSpacing, toFigmaLineHeight, toPaintSty
 import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@toghen/lib';
 import { buildSum, type Sum } from '../utils/sum.js';
 import { keyIn, loadLock } from '../utils/lockStore.js';
+import { withoutAbandoned } from '../utils/moves.js';
 import type { Lock, LockedLibrary, Overrides } from '../../shared/protocol.js';
 import { styleTargetOf } from '../utils/styleTarget.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
@@ -471,7 +472,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         if (variable.variableCollectionId === collection.id && nameOf(variable) === name) found.push({ collection, variable });
       }
     }
-    return found;
+    return withoutAbandoned(path, found, sum, pendingVariables(path).length > 0);
   };
 
   // Two tokens can have one name in Figma (`s.a.b` and `s."a/b"`), and the sync writes only the first: what the name finds
@@ -1164,7 +1165,7 @@ export function coreAtDefaults(resolver = getState().resolver):
 }
 
 /** The sum of the loaded document, when there is one and it can be built: what each variable is for. */
-function sumOfLoadedDocument(): Sum | undefined {
+export function sumOfLoadedDocument(): Sum | undefined {
   const { resolver, conversionMap } = getState();
   if (!resolver) return undefined;
   try {

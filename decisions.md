@@ -2181,3 +2181,13 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A hand change of a frame's `layoutMode`** that makes a later change of the file impossible stops the run with Figma's error.
 - **An instance a person swapped**, where the file then sets a property their component lacks, stops the run each time.
 - **A layer moved back into its grid** is said to have kept a hand edit of its cell, once, though it takes the file's.
+
+## Fixed: what 0.2.0 left wrong (24 December 2026)
+
+**Status:** done, in 0.2.1.
+
+**Where it comes from.** A patch round on 0.2.0, the day it was published. Each fault was reproduced with a small document of its own before it was fixed.
+
+**Fixed:**
+
+- **A modifier, or the last part of an axis, can be taken out of a file already built.** Its collection is left on purpose, and each component file that names a token that lived there then stopped with *is ambiguous*, on every run. The lookup, and Apply's, now pass over what the sync wrote in a collection the document no longer has, where the token has its own variable. Two collections that both count are refused as before, a person's among them.

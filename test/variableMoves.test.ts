@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from './support/figmaMock.js';
 import { LOAD_DOCUMENT } from '../main/handlers/loadDocument.js';
 import { oneFile } from './support/oneFile.js';
+import { PLAN_APPLY } from '../main/handlers/planApply.js';
 import { PLAN_VARIABLE_SYNC } from '../main/handlers/planVariableSync.js';
 import { EXECUTE_VARIABLE_SYNC } from '../main/handlers/executeVariableSync.js';
 import { getState } from '../main/runtimeState.js';
@@ -329,6 +330,120 @@ describe('a collection the document no longer names', () => {
     assert.deepEqual(breaking(operations), []);
     assert.ok(!operations.some((op) => op.kind === 'DELETE_VARIABLE'));
     assert.deepEqual(where(mock, 'checkbox/background').sort(), ['Demo', 'state']);
+  });
+
+  const box = (token: string): Desired => {
+    const file = readComponentFile(`component Box\nFRAME Box layoutMode=VERTICAL {\n    fills "{${token}}"\n}\n`);
+    return JSON.parse(JSON.stringify({ component: file.component, members: file.members })) as Desired;
+  };
+  /** A document with nothing but the base, as `document('base')` is once both modifiers are taken out of it. */
+  const withoutModifiers = (): string => {
+    const gone = JSON.parse(document('base'));
+    gone.modifiers = {};
+    gone.resolutionOrder = [{ $ref: '#/sets/base' }];
+    return JSON.stringify(gone);
+  };
+  const parts = (withAlert: boolean): string =>
+    JSON.stringify({
+      version: '2025-11-01',
+      name: 'Demo',
+      sets: {
+        base: {
+          sources: [
+            {
+              ui: {
+                $extensions: { 'com.toghen': { css: { parts: { mood: { alert: '[data-mood=alert]' } } } } },
+                tag: { surface: color(0.9, 0.9, 0.9), ...(withAlert ? { alert: { surface: color(0.8, 0.2, 0.2) } } : {}) },
+              },
+            },
+          ],
+        },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }],
+    });
+  const fillOfBox = (): unknown => {
+    const set = figma.currentPage.children.find((node) => node.name === 'Box') as ComponentSetNode;
+    return ((set.children[0] as ComponentNode).fills as SolidPaint[])[0].boundVariables?.color?.id;
+  };
+
+  for (const [what, before, after, token, name, left] of [
+    ['its modifier is gone', document('state'), withoutModifiers(), 'checkbox.background', 'checkbox/background', 'state'],
+    ['the last part of its axis is gone', parts(true), parts(false), 'ui.tag.surface', 'ui/tag/surface', 'mood'],
+  ]) {
+    it(`does not make a name ambiguous when ${what}: a component takes the variable the token has now`, async () => {
+      const mock = createFigmaMock().install();
+      await sync(before);
+
+      await LOAD_DOCUMENT(oneFile(after));
+      await PLAN_VARIABLE_SYNC({});
+      const pending = pendingNames(
+        plan(),
+        mock.collections().map((c) => ({ id: c.id, name: c.name })),
+      );
+      const dry = await run(box(token), { dryRun: true, pending });
+      assert.deepEqual(dry.pending, [`token {${token}} (line 3): the variable sync would create "${name}"`]);
+
+      await EXECUTE_VARIABLE_SYNC();
+      assert.deepEqual(where(mock, name).sort(), ['Demo', left].sort(), 'both are in the file');
+      await run(box(token), {});
+      assert.equal(fillOfBox(), mock.variable('Demo', name)!.id);
+
+      figma.createFrame();
+      await PLAN_APPLY({ tokens: token, field: 'fills', scope: 'page', kinds: ['frames'] });
+      assert.deepEqual(
+        plan().map((op) => (op.kind === 'APPLY_TOKEN' ? op.variableId : op)),
+        [mock.variable('Demo', name)!.id],
+        'and Apply takes the same one',
+      );
+    });
+  }
+
+  it('gives way to a base collection synced under another name', async () => {
+    const mock = createFigmaMock().install();
+    await LOAD_DOCUMENT(oneFile(document('state')));
+    await PLAN_VARIABLE_SYNC({ collectionName: 'Other' });
+    await EXECUTE_VARIABLE_SYNC();
+    await LOAD_DOCUMENT(oneFile(withoutModifiers()));
+    await PLAN_VARIABLE_SYNC({ collectionName: 'Other' });
+    await EXECUTE_VARIABLE_SYNC();
+
+    await run(box('checkbox.background'), {});
+    assert.equal(fillOfBox(), mock.variable('Other', 'checkbox/background')!.id);
+  });
+
+  it('is still counted where the token has no variable of its own yet, beside one a person made', async () => {
+    createFigmaMock()
+      .withCollection('Mine', ['default'])
+      .withVariable('Mine', 'checkbox/background', 'COLOR', { default: rgba(0.1, 0.2, 0.3) })
+      .install();
+    await sync(document('state'));
+    await LOAD_DOCUMENT(oneFile(withoutModifiers()));
+
+    await assert.rejects(
+      run(box('checkbox.background'), {}),
+      /is ambiguous, it matches Mine: "checkbox\/background"; state: "checkbox\/background"/,
+    );
+  });
+
+  it('leaves the refusal where a person’s collection, or a base under another name, holds the name too', async () => {
+    const mock = createFigmaMock()
+      .withCollection('Mine', ['default'])
+      .withVariable('Mine', 'checkbox/background', 'COLOR', { default: rgba(0.1, 0.2, 0.3) })
+      .install();
+    await sync(document('state'));
+    await sync(withoutModifiers());
+    await assert.rejects(
+      run(box('checkbox.background'), {}),
+      /is ambiguous, it matches Mine: "checkbox\/background"; Demo: "checkbox\/background";/,
+    );
+
+    mock.variable('Mine', 'checkbox/background')!.remove();
+    await PLAN_VARIABLE_SYNC({ collectionName: 'Other' });
+    await EXECUTE_VARIABLE_SYNC();
+    await assert.rejects(
+      run(box('checkbox.background'), {}),
+      /is ambiguous, it matches Demo: "checkbox\/background"; Other: "checkbox\/background";/,
+    );
   });
 });
 

@@ -18,6 +18,7 @@
  * old variable, by the name a person gave it: the variable is that token's from there on, and the engine leaves it.
  */
 
+import { getStamp, isOwn } from '../components/stamp.js';
 import type { FigmaCollectionIndex } from './figmaCollectionIndex.js';
 import { closedBecause, type CollectionStanding } from './standing.js';
 import type { Sum } from './sum.js';
@@ -65,4 +66,34 @@ export function movesOf(
     }
   }
   return moves;
+}
+
+/**
+ * Of the variables a token's name finds, those a reader chooses from.
+ *
+ * A variable this document wrote for the token, in a collection the document no longer has (its modifier, or the last
+ * part of its axis, is gone), stays in the file on purpose. It is no second one of the name where the token's own is
+ * there, or `coming`. A collection whose one mode is `default` always counts: it may be the base, synced under another
+ * `--collection` name, which no component run is told.
+ */
+export function withoutAbandoned<T extends { collection: VariableCollection; variable: Variable }>(
+  path: string,
+  found: T[],
+  sum: Sum | undefined,
+  coming = false,
+): T[] {
+  if (!sum) return found;
+  const key = `${sum.dsName}.${path}`;
+  const written = ({ variable }: T): boolean => {
+    const stamp = getStamp(variable);
+    return stamp?.is.token === key && isOwn(variable, stamp);
+  };
+  const live = found.filter(
+    (each) =>
+      !written(each) ||
+      sum.collections.some(({ name }) => name === each.collection.name) ||
+      (each.collection.modes.length === 1 && each.collection.modes[0].name === 'default'),
+  );
+  const home = sum.tokenByPath.get(key)?.variables[0]?.collection;
+  return coming || live.some((each) => each.collection.name === home || written(each)) ? live : found;
 }

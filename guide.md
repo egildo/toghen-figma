@@ -255,7 +255,7 @@ Remove a context, say `dark` from `theme`, and its mode in Figma has nothing lef
 - **Execute** from the plugin's screen never deletes it; the mode stays until the command line takes it.
 - **The command line** stops a real run before writing anything and lists it, unless you pass `--allow-breaking`; with it, the mode is deleted after every other value is written.
 
-A modifier's **default** context is never deleted this way: Figma fixes a collection's default mode when it is created, so a removed default is reported and that collection is left alone. Removing a whole modifier leaves its collection in place, reported.
+A modifier's **default** context is never deleted this way: Figma fixes a collection's default mode when it is created, so a removed default is reported and that collection is left alone. Removing a whole modifier, or the last part of a folded axis, leaves its collection in place, reported. Its tokens get new variables in the collection the document now gives them, and component files and **Apply** take those. What someone bound to an old variable by hand stays bound to it; delete the collection in Figma once nothing uses it.
 
 ### A token that moves or goes
 
