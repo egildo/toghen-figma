@@ -38,7 +38,7 @@ import {
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { flatMap } from './lists.js';
 import { foldsOf, foldTokens, unfoldedFor, type ComponentFold } from './folds.js';
-import { figmaContexts, pathsInAnyMode, readToken, referrersOf, resolveSumModes } from './resolverModes.js';
+import { figmaContexts, pathsInAnyMode, readToken, referrersOf, resolveSumModes, type MultiModeResolution } from './resolverModes.js';
 import { linkVariableName, tokenPathToVariableName } from './tokenPath.js';
 import { assignPurposes, scopesIn, type Declared } from './purpose.js';
 
@@ -72,8 +72,11 @@ export type TokenRouting =
  * the target is not a variable, or is another variable type.
  */
 export type SumCell =
-  /** `refused`: the core's reason, where it cannot compute the value for the type; the cell cannot be written. */
-  | { kind: 'value'; value: unknown; refused?: string }
+  /**
+   * `refused`: the core's reason, where it cannot compute the value for the type; the cell cannot be written.
+   * `computed`: the value was made from other tokens' (`calc({gap.a} * 2)`), which no alias can follow.
+   */
+  | { kind: 'value'; value: unknown; refused?: string; computed?: true }
   | { kind: 'reference'; to: string; value?: unknown; refused?: string }
   /** The next link of a chain: always the same token, so always the same variable type. */
   | { kind: 'link'; to: string };
@@ -132,7 +135,7 @@ export interface Sum {
   variableByKey: Map<string, SumVariable>;
   /** How each component's parts are laid out: which axes folded, and why the others did not. */
   layouts: ComponentFold[];
-  /** What the purposes of the variables have to say apart from a token's refusal. */
+  /** What the variables have to say apart from a token's refusal: of their purposes, and of a computed value a context changes. */
   warnings: string[];
 }
 
@@ -353,12 +356,101 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
     for (const variable of token.variables) byName.set(nameOf(variable), token.path);
   }
 
+  // Asked of the tokens before the fold, so that a part it took in is named by its own path.
+  warnings.push(...computedElsewhere(resolver, ds, tokens, collections, modeOf));
+
   for (const token of folded.tokens) {
     tokenByPath.set(token.path, token);
     for (const variable of token.variables) variableByKey.set(variable.key, variable);
   }
 
   return { dsName, collections, tokens: folded.tokens, tokenByPath, variableByKey, layouts: folds.components, warnings };
+}
+
+/**
+ * A warning for each token whose computed value is another in a context it has no definition in. Such a value is written,
+ * where a reference becomes an alias and follows: the variable has no mode for that context, and shows what was computed
+ * with the modifier at its default. It names the nearest token on the way that the context itself gives another value, and
+ * says to write the token again in the context only where that gives the variable its value and leaves the CSS as it is.
+ */
+function computedElsewhere(
+  resolver: Resolver,
+  ds: MultiModeResolution['ds'],
+  tokens: readonly SumToken[],
+  collections: readonly SumCollection[],
+  modeOf: (cell: CellAt) => string | undefined,
+): string[] {
+  const valueIn = (path: string, input: ResolverInput): string | undefined => {
+    try {
+      return JSON.stringify(resolver.valueAt(referencePath(path), input));
+    } catch {
+      return undefined;
+    }
+  };
+  const linksOf = (path: string) => resolver.contextsOf(referencePath(path)).chains.$value?.links ?? [];
+  const sourceOf = (path: string, cell: CellAt, home: ResolverInput, modifier: string, context: string): string | undefined => {
+    const walked = [path];
+    for (const from of walked) {
+      for (const { to } of ds.referencesOf(from, modeOf(cell))) {
+        if (walked.includes(to)) continue;
+        const defined = linksOf(to).some((link) => link.modifier === modifier);
+        if (defined && valueIn(to, { ...home, [modifier]: context }) !== valueIn(to, home)) return to;
+        walked.push(to);
+      }
+    }
+    return undefined;
+  };
+  const modifiers = collections.filter((entry) => entry.modifier !== undefined);
+  const order = resolver.getModifiers('precedence').map(({ name }) => name);
+  return flatMap(tokens, (token) => {
+    /** The contexts, by the token that has another value there. */
+    const changed = new Map<string, Set<string>>();
+    /** Those of them where the token written again is the variable's value, and no other definition gives way to it. */
+    const open = new Set<string>();
+    if (token.routing.kind !== 'variable') return [];
+    /** The contexts that define the token, by their modifier: not one that only carries the base. */
+    const defined = new Map(
+      linksOf(token.path).map(({ modifier, steps }) => [
+        modifier,
+        Object.keys(steps).filter((context) => 'value' in steps[context] && !steps[context].base),
+      ]),
+    );
+    for (const { key, collection: home, cells } of token.variables) {
+      const [usual] = cells.keys();
+      for (const [mode, cell] of cells) {
+        if (cell.kind !== 'value' || !cell.computed) continue;
+        const at: CellAt = modifiers.some(({ name }) => name === home) ? { modifier: home, context: mode } : {};
+        const input: ResolverInput = at.modifier === undefined ? {} : { [home]: mode };
+        for (const { name: modifier, modes } of modifiers) {
+          if (modifier === home) continue;
+          const later = order.indexOf(modifier) > order.indexOf(home);
+          // Written in this modifier, the token takes no other definition's place, and none has its place at the defaults.
+          const free = modifiers.every(({ name, modes: [first] }) => {
+            const own = name === modifier ? [] : (defined.get(name) ?? []);
+            return own.length === 0 || (order.indexOf(name) > order.indexOf(modifier) && !own.includes(first));
+          });
+          for (const context of modes.slice(1)) {
+            // Shown there instead of this cell, or defined on both sides of a pair that is no collection's mode.
+            if (defined.get(modifier)?.includes(context) && (later || mode !== usual)) continue;
+            if (valueIn(key, { ...input, [modifier]: context }) === JSON.stringify(cell.value)) continue;
+            const source = sourceOf(token.path, mode === usual ? { modifier, context } : at, input, modifier, context);
+            if (!source) continue;
+            const name = `${modifier}=${context}`;
+            (changed.get(source) ?? changed.set(source, new Set()).get(source)!).add(name);
+            if (free && !defined.get(home)?.includes(mode)) open.add(name);
+          }
+        }
+      }
+    }
+    if (changed.size === 0) return [];
+    const sources = [...changed].map(([source, contexts]) => `"${source}", which has another value in ${[...contexts].join(', ')}`);
+    const every = [...changed.values()].every((contexts) => [...contexts].every((name) => open.has(name)));
+    const where = every ? 'each such context' : [...open].join(', ');
+    return [
+      `"${token.path}" is computed from ${sources.join(', and from ')}. The variable keeps the value computed at the defaults there` +
+        (open.size === 0 ? '.' : `; to give it its own, write "${referencePath(token.path)}" again in the tokens of ${where}.`),
+    ];
+  });
 }
 
 /** What a token's own definition says about its scopes: the list on its base, and the context that redefines it. */
@@ -533,7 +625,7 @@ function buildToken(
       const value = resolved();
       if (refused !== undefined) cell = { kind: 'value', value, refused };
       else if (value === undefined) throw new Error(`The value "${JSON.stringify(raw)}" cannot be resolved in ${JSON.stringify(input)}.`);
-      else cell = { kind: 'value', value };
+      else cell = { kind: 'value', value, computed: true };
     } else if (key?.key === undefined) {
       // A chain's value comes from lib in the shape it stores.
       return { kind: 'value', value: raw };

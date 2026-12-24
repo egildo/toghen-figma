@@ -106,10 +106,10 @@ const entryLabel = (entry: string | string[]): string => (typeof entry === 'stri
 /**
  * An entry that did not load, in a message: lib's line alone where it names a file of the entry already (`the entry
  * document "<path>" could not be read. …`, `the entry's token file "<path>" … is not JSON. …`), and after the entry's
- * label where it names no file.
+ * label where it names no file. The name lib asks for as an option of its own is the command's flag.
  */
 export const notLoaded = (entry: string | string[], error: unknown): string => {
-  const { message } = error as Error;
+  const message = (error as Error).message.replace(/ give options\.name\.$/, ' give --name.');
   return /^the entry(?: document|'s token file) "/.test(message) ? message : `${entryLabel(entry)}: ${message}`;
 };
 
@@ -391,6 +391,13 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
       return 1;
     }
   }
+  // In FigCraft a library the files use is a file, which a dry run does not open: its names are read through the lock.
+  if (args.figcraft !== undefined || args.figcraftFile !== undefined)
+    for (const use of args.uses ?? [])
+      if (!existsSync(resolve(io.cwd, use))) {
+        io.stderr(`--use ${use}: there is no file ${resolve(io.cwd, use)}; nothing was written\n`);
+        return 1;
+      }
 
   // 2. Wait for the plugin, or both with a library, or reach FigCraft, which needs no plugin.
   let bridge: Bridge;
@@ -454,25 +461,18 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
 
   const by = args.entry !== undefined || args.files.length > 0 ? 'build' : 'command line';
   try {
-    // FigCraft: each library the files use is enabled in the target, and its entry in the lock read again from the
-    // target's listing of it, before anything is resolved. A dry run does neither, and resolves through the lock as it is.
-    if (args.uses && (args.figcraft !== undefined || args.figcraftFile !== undefined) && !args.dryRun) {
-      const target = bridge as FigcraftBridge;
-      for (const use of args.uses) {
-        const path = resolve(io.cwd, use);
-        const entry = lockedFrom(await enable(target.control, target.pin, path, use, false, io), 'command line');
-        const written = await target.request({ type: 'LOCK_WRITE', payload: { library: libraryName(path), entry } }, ['LOCK']);
-        if (written.type === 'ERROR') throw new Error(`The lock in "${target.pin.tab.name}" was not written: ${written.payload.message}`);
-        io.stdout(`Using ${use}: the lock in "${target.pin.tab.name}" holds "${libraryName(path)}", ${counted(entry)}.\n`);
-      }
-    }
-    let built = await runSteps(args, source, components, inputs, bridge, io);
+    // What stops the build is printed here, so that what was not published, written or saved for it is said after.
+    const stopped = (error: Error): number => {
+      io.stderr(`${error.message}\n`);
+      return 1;
+    };
+    let built = await runSteps(args, source, components, inputs, bridge, io).catch(stopped);
     // FigCraft: the library is published and saved, then enabled in the target, its updates accepted and the lock
     // written, all before the target is saved.
     if (figcraft && args.library !== undefined) {
       if (built !== 0)
         io.stderr(`The library was not published and the lock in the target was not written: the build in the library did not complete.\n`);
-      else built = await finishFigcraftLibrary(args.library, figcraft, by, args.dryRun, io);
+      else built = await finishFigcraftLibrary(args.library, figcraft, by, args.dryRun, io).catch(stopped);
     }
     // A headless file is saved whole or not at all: a run that stopped partway, or wrote nothing, leaves it as it was.
     if (save && !args.dryRun) {
@@ -556,6 +556,19 @@ async function runSteps(
     if (response.type === 'ERROR') throw new Error(`${command.type}: ${response.payload.message}`);
     return response;
   };
+
+  // FigCraft: each library the files use is enabled in the target, and its entry in the lock read again from the
+  // target's listing of it, before anything is resolved. A dry run does neither, and resolves through the lock as it is.
+  if (args.uses && (args.figcraft !== undefined || args.figcraftFile !== undefined) && !args.dryRun) {
+    const target = bridge as FigcraftBridge;
+    for (const use of args.uses) {
+      const path = resolve(io.cwd, use);
+      const entry = lockedFrom(await enable(target.control, target.pin, path, use, false, io), 'command line');
+      const written = await target.request({ type: 'LOCK_WRITE', payload: { library: libraryName(path), entry } }, ['LOCK']);
+      if (written.type === 'ERROR') throw new Error(`The lock in "${target.pin.tab.name}" was not written: ${written.payload.message}`);
+      io.stdout(`Using ${use}: the lock in "${target.pin.tab.name}" holds "${libraryName(path)}", ${counted(entry)}.\n`);
+    }
+  }
 
   // 3. The design system, when there is one: the plugin answers a file's `(modifier)` axes and `tokens=` groups from it.
   // The files themselves travel, not the bundle: the plugin loads them as the screen's own pick is loaded, so the
@@ -734,9 +747,9 @@ async function runSteps(
       ['COMPONENT_RUN'],
     );
     if (response.type === 'ERROR') {
-      io.stderr(`${fileName}: was not ${args.dryRun ? 'planned' : 'built'}: ${response.payload.message.split('\n')[0]}\n`);
-      for (const problem of response.payload.problems ?? []) io.stderr(`  - ${problem}\n`);
-      if (!response.payload.problems) io.stderr(`  ${response.payload.message}\n`);
+      const [headline, ...rest] = response.payload.message.split('\n');
+      io.stderr(`${fileName}: was not ${args.dryRun ? 'planned' : 'built'}: ${headline}\n`);
+      for (const line of response.payload.problems?.map((problem) => `- ${problem}`) ?? rest) io.stderr(`  ${line}\n`);
       exit = 1;
     } else if (response.type === 'COMPONENT_RUN') {
       const { component: name, report } = response.payload;

@@ -93,6 +93,7 @@ describe('a component file that names a token with no variable', () => {
               solid: { $value: color([0, 0, 0]) },
               follow: { $value: 'currentColor' },
               led: { $value: '{ink.follow}' },
+              dimmed: { $value: 'color-mix(in srgb, {ink.follow} 5%, transparent)' },
               given: { $value: 'currentColor', $extensions: { 'com.toghen': { figma: { value: '{ink.solid}' } } } },
             },
             track: {
@@ -102,6 +103,18 @@ describe('a component file that names a token with no variable', () => {
             },
             pace: { $type: 'duration', $value: { value: 100, unit: 'ms' } },
             soft: px(4),
+            half: { $type: 'number', $value: '50%' },
+            sum: { $type: 'number', $value: 'calc(1 + 2)' },
+            many: { $type: 'number', $value: '{sum}' },
+            halo: { $type: 'shadow', $value: { ...shadow(4).$value, color: '{ink.follow}' } },
+            veil: {
+              $type: 'gradient',
+              $value: [
+                { color: '{ink.dimmed}', position: 0 },
+                { color: color([1, 1, 1]), position: 1 },
+              ],
+            },
+            label: { $type: 'typography', $value: { fontFamily: 'Inter', fontSize: '{sum}', fontWeight: 400 } },
             glow: { $type: 'shadow', $value: { ...shadow(4).$value, color: '{ink.solid}' } },
             ramp: {
               $type: 'gradient',
@@ -156,6 +169,40 @@ describe('a component file that names a token with no variable', () => {
     assert.match(
       check('TEXT Label fontSize="{pace}"').join(),
       /token \{pace\} is skipped by the sync: No Figma variable can hold a token of type "duration"\.$/,
+    );
+  });
+
+  it("is refused with the sync's reason for a value Figma cannot hold: one computed from such a colour, and a number written as text", () => {
+    const [error, ...rest] = check('strokes "{ink.dimmed}"');
+    assert.deepEqual(rest, []);
+    assert.match(
+      error ?? '',
+      /^card\.kdl:3:5 token \{ink\.dimmed\} is skipped by the sync: "Demo\.ink\.dimmed" cannot be written in Demo \/ default: .*currentColor has no value/,
+    );
+    for (const name of ['half', 'sum', 'many'])
+      assert.match(
+        check(`FRAME Dot opacity="{${name}}"`).join(),
+        new RegExp(
+          `token \\{${name}\\} is skipped by the sync: "Demo\\.${name}" cannot be written in Demo / default: Cannot convert value`,
+        ),
+      );
+    assert.match(
+      check('FRAME Dot cornerSmoothing="{half}"').join(),
+      /token \{half\} is skipped by the sync: "Demo\.half" cannot be written/,
+    );
+  });
+
+  it('is refused for a gradient, a shadow and a style Figma cannot take, by the fields that read them and by name', () => {
+    assert.deepEqual(check('effects "{halo}"', { halo: 'glow' }), [
+      'card.kdl:3:5 token {halo} is skipped by the sync: "Demo.halo" cannot be built in roomy: it holds currentColor, which Figma cannot hold.',
+    ]);
+    assert.deepEqual(check('FRAME Dot effectStyle="{halo}"'), [
+      'card.kdl:3:15 effect style {halo} is skipped by the sync: "Demo.halo" cannot be built in roomy: it holds currentColor, which Figma cannot hold.',
+    ]);
+    assert.match(check('fills "{veil}"').join(), /token \{veil\} is skipped by the sync: "Demo\.veil" cannot be built in roomy: /);
+    assert.match(
+      check('TEXT Label textStyle="{label}"').join(),
+      /text style \{label\} is skipped by the sync: "Demo\.label" cannot be built in roomy: /,
     );
   });
 

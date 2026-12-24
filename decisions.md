@@ -2181,3 +2181,56 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A hand change of a frame's `layoutMode`** that makes a later change of the file impossible stops the run with Figma's error.
 - **An instance a person swapped**, where the file then sets a property their component lacks, stops the run each time.
 - **A layer moved back into its grid** is said to have kept a hand edit of its cell, once, though it takes the file's.
+
+## Fixed: what 0.2.0 left wrong (24 December 2026)
+
+**Status:** done, in 0.2.1.
+
+**Where it comes from.** A patch round on 0.2.0, the day it was published. Each fault was reproduced with a small document of its own before it was fixed.
+
+**Fixed:**
+
+- **A modifier, or the last part of an axis, can be taken out of a file already built.** Its collection is left on purpose, and each component file that names a token that lived there then stopped with *is ambiguous*, on every run. The lookup, and Apply's, now pass over what the sync wrote in a collection the document no longer has, where the token has its own variable. Two collections that both count are refused as before, a person's among them.
+- **The warning for a collection left behind says that a part axis may be what is gone.** It named a modifier in every case: `(a modifier or a folded part axis of that name is gone)`. Nothing in the file tells the two apart.
+- **A style bound to a variable a person changed is unchanged.** The variable is kept as drift, the style shows its value, and the plan compared that value with the document's: the style was planned and written on every run, and nothing in the file moved. A field bound to the variable the document names is now compared by its binding alone. So a style is no longer written once more, with nothing changed, after a run that changed only the value of its variable.
+- **The check refuses every token the sync cannot write.** It read the reasons the sum gives, and passed a token whose value fails only when it is converted: a colour computed from a `currentColor` one, a number whose value is `50%` or `calc(1 + 2)`, a gradient, a shadow or a text style that holds such a value. The run then stopped on a name with no variable. The check now makes the plans' own comparison, with an empty file, and gives their reason.
+- **Token files with no common folder ask for `--name`.** The command printed lib's line, which asks for `options.name`, an argument of `load`.
+- **A computed value that a context changes is said.** `color-mix(in srgb, {bg.base} 80%, black)` over a `bg.base` that `theme=night` changes was written with the default's value alone, and nothing said that Figma had no value for `night` where the CSS has one. The plan now warns, once for each token. It says to write the token again only in the contexts where that gives the variable its value and leaves the CSS as it is. Where such a token should live is not decided here: it stays in the collection it had.
+
+**What the build found.**
+
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: an effect and a text style bound to variables show the values the variables are given, by hand or by the sync, with no write to the style. In Figma itself this was not measured; that a bound weight picks a face among the upright ones there is the plugin's rule from before.
+
+**Noticed, not fixed:**
+
+- **The conventions audit** still takes the first variable of a name it finds, one left in an abandoned collection included.
+- **A stroke style that is a keyword** (`dashed`) on `dashPattern` passes the check, and the run refuses it.
+
+## Fixed: what 0.2.0 left wrong in component runs and the command line (24 December 2026)
+
+**Status:** done, in 0.2.1.
+
+**Where it comes from.** The same patch round, on component and artboard runs, FigCraft and the command line. Each fault was reproduced with a file of its own before it was fixed.
+
+**Fixed:**
+
+- **An instance that takes its component from a property is relinked when that component is deleted and built again.** It reports the property whatever it shows, so nothing had changed for the run, and the instance kept a component that was gone, with `--overwrite-drift` too. The run now swaps it to the property's default, as it did one whose component the file names, in both targets. A file left so by an earlier run is put right by the next.
+- **An instance that follows a property keeps the variant the file gives it, in FigCraft.** With `set Size=large` beside `component=(property)Icon`, the variant was written through the property where the component has no other member: the default moved with it, the next run put it back, and the run after noted the variant as changed in Figma. A new default had the same end, and in a set of several members left the instance on the last component with nothing said. The run now takes the instance off the property to write it, and wires it again.
+- **A colour with alpha that 0.1.22 or earlier bound in FigCraft is painted with its alpha once.** The old file holds the alpha as the paint's opacity beside the variable, and nothing read it: the release before said it had to be set back by hand. The run now reads an opacity other than 1 beside a bound colour in FigCraft, takes back the one that is the colour's alpha at the default, and settles.
+- **An opacity set by hand beside a bound colour is drift in FigCraft.** It is kept and noted, and `--overwrite-drift` writes it over. This narrows ruling 8a (24 October 2026) to Figma: its reason was that the view reported the opacity times the variable's alpha, which depends on the mode, and since 0.2.0 the view reports the paint's own.
+- **A refusal with no list of problems is printed once.** The line that says a file was not built already holds it, and it was printed again below: FigCraft's, of a mode a library's collection does not have, among others.
+- **`--use` refuses a FigCraft library whose file is not there, at the start.** A dry run read its names through the target's lock and passed; the real run then stopped with `step 0: <path>: No such file or directory (os error 2)`. Both now stop before they reach FigCraft, and name the path.
+- **A run that finds no such name says that a library it declares is not in the lock yet.** The note, *library … is declared, and the lock holds nothing for it*, was dropped when a name did not resolve, which is when it says why: the first dry run with `--use`, where only a real run writes the entry. It now follows the names, in both targets.
+- **Every headless run that stops says that the file was not saved.** One stopped by an error rather than a refusal, a document that does not load or a library that does not open, printed the error alone, after `Writing into <path> headless`. Nothing was made: the file is written only at the end. A run with `--library` says as well what was not published and which lock was not written, in Figma too.
+
+**Decided in the build.** An old opacity and a person's leave the same stamp: the receipt holds the variable only, in 0.1.22 as now. What tells them apart is the value, within the byte FigCraft keeps a colour in. So a person's opacity equal to the colour's alpha is taken back without a note, and an old one is noted as drift when the colour's alpha changed since; `--overwrite-drift` settles that. *Not chosen:* to write every opacity back, which would undo a person's; to note every one, which would leave an old file wrong until someone passed the flag.
+
+**What the build found.**
+
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: `component.editProperty` with a new default moves the instances that show the old one, and none whose component is gone, nor one in a set of several members that shows another. Where the component has no other member it moves them all, and a component or a variant given to one of them is the new default.
+- In Figma itself nothing of this round was measured. A deleted component, by the typings, may still be what an instance answers with, and then has no parent: the run takes a component of the file with no parent for one that is gone.
+
+**Noticed, not fixed:**
+
+- **An instance that follows a property and is swapped by hand in one member of a set** is not seen in FigCraft: the property's default stays, and the receipt holds the property. `--overwrite-drift` leaves it too. Nor is one that an earlier run left on the last component after a new default.
+- **The line for a library the lock holds nothing for** sends its reader to the Build pane, which a run into FigCraft has not: there a run without `--dry-run` writes the entry.

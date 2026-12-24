@@ -6,7 +6,7 @@
 
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +65,7 @@ function library(fake: FakeFigcraft, name: string, collections: Record<string, s
   };
   libraryCommand({ disk: fake.disk, newId: () => 0, applyStyle: () => {} }, file, 'library.publish', {});
   fake.disk.set(path, JSON.parse(JSON.stringify(file)));
+  writeFileSync(path, '');
   return path;
 }
 
@@ -272,6 +273,7 @@ describe("a library collection's mode, into FigCraft", () => {
         result.stderr,
         /stage\.artboard\.kdl: was not built: .*the collection "tone" has no mode "loud"; this batch pinned a library collection's mode at modes tone=loud \(line 4\)/,
       );
+      assert.equal(result.stderr.match(/has no mode "loud"/g)?.length, 1, 'said once');
       assert.ok(!nodes(fake).some((node) => node.name === 'Stage'));
     } finally {
       await fake.close();

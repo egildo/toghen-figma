@@ -290,6 +290,16 @@ describe('an entry that does not load', () => {
     assert.equal(out.code, 1);
     assert.equal(out.stderr, 'tokens.resolver.json: $ref "#/nowhere" could not be resolved within the document.\n');
   });
+
+  it('asks for the flag, not the option of the core, where token files share no folder to take a name from', async () => {
+    const files = { ...given, '/a.tokens.json': '{}' };
+    const out = await check(['tokens.resolver.json', '/a.tokens.json', file], files);
+    assert.equal(out.code, 1);
+    assert.equal(
+      out.stderr,
+      'tokens.resolver.json, /a.tokens.json: the token files "/repo/tokens.resolver.json", "/a.tokens.json" share no folder to take a name from; give --name.\n',
+    );
+  });
 });
 
 describe("the plugin's check given a resolver", () => {

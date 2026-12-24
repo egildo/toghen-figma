@@ -207,7 +207,7 @@ export function placeInCells({ regrid }: Build, node: SceneNode, { row, column, 
   if (columnSpan !== 1) child.gridColumnSpan = columnSpan;
 }
 
-function componentOf(build: Build, value: Value | undefined, address: string): ComponentNode {
+export function componentOf(build: Build, value: Value | undefined, address: string): ComponentNode {
   if (value?.kind === 'plain' && typeof value.value === 'string') return build.resolved.component({ name: value.value });
   if (value?.kind === 'key') return build.resolved.component({ key: value.key });
   if (value?.kind === 'property') {

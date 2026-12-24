@@ -276,3 +276,36 @@ export async function orphanedOf(
   }
   return out;
 }
+
+/** A colour variable's alpha in its collection's default mode, through the variables it follows. */
+async function alphaAtDefault(id: string): Promise<number> {
+  const variable = await figma.variables.getVariableByIdAsync(id);
+  const collection = variable && (await figma.variables.getVariableCollectionByIdAsync(variable.variableCollectionId));
+  const value = variable?.valuesByMode[collection?.defaultModeId ?? ''] as VariableAlias | RGBA | undefined;
+  return value && 'id' in value ? alphaAtDefault(value.id) : (value?.a ?? 1);
+}
+
+/**
+ * The fields whose paints differ from the receipt only by an opacity beside a bound colour that is the colour's own alpha
+ * at the default: Toghen wrote it there in FigCraft up to 0.1.22, where the colour brings it (`reportedPaint`), so it is
+ * taken back. The stamp says nothing of it, so that same opacity set by hand is taken back too; any other is drift.
+ */
+export async function alphaTwiceOf(receipt: Record<string, string>, reported: Record<string, unknown>): Promise<string[]> {
+  const out: string[] = [];
+  for (const [field, paints] of Object.entries(reported)) {
+    if (FIELDS[field]?.token?.bind?.call !== 'paint' || !Array.isArray(paints)) continue;
+    let twice = false;
+    const once = await Promise.all(
+      (paints as Array<{ variable?: string; opacity?: number }>).map(async (paint) => {
+        const { variable, opacity } = paint;
+        // FigCraft keeps a colour in bytes.
+        if (variable === undefined || opacity === undefined || Math.abs(opacity - (await alphaAtDefault(variable))) >= 1 / 255)
+          return paint;
+        twice = true;
+        return { variable };
+      }),
+    );
+    if (twice && receiptOf({ [field]: once })[field] === receipt[field]) out.push(field);
+  }
+  return out;
+}

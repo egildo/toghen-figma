@@ -14,10 +14,12 @@ import type { GroupInfo, Laid } from '../../shared/components/model.js';
 import type { Operation } from '../../shared/operations.js';
 import type { ApplyKind, Command, Response } from '../../shared/protocol.js';
 import { applyKindOf, applyLayer, resolvedFor, valueLine } from '../components/fieldWriter.js';
-import { coreAtDefaults } from '../components/resolve.js';
+import { coreAtDefaults, sumOfLoadedDocument } from '../components/resolve.js';
 import { QueryEngine } from '../engines/queryEngine.js';
 import { getState, setState } from '../runtimeState.js';
 import { designSourceOf } from '../utils/designSource.js';
+import { flatMap } from '../utils/lists.js';
+import { withoutAbandoned } from '../utils/moves.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 
 type Payload = Extract<Command, { type: 'PLAN_APPLY' }>['payload'];
@@ -60,6 +62,8 @@ export async function PLAN_APPLY(payload: Payload): Promise<void> {
 
   // Each token is checked against each field once, however many layers it goes on.
   const variables = await figma.variables.getLocalVariablesAsync();
+  const collections = await figma.variables.getLocalVariableCollectionsAsync();
+  const sum = sumOfLoadedDocument();
   const checks = new Map<string, Check>();
   const check = (at: string, field: string): Check => {
     const key = `${at}\n${field}`;
@@ -85,7 +89,10 @@ export async function PLAN_APPLY(payload: Payload): Promise<void> {
         ? { atDefaults }
         : { problem: `token {${at}} on "${field}" is written as its value, and Figma cannot take its value` };
     const name = tokenPathToVariableName(at);
-    const named = variables.filter((variable) => variable.name === name);
+    const found = flatMap(collections, (collection) =>
+      variables.filter((v) => v.variableCollectionId === collection.id && v.name === name).map((variable) => ({ collection, variable })),
+    );
+    const named = withoutAbandoned(at, found, sum).map(({ variable }) => variable);
     if (named.length === 0)
       return { problem: `token {${at}} names no variable in this file: looked for "${name}"; run the variable sync first` };
     if (named.length > 1) return { problem: `token {${at}} is ambiguous, ${named.length} variables in this file are named "${name}"` };

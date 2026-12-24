@@ -19,11 +19,14 @@ import type { Blueprint, ComponentFile, Desired, Layer, Problem, RunOptions, Ste
 import type { CompactReport, StepSummary } from '../../shared/components/steps.js';
 import type { Overrides } from '../../shared/protocol.js';
 import { getState } from '../runtimeState.js';
-import { describeRouting } from '../utils/correspondence.js';
+import { buildStyleProps } from '../engines/styleSyncEngine.js';
+import { compareToken, describeRouting, unwritableCells } from '../utils/correspondence.js';
 import { designSourceOf } from '../utils/designSource.js';
 import { defaultTokenTypeMap } from '../../shared/tokenTypeMap.js';
 import { setUnfolded } from '../utils/folds.js';
-import { figmaCollectionNameFor, resolveSumModes } from '../utils/resolverModes.js';
+import type { FigmaCollectionIndex } from '../utils/figmaCollectionIndex.js';
+import { figmaCollectionNameFor, readToken, resolveSumModes } from '../utils/resolverModes.js';
+import { standingOf } from '../utils/standing.js';
 import { buildSum, type Sum } from '../utils/sum.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import { ComponentRunError } from './errors.js';
@@ -233,7 +236,7 @@ export function checkComponents(
   if (resolver) setUnfolded(resolver, unfold);
   if (!options.names || !resolver) return { errors: problems, warnings, components, artboards };
 
-  const { ds, dsCollectionName } = resolveSumModes(resolver);
+  const { ds, dsCollectionName, defaultMode } = resolveSumModes(resolver);
   const tokens = ds.getCollection(dsCollectionName) as Collection;
   // The variables the sync makes, as it makes them. A document the sum cannot be built from is the variable sync's to say.
   let sum: Sum | undefined;
@@ -260,16 +263,48 @@ export function checkComponents(
       return false;
     }
   };
+  // A field Figma cannot bind takes the token's value at the defaults. A stroke style that is a keyword has no dashes, which the run says.
+  const isTaken = (path: string): boolean => {
+    const answer = core?.valueOf(path);
+    return answer?.value !== undefined || answer?.type === 'strokeStyle';
+  };
   const never = (): boolean => false;
+  // A gradient, a shadow or a text style Figma cannot take, in the style plan's words: it is built from the value at the defaults.
+  const unbuilt = (path: string): string | undefined => {
+    const token = readToken(ds, `${dsCollectionName}.${path}`, defaultMode);
+    const styleType = token ? defaultTokenTypeMap[token.$type]?.styleType : undefined;
+    if (!token || !styleType) return undefined;
+    try {
+      if (token.refused !== undefined) throw new Error(token.refused);
+      buildStyleProps(token.$value, token.$type, styleType);
+      return undefined;
+    } catch (error) {
+      return `"${dsCollectionName}.${path}" cannot be built in ${defaultMode}: ${(error as Error).message}`;
+    }
+  };
+  // The plan of an empty file: no variable is there yet, so what is refused is refused for the token itself.
+  const figmaIndex: FigmaCollectionIndex = {
+    byName: {},
+    byId: {},
+    variableById: {},
+    variableByCollectionAndName: {},
+    variablesByToken: {},
+    copies: [],
+  };
+  const standing = sum && standingOf(sum, figmaIndex);
   // A token the sync skips has no variable: for its value, its type, or its name, which an earlier token has. A lookup by
   // name would find nothing, or the other's object.
   const skipped = (path: string): string | undefined => {
     const token = sum?.tokenByPath.get(`${sum.dsName}.${path}`);
-    if (!token || token.routing.kind === 'variable') return undefined;
+    if (!sum || !standing || !token) return undefined;
+    if (token.routing.kind === 'variable') {
+      const [cell] = unwritableCells(compareToken({ token, sum, standing, figmaIndex }));
+      return cell && `"${token.path}" cannot be written in ${cell.context}: ${cell.reason}`;
+    }
     if (token.routing.kind !== 'style') return describeRouting(token.routing);
     const name = tokenPathToVariableName(path);
-    const first = sum?.tokens.find((other) => other.type === token.type && tokenPathToVariableName(referencePath(other.path)) === name);
-    return first && first !== token ? `"${first.path}" is "${name}" too. Rename one of them.` : undefined;
+    const first = sum.tokens.find((other) => other.type === token.type && tokenPathToVariableName(referencePath(other.path)) === name);
+    return first && first !== token ? `"${first.path}" is "${name}" too. Rename one of them.` : unbuilt(path);
   };
   for (const { fileName, read } of reads) {
     const named = namedTokens(read.members, read.component?.properties);
@@ -278,7 +313,7 @@ export function checkComponents(
       ['token', named.colors, (path: string) => core?.valueOf(path)?.type === 'gradient'],
       ['token', named.effects, (path: string) => core?.valueOf(path)?.type === 'shadow'],
       ['token', named.others, isWritten],
-      ['token', named.values, (path: string) => core?.valueOf(path) !== undefined],
+      ['token', named.values, isTaken],
       ['text style', named.textStyles, never],
       ['effect style', named.effectStyles, never],
     ] as const) {
@@ -294,12 +329,13 @@ export function checkComponents(
           problems.push(`${place} ${what} {${path}} is not in the design system "${dsCollectionName}"${via}`);
           continue;
         }
-        if (replaced || isRead(path, field)) continue;
-        const reason = skipped(path);
+        const read = isRead(path, field);
+        const reason = read ? unbuilt(path) : replaced ? undefined : skipped(path);
         if (reason) {
           problems.push(`${place} ${what} {${path}}${via} is skipped by the sync: ${reason}`);
           continue;
         }
+        if (read || replaced) continue;
         const part = foldedPart(path);
         if (part) {
           problems.push(

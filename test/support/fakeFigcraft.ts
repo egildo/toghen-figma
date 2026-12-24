@@ -430,6 +430,21 @@ function showComponent(f: File, node: Layer, next: Layer): void {
   node.mainComponent = next.id;
 }
 
+/**
+ * Shows a component in an instance. Where the component it is in has no other member, one wired to a property hands it on:
+ * it is the property's new default, and every layer wired to it shows it (measured 24 December 2026, 0.20.0 and 0.21.0).
+ */
+function showWired(f: File, node: Layer, next: Layer): void {
+  const name = node.propertyReferences?.mainComponent;
+  const above = name === undefined ? [] : ancestorsOf(f, node.id);
+  const main = above.find((outer) => outer.type === 'COMPONENT');
+  const set = above.find((outer) => outer.type === 'COMPONENT_SET');
+  const alone = name !== undefined && main !== undefined && !(set && membersOf(f, set.id).length > 1);
+  if (alone) main.componentPropertyDefinitions[name].default = next.id;
+  for (const { node: other } of alone ? walk(main.children ?? []) : [{ node }])
+    if (other === node || other.propertyReferences?.mainComponent === name) showComponent(f, other, next);
+}
+
 /** A layer's ancestors, nearest first. */
 function ancestorsOf(f: File, id: number): Layer[] {
   const find = (list: Layer[], above: Layer[]): Layer[] | undefined => {
@@ -1067,11 +1082,21 @@ export async function startFakeFigcraft(
               .join(', ');
           }
           const name = params.newName ?? params.name;
+          const last = definitions[name]?.default;
           if (params.default !== undefined && definitions[name]) definitions[name].default = params.default;
-          // The instances wired to it take the new component at once (measured 23 December 2026, 0.20.0 and 0.21.0).
+          // The instances wired to it take the new component at once (measured 23 December 2026, 0.20.0 and 0.21.0), but
+          // for one whose component is gone, and in a set of several members one that shows another than the last default
+          // (measured 24 December 2026).
+          const shown = allLayers(f).map(({ node }) => node);
+          const usual = shown.find((node) => node.id === last);
           if (params.default !== undefined && definitions[name]?.type === 'instanceSwap')
             for (const { node } of walk(member.children ?? []))
-              if (node.propertyReferences?.mainComponent === name) showComponent(f, node, usualOf(layer(f, params.default)));
+              if (
+                node.propertyReferences?.mainComponent === name &&
+                shown.some((held) => held.id === node.mainComponent) &&
+                (membersOf(f, params.id).length === 1 || (usual && node.mainComponent === usualOf(usual).id))
+              )
+                showComponent(f, node, usualOf(layer(f, params.default)));
           if (params.default !== undefined && definitions[name]?.type === 'text')
             for (const { node } of walk(member.children ?? []))
               if (node.propertyReferences?.characters === name) setProps(node, { characters: params.default });
@@ -1217,7 +1242,7 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'instance.swap': {
-        for (const id of params.ids) showComponent(f, layer(f, id), usualOf(layer(f, params.component)));
+        for (const id of params.ids) showWired(f, layer(f, id), usualOf(layer(f, params.component)));
         return { ok: true };
       }
       case 'instance.setProperties': {
@@ -1237,7 +1262,7 @@ export async function startFakeFigcraft(
           if (combination !== main.name) {
             const variant = parentOf(f, main.id).find((sibling) => sibling.name === combination);
             if (!variant) throw new Error(`no variant ${combination}`);
-            showComponent(f, node, variant);
+            showWired(f, node, variant);
             // Measured 24 October 2026 (0.10.0, headless): a switch to another variant gives a fixed axis the variant's
             // size, a width written before included, and a hug axis the variant's hugged size; a fill axis keeps its
             // size, and each axis keeps its sizing. Setting the variant the instance shows changes nothing.

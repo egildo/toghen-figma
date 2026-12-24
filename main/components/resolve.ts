@@ -32,6 +32,7 @@ import { toEffectStyleProps, toFigmaLetterSpacing, toFigmaLineHeight, toPaintSty
 import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@toghen/lib';
 import { buildSum, type Sum } from '../utils/sum.js';
 import { keyIn, loadLock } from '../utils/lockStore.js';
+import { withoutAbandoned } from '../utils/moves.js';
 import type { Lock, LockedLibrary, Overrides } from '../../shared/protocol.js';
 import { styleTargetOf } from '../utils/styleTarget.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
@@ -397,12 +398,13 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   const lock = loadLock();
   const overrides = lock.overrides ?? {};
   const libraries = declaredLibraries(options.libraries ?? [], overrides);
-  for (const name of libraries) {
-    if (!lock.libraries[name])
-      notes.push(
+  const unlocked = libraries
+    .filter((name) => !lock.libraries[name])
+    .map(
+      (name) =>
         `library "${name}" is declared, and the lock holds nothing for it: discover its variables, or pick its components, in the Build pane`,
-      );
-  }
+    );
+  notes.push(...unlocked);
   const replaced = (name: string, label: string): string => {
     const to = overrides[name];
     if (to === undefined) return name;
@@ -471,7 +473,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         if (variable.variableCollectionId === collection.id && nameOf(variable) === name) found.push({ collection, variable });
       }
     }
-    return found;
+    return withoutAbandoned(path, found, sum, pendingVariables(path).length > 0);
   };
 
   // Two tokens can have one name in Figma (`s.a.b` and `s."a/b"`), and the sync writes only the first: what the name finds
@@ -1055,7 +1057,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   if (problems.length > 0 || !page) {
     throw new ComponentRunError(
       `cannot build "${desired.component.name}": ${problems.length} thing${problems.length === 1 ? '' : 's'} the file names could not be resolved, and nothing was written`,
-      problems,
+      [...problems, ...unlocked],
     );
   }
 
@@ -1164,7 +1166,7 @@ export function coreAtDefaults(resolver = getState().resolver):
 }
 
 /** The sum of the loaded document, when there is one and it can be built: what each variable is for. */
-function sumOfLoadedDocument(): Sum | undefined {
+export function sumOfLoadedDocument(): Sum | undefined {
   const { resolver, conversionMap } = getState();
   if (!resolver) return undefined;
   try {
