@@ -309,7 +309,7 @@ function edges(token, boundLayers) {
   rows.push([
     'bound to',
     !report?.variableName
-      ? '<span class="faint">no variable to be bound to</span>'
+      ? `<span class="faint">${report ? 'no variable to be bound to' : 'not looked'}</span>`
       : !bound
         ? '<span class="faint">counting…</span>'
         : bound.failed
@@ -514,7 +514,9 @@ class TgPaneTokens extends TgElement {
           ? 'Nothing has been compared yet. Look again to compare the document with Figma.'
           : state.tokensQuery.trim()
             ? 'No token matches.'
-            : 'Nothing differs.'
+            : state.inspection.partial
+              ? 'Nothing differs among the tokens inspected.'
+              : 'Nothing differs.'
         : 'No token matches.';
       this.patch(`${head}<p class="empty-line">${why}</p>`);
       return;

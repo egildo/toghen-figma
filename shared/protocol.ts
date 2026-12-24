@@ -571,8 +571,12 @@ export type Command =
 export type WindowMode = 'narrow' | 'wide';
 
 export type Response =
-  /** `report`: the load's own rows, one per collision and per unused key of the map; absent when there are none. */
-  | { type: 'DOCUMENT_LOADED'; payload: DocumentStatePayload & { report?: PlanPayload } }
+  /**
+   * `report`: the load's own rows, one per collision and per unused key of the map; absent when there are none.
+   * `changed`: present when the document was already loaded, and this is it again (the same name, or, with none, the same
+   * file): the paths of the tokens that changed, came or went, of which an earlier look says nothing sure.
+   */
+  | { type: 'DOCUMENT_LOADED'; payload: DocumentStatePayload & { report?: PlanPayload; changed?: string[] } }
   | { type: 'DOCUMENT_EXPORTED'; payload: { json: string; filename: string } }
   | { type: 'DOCUMENT_STATE'; payload: DocumentStatePayload }
   | { type: 'SYNC_STATE'; payload: SyncStatePayload }

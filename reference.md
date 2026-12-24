@@ -71,7 +71,7 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 
 | Message Type | Payload | Description |
 |---|---|---|
-| `DOCUMENT_LOADED` | `DocumentStatePayload & { report?: PlanPayload }` | A document was loaded. `report`, `planType: 'load'`, holds the load's rows, one per collision and per unused key of the map; absent when there are none |
+| `DOCUMENT_LOADED` | `DocumentStatePayload & { report?: PlanPayload; changed?: string[] }` | A document was loaded. `report`, `planType: 'load'`, holds the load's rows, one per collision and per unused key of the map; absent when there are none. `changed` is there only when the document already loaded is loaded again (the same name, or, with no name, the same file): the paths of the tokens that changed, or that refer to one that did, at any distance, and of those added and removed. The screen takes them out of the Tokens pane's last look and keeps the rest |
 | `DOCUMENT_STATE` | `DocumentStatePayload` | Answer to `GET_DOCUMENT_STATE`. `loaded: false` when there is none |
 | `SYNC_STATE` | `SyncStatePayload` | What the file records about being synced |
 | `CORRESPONDENCE` | `InspectionPayload` | Where every token stands, as of `checkedAt` |

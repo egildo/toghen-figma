@@ -181,6 +181,28 @@ export function compareToken(args: CompareTokenArgs): TokenCorrespondence {
   return { ...base, variables };
 }
 
+/**
+ * The tokens a look at `before` says nothing sure of in `after`, by path: those that differ in the sum, are gone or are
+ * new, and those that refer to one of them, at any distance, since an alias is judged by its target.
+ */
+export function changedTokens(before: Sum, after: Sum): string[] {
+  const read = (sum: Sum) =>
+    new Map(sum.tokens.map((token) => [token.path, JSON.stringify([token, token.variables.map(({ cells }) => [...cells])])] as const));
+  const [was, is] = [read(before), read(after)];
+  const changed = new Set([...was.keys(), ...is.keys()].filter((path) => was.get(path) !== is.get(path)));
+
+  const referrers = new Map<string, string[]>();
+  for (const { path, variables } of after.tokens) {
+    for (const cell of flatMap(variables, ({ cells }) => [...cells.values()])) {
+      const target = cell.kind === 'reference' ? tokenOfKey(after, cell.to)?.path : undefined;
+      if (target !== undefined) referrers.set(target, [...(referrers.get(target) ?? []), path]);
+    }
+  }
+  // A set visits what is added to it on the way, so this follows references to their end.
+  for (const path of changed) for (const referrer of referrers.get(path) ?? []) changed.add(referrer);
+  return [...changed];
+}
+
 function compareVariable(
   variable: SumVariable,
   token: SumToken,

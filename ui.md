@@ -182,7 +182,7 @@ down:
   (R11): a variable plan and the Tokens pane compare the variables, so of those
   two the more recent answers; a style plan compares the styles, so it answers
   beside them, and the one that found drift wins. A style plan alone that found
-  none says `no drift in styles`. Below it one row per collection the document
+  none says `no drift in styles`, and a last look that tokens have left, because the document changed, says what drifted and never that nothing did. Below it one row per collection the document
   would build: the base collection first, then one per modifier, then one per
   folded part axis, named after the axis (see
   [Parts](./specs.md#parts-axes-from-subgroups-folded-into-modes-or-one-variable-each)).
@@ -192,7 +192,8 @@ down:
   the variable count (`22 / 23` where Figma has fewer, `0 / 4` and *not in
   Figma* where it has none), and the worst dot of its tokens from the last look,
   each the dot the Tokens pane draws for it, so an adopted or uninspected token
-  counts as not looked at; or the grey ring when nothing has looked (R16). A
+  counts as not looked at; or the grey ring when nothing has looked, or when
+  tokens have left the last look because the document changed (R16). A
   last row counts the style tokens. It always reads *not compared*, with the
   grey ring: the Tokens pane's look compares variables alone, and what a style
   plan found is said in the sync line. The label row says when the collections
@@ -216,6 +217,8 @@ looks when the pane is opened with nothing to show, not on load. The picture
 survives every run, so it may be older than the file, and its time says so: a
 run looks again only with the pane in front, and the old picture stays until the
 answer. A component build does not look again. Another document clears it.
+
+The document that is loaded, loaded again, from the screen or by the command line, keeps the picture with its time, and what is open in it. A token that changed in the document since, or that refers, at any distance, to one that did, leaves the picture and reads *not inspected*, so an old value never stands beside the new one. With **Differences** on and none to show, the pane then says `Nothing differs among the tokens inspected.` The others are as they were at that time. With the pane in front the load looks again, as a run does.
 
 The header holds the search (path or value), the **Differences** filter and
 the look-again button, then the counts: total, drifted, absent, not inspected.
@@ -245,7 +248,8 @@ of modes (document beside Figma, swatches, the drifted value in amber), and
 the edges: the variable it lives in, what it points to and what points to it
 (each a link that moves the browser there), its CSS name,
 and how many layers on this page are bound to it (*could not count* when the
-count failed, until the next look). The count is asked again after a run, a
+count failed, until the next look; *not looked* for a token the last look does
+not hold). The count is asked again after a run, a
 component build and a change of page. Then **Select bound layers**,
 **Copy path**, and the words "revert needs a pin", since putting a value back
 needs the pin model, which is not built (R8: no dead button). Narrow, when the
@@ -626,7 +630,7 @@ delegated, because rows are replaced on every change that matters.
 A patch that clears `errorMessage` and names no `status` takes `error` back to
 `idle`, so the bar never says "error" with nothing to say (R11).
 `null` is never "fine": `syncState: null` is "not asked yet", `inspection:
-null` is "nobody has looked" (a run leaves the picture standing), `templates: null` is "not read yet", and each is
+null` is "nobody has looked" (a run leaves the picture standing, and so does the same document loaded again, which marks it `partial` when tokens left it), `templates: null` is "not read yet", and each is
 drawn as such.
 
 ```javascript

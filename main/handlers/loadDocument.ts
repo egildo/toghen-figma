@@ -1,10 +1,12 @@
 import { load, Resolver, type Collision, type ResolverDocument } from '@toghen/lib';
 import type { Operation } from '../../shared/operations.js';
 import type { Command, Composition, PlanPayload, Response } from '../../shared/protocol.js';
-import { getState, setState } from '../runtimeState.js';
+import { getState, setState, type PluginRuntimeState } from '../runtimeState.js';
 import { buildDocumentStatePayload } from '../utils/buildPayloads.js';
+import { changedTokens } from '../utils/correspondence.js';
 import { migrateRootRecord } from '../utils/rootRecord.js';
-import { resolveSumModes } from '../utils/resolverModes.js';
+import { figmaCollectionNameFor, resolveSumModes } from '../utils/resolverModes.js';
+import { buildSum } from '../utils/sum.js';
 import { buildSyncStatePayload } from '../utils/syncState.js';
 import { buildTokenGraph } from './tokenGraph.js';
 import { forgetRecent, loadRecents, rememberRecent, summarize } from '../utils/recentStore.js';
@@ -144,6 +146,8 @@ async function open(
     // keeps them in memory and writes nothing, so the record waits for the first real load.
     await migrateRootRecord(resolver, getState().conversionMap, { dryRun });
 
+    const changed = changedSince(getState(), resolver, fileName);
+
     setState({
       resolver,
       resolverDoc: doc,
@@ -162,6 +166,7 @@ async function open(
         ...buildDocumentStatePayload(resolver, getState().conversionMap, getState().fileName),
         composition,
         ...(report ? { report } : {}),
+        ...(changed ? { changed } : {}),
       },
     });
 
@@ -198,6 +203,21 @@ async function open(
     }
   } catch (error) {
     postError(error instanceof Error ? error.message : 'Invalid document', 'LOAD_DOCUMENT');
+  }
+}
+
+/**
+ * What changed since the document held now, when `resolver` is that document again: a document is known by its name, as
+ * its stamps are, and one with none by its file. Undefined for another document, and where no sum says what changed.
+ */
+function changedSince(held: Readonly<PluginRuntimeState>, resolver: Resolver, fileName: string | undefined): string[] | undefined {
+  if (!held.resolver || held.resolver.name !== resolver.name) return undefined;
+  if (!resolver.name && held.fileName !== (fileName ?? null)) return undefined;
+  const sumOf = (of: Resolver) => buildSum(of, figmaCollectionNameFor(of), held.conversionMap);
+  try {
+    return changedTokens(sumOf(held.resolver), sumOf(resolver));
+  } catch {
+    return undefined;
   }
 }
 
