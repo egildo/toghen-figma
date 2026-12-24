@@ -190,7 +190,7 @@ down:
 Below it, one row per collection the document would build: the base collection first, then one per modifier, then one per folded part axis, named after the axis (see [Parts](./specs.md#parts-axes-from-subgroups-folded-into-modes-or-one-variable-each)). A modifier's row says *modifier* after its name and a part axis's says *part axis*, from the payload's `modifier` and `axis`; the base collection's says nothing more. Then come the modes the document gives it, and what Figma holds of it by name:
 
 - **The variable count:** `22 / 23` where Figma has fewer, `0 / 4` and *not in Figma* where it has none. Until the file's collections are read, the count is the document's, and its tooltip says so.
-- **The worst dot of its tokens** from the last look, each the dot the Tokens pane draws for it, so an adopted or uninspected token counts as not looked at. It is the grey ring when nothing has looked, or when tokens have left the last look because the document changed (R16).
+- **The worst dot of its tokens** from the last look, each the dot the Tokens pane draws for it, so an adopted or uninspected token counts as not looked at. It is the grey ring when nothing has looked; when tokens have left the last look, because the document changed, it is the grey ring or a worse dot, never silence (R16).
 
 A last row counts the style tokens. It always reads *not compared*, with the grey ring: the Tokens pane's look compares variables alone, and what a style plan found is said in the sync line. The label row says when the collections were read and, once somebody has looked, when the tokens were inspected (`looked 11:33 · tokens inspected 11:31`): the counts are of the first, the dots of the second (R15).
 
@@ -241,7 +241,7 @@ The count of bound layers is asked again after a run, a new look, a component bu
 | Words | When |
 |---|---|
 | *counting…* | the count is asked and not answered yet |
-| *could not count* | the count failed; it says so until the next look |
+| *could not count* | the count failed; it says so until one of the events above asks for it again |
 | *no variable to be bound to* | the token has none, such as a folded part |
 | *not looked* | nothing has looked, or tokens have left the last look and it does not hold this one |
 
