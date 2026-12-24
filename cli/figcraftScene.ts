@@ -58,6 +58,8 @@ export interface FcNode {
   maxLines?: number;
   paragraphSpacing?: number;
   paragraphIndent?: number;
+  /** A set's or a component's, listed from 0.21.0 where it has one. */
+  description?: string;
   /** A slot layer's property name: a frame FigCraft made a slot (`component.makeSlot`). */
   slot?: string;
   /** On an instance and a layer in one, what it holds of its own. */
@@ -698,7 +700,11 @@ function viewerOf(
       const remote =
         copyOf !== undefined ||
         (inInstance && parent?.type === 'COMPONENT_SET' && (parent as unknown as { remote?: boolean }).remote === true);
-      Object.assign(out, { key: copyOf ?? (remote ? `${(parent as unknown as { key: string }).key}/${id}` : id), remote, description: '' });
+      Object.assign(out, {
+        key: copyOf ?? (remote ? `${(parent as unknown as { key: string }).key}/${id}` : id),
+        remote,
+        description: node.description,
+      });
     }
     if (node.type === 'INSTANCE') {
       out.getMainComponentAsync = async (): Promise<SceneNode | null> =>

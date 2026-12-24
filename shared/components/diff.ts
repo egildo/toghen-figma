@@ -75,6 +75,8 @@ export interface PropertySnapshot {
 
 export interface SetSnapshot {
   id: string;
+  /** Absent where the target does not report it. */
+  description?: string;
   /** Every property of the set that is not a variant axis, ours or not. */
   definitions: PropertySnapshot[];
   /** The names of the component properties Toghen added: the keys of the set's receipt. */
@@ -605,6 +607,14 @@ export function diff(members: Member[], component: SetSpec, snapshot: Snapshot, 
   if (!set) return [{ kind: 'CREATE_SET', component: specOf(component), members }];
 
   const steps: Step[] = diffProperties(component, set, receipts);
+  // No receipt tells whether the file or a person changed it, so what is said holds for both.
+  if (component.description !== undefined && set.description !== undefined && set.description !== component.description)
+    steps.unshift({
+      kind: 'OVERWRITE',
+      member: component.name,
+      address: 'description',
+      message: `the description of "${component.name}" is not the file's; the file's is written over it`,
+    });
   // A renamed axis is renamed in place; the members are then paired by their new names, as any others.
   const rename = inferRename(members, set);
   if (rename) steps.push({ kind: 'RENAME_AXIS', ...rename });

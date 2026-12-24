@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { main, type Io } from '../cli/main.js';
 import { noWrites, sceneOf, type FcNode } from '../cli/figcraftScene.js';
 import { hashOf } from '../shared/components/diff.js';
+import { sendFiles } from './components/support.js';
 import { startFakeFigcraft, type FakeFigcraft, type Layer } from './support/fakeFigcraft.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1681,5 +1682,49 @@ describe("FigCraft's layers as Figma nodes", () => {
     assert.deepEqual(writes.data.get(2), { 'toghen.stamp': '{}' });
     assert.deepEqual(writes.moved.get(2), { x: 10, y: 0 });
     assert.deepEqual(writes.removed, [2]);
+  });
+});
+
+describe("a set's description in FigCraft", () => {
+  const card = (description: string) => ({
+    'card.component.kdl': `component Card\ndescription "${description}"\nFRAME Card layoutMode=VERTICAL\n`,
+  });
+  const LINE = /the description of "Card" is not the file's; the file's is written over it/;
+
+  it('is written over a hand edit and said, a dry run too, and one the file changed arrives', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      await sendFiles(fake, card('First.'));
+      const set = named(fake, 'COMPONENT_SET', 'Card');
+      assert.match(await sendFiles(fake, card('First.')), /Card: 0 steps/);
+
+      set.description = 'Mine.';
+      assert.match(await sendFiles(fake, card('First.'), '--dry-run'), LINE);
+      assert.equal(set.description, 'Mine.');
+      assert.match(await sendFiles(fake, card('First.')), LINE);
+      assert.equal(set.description, 'First.');
+
+      await sendFiles(fake, card('Second.'));
+      assert.equal(set.description, 'Second.');
+      assert.match(await sendFiles(fake, card('Second.')), /Card: 0 steps/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('is written with no word where FigCraft does not report it, as 0.20.0 does not', async () => {
+    const fake = await startFakeFigcraft();
+    fake.old = true;
+    try {
+      await sendFiles(fake, card('First.'));
+      const set = named(fake, 'COMPONENT_SET', 'Card');
+      set.description = 'Mine.';
+      const said = await sendFiles(fake, card('First.'));
+      assert.doesNotMatch(said, LINE);
+      assert.match(said, /Card: 0 steps/);
+      assert.equal(set.description, 'First.');
+    } finally {
+      await fake.close();
+    }
   });
 });

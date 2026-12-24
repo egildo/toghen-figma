@@ -560,6 +560,32 @@ FRAME Tag layoutMode=VERTICAL {
   });
 });
 
+describe('a component set updates in place: its description', () => {
+  useFigmaMock();
+
+  it('writes the file’s over a hand edit and says so, a dry run too, and says nothing where they are the same', async () => {
+    const mock = cardMock().install();
+    const file = desiredFrom(card().replace('component Card', 'component Card\ndescription "The file’s."'));
+    const { setId } = await run(file);
+    const set = mock.node(setId!) as Node;
+    const line = /^the description of "Card" is not the file's; the file's is written over it$/;
+    const said = async (options = {}) => (await run(file, options)).warnings.filter((warning) => line.test(warning)).length;
+    assert.equal(await said(), 0);
+
+    set.description = 'A person’s.';
+    assert.equal(await said({ dryRun: true }), 1);
+    assert.equal(set.description, 'A person’s.');
+    assert.equal(await said(), 1);
+    assert.equal(set.description, 'The file’s.');
+    assert.equal(await said(), 0);
+
+    set.description = 'A person’s.';
+    const report = await run(desiredFrom(card()));
+    assert.ok(!report.warnings.some((warning) => line.test(warning)));
+    assert.equal(set.description, 'A person’s.', 'a file that gives none leaves the set’s');
+  });
+});
+
 describe('a component set updates in place: a dry run', () => {
   useFigmaMock();
 

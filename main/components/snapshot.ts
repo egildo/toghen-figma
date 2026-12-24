@@ -291,6 +291,8 @@ async function snapshotSet(set: ComponentSetNode, componentName: string): Promis
     }));
   return {
     id: set.id,
+    // FigCraft 0.20.0 does not report one, whatever Figma's typings say.
+    ...((set.description as string | undefined) !== undefined ? { description: set.description } : {}),
     definitions,
     properties: Object.keys(stampOn(set)?.receipt ?? {}),
     members,

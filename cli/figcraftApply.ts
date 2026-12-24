@@ -1363,6 +1363,12 @@ export function figcraftWriter(to: Target) {
     await orStampWhatItWrote(
       async () => {
         for (const step of plan) await write(step);
+        // The file's description, over whatever the set has: one FigCraft does not report (0.20.0) is written each run.
+        if (artboard || spec.description === undefined || (root as unknown as ComponentSetNode).description === spec.description) return;
+        const batch = new Batch();
+        pageSelect(batch, page);
+        batch.add('node.set', { ids: [Number(rootId)], props: { description: spec.description } });
+        await send(`Describe ${spec.name}`, batch);
       },
       () => stamp(false),
     );

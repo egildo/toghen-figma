@@ -84,6 +84,8 @@ export interface FakeFigcraft {
   lists: number;
   /** A command the fake refuses, for a test of a run that fails partway. */
   refuse?: string;
+  /** Answers as 0.20.0 does, which does not report a set's description; else as 0.21.0. */
+  old?: true;
   /** Called after every request, for a test that moves tabs between them. */
   afterRequest?: () => void;
   /** The files saved, by path, as `file.save` wrote them and `file.open` reads them. */
@@ -931,6 +933,10 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'node.get': {
+        const show = (node: Layer, above: Layer[]): Record<string, unknown> => {
+          const { description, ...rest } = shown(f, node, above);
+          return description === undefined || fake.old ? rest : { ...rest, description };
+        };
         const page = f.pages.find((candidate) => candidate.id === params.id);
         if (page)
           return {
@@ -938,11 +944,11 @@ export async function startFakeFigcraft(
             name: page.name,
             type: 'PAGE',
             ...(page.pluginData ? { pluginData: page.pluginData } : {}),
-            children: (page.children ?? []).map((child) => shown(f, child, [])),
+            children: (page.children ?? []).map((child) => show(child, [])),
           };
         const node = layer(f, params.id);
         const above = ancestorsOf(f, node.id);
-        return { ...shown(f, node, above), children: (node.children ?? []).map((child) => shown(f, child, [node, ...above])) };
+        return { ...show(node, above), children: (node.children ?? []).map((child) => show(child, [node, ...above])) };
       }
       case 'node.set': {
         for (const id of params.ids) {
