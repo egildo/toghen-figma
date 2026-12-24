@@ -2376,3 +2376,44 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **What changes for a user.** The *skip* count is lower where something drifted. After a run the dots may be older than the file, and say so.
 
 **Measured** in the preview page with headless Chromium, at 460 × 720, 320 × 600 and 980 × 620, light and dark: the fixture's plan went from `22 skip · 2 drifted` to `20 skip · 2 drifted`; after a run behind another pane the three times are drawn, and no pane runs sideways. **Not measured:** the look in Figma's own window; the contrast with `@toghen/ui`'s new colours, which these two rules do not need but the rest of the screen does.
+
+## Ruled and built: a value in every mode, and every kind of value Figma holds (24 December 2026)
+
+**Status:** done, not released.
+
+**Where it comes from.** Rulings 20b, 38a, 30d and 30e of [the rulings of 23 December 2026](https://codeberg.org/Toghen/house); lib's 1a, 3c, 5a and 8a of the same round, as this package meets them; and what the round's earlier entries left open.
+
+**Ruled and built:**
+
+- **A computed value has a mode for each context that changes it** (38a). `color-mix()` over a colour that `theme=dark` changes was written with the value at the defaults, and a warning. Where the contexts of exactly one modifier change it, the variable now lives in that modifier's collection, with each value. Two modifiers or more would need the product, so there it stays as it was, with the warning.
+- **Durations and easings are variables** (20b): `TIMING`, in seconds, and `EASING`. FigCraft holds a duration as a number, in milliseconds, and an easing from 0.21.0; an older one skips it.
+- **`COLOR_OPACITY` can be declared** (20b), alone or with `OPACITY`, and makes the token an opacity, in percent. FigCraft has no such scope, so a run into it refuses the list.
+- **What lib reads anew is held by tests** (1a, 3c, 5a, 8a). A dot in the document's name stays in the collection's, and is a hyphen in the stamps. An inherited token and a `$ref` are aliases. A context named `default` is a mode like any other. A context that gives a whole value over a partial one is an ordinary step.
+- **The published documents link to each other by full address** (30d), and **the licence names the fonts** (30e): `MIT AND OFL-1.1`.
+
+**Breaks:**
+
+- A computed variable that moves needs one run with `--allow-breaking`. The old variable is removed, so what a person bound to it by hand is lost, and a library's key for it changes: publish, and run `lock` again.
+- A document with durations or easings gains variables. A `figma.scopes` list with a scope in it, on a group above them, was read by nothing and now refuses them in Figma.
+- A FigCraft file that gains an easing can no longer be opened by 0.20.0.
+- A text `FIXED` on an axis it sizes itself on is an error in a component file.
+- A tool that allows only the exact licence `MIT` will ask about the package.
+
+**Fixed:**
+
+- **`--prune` keeps what a refused or skipped token holds**, the old variables of its parts included.
+- **An inherited token whose source has a hole is refused as its source is.** One that inherits it in turn got an alias to a variable that is never made, and the run failed there.
+- **The scopes of a group's own token** (`$root`) come from the group's name. They came from `$root`, which says nothing.
+- **A text with `layoutSizingHorizontal=HUG`, `layoutSizingVertical=FIXED` and no height** is refused, as is `FIXED` beside a `textAutoResize` that sizes the same axis. FigCraft settles on one of the two, so every run wrote the text again, or called it changed by hand.
+
+**Decided in the build:**
+
+- The check of a component file still asks what Figma holds. So a field bound to a duration passes the check and is refused by the run's plan, as a colour on a number's field is. In FigCraft, where a duration is a number, nothing refuses it.
+- An easing whose first or third number is outside 0 to 1 is skipped: it is no cubic Bézier curve in CSS.
+- An `EASING` that holds a spring or one of Figma's named curves never agrees with a token: a token is four numbers.
+
+**Measured** headless with `figcraft-cli` 0.21.0 and 0.20.0, on synthetic files, each run twice and the second with nothing to write: a computed colour in two modes, durations, easings, opacities, `$root`, `$extends`, `$ref`, a document named `Kit 2.0` and a component bound to them; and a file built by the version before, whose computed variable moves with `--allow-breaking` and takes the component's binding along. That 0.20.0 cannot open a file with an easing, that both refuse `COLOR_OPACITY`, and that both patch the text above on every run.
+
+**Not measured:** Figma itself. The unit of `TIMING` and of `COLOR_OPACITY`, and that the two new types take no scopes, are read in its documentation; how it gives a curve back is read in the typings. Nor was the running FigCraft app: that it lists its commands as the headless one does, which is how the run learns that it has easings, is assumed.
+
+**Closes:** the two open lines on `COLOR_OPACITY` as far as the refusal goes (its unit is still to be read in the desktop app, the first line of *Measurements only the desktop app can give*); the folded token that is itself refused, in the entry on the renamed style, above; and the text that hugs its width and is fixed in height, in the entries of 23 and 24 December 2026.

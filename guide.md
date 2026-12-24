@@ -142,11 +142,11 @@ Sync variables maps your design tokens to Figma Variable Collections the way a F
 - **Part axes get collections too.** An axis that folds has a collection named after it, with `rest` and the part keys as its modes. See [Choose how parts become variables](#choose-how-parts-become-variables).
 - **Each token lives in one collection.** A token one modifier changes lives in that modifier's collection; where a context does not change it, the mode holds the base value. A token that only refers to a changing one stays in the base collection as an alias, and Figma resolves it where it is used.
 - **A token two modifiers change is a chain of aliases.** It lives in the later modifier's collection; where that modifier says nothing, it aliases a link variable in the earlier modifier's collection, named `<path>--<modifier>` (`tone/alert--scheme`).
-- **Refused, never guessed:** a combination where a token has no value, a token whose type changes between contexts, and a token whose context changes only part of a composite are reported, and not written.
+- **Refused, never guessed:** a combination where a token has no value, and a token whose type changes between contexts are reported, and not written. A context that changes only part of a composite stops the plan.
 - **Names have no collection prefix.** A variable is named by its token path, `/` between groups (`button/backgroundColor`), in the collection that is its home. Text and effect styles are named the same way.
 - **One name, one token.** A dot between groups and a slash inside a name both become `/`, so `space.1.2` and a key `"1/2"` in `space` are both `space/1/2`. Two such tokens in one collection, or two styles of one kind, are refused at the second: the plan names both, and a component file that uses the second is refused too. Rename one of them.
 - **Code syntax is written.** Each variable carries its CSS name as its web code syntax, the string Figma's Dev Mode shows a developer beside the variable: `var(--button-background-color)`, the name `@toghen/postcss` writes. Only the web platform is written.
-- Tokens are mapped to variables by type (colours to COLOR, dimensions and numbers to FLOAT, strings to STRING, booleans to BOOLEAN).
+- Tokens are mapped to variables by type (colours to COLOR, dimensions and numbers to FLOAT, strings to STRING, booleans to BOOLEAN, durations to TIMING, cubic Bézier curves to EASING).
 - Each variable and style the sync writes carries a **stamp**: the token it holds, and a hash of what Figma reported right after each write. That makes **dirty-checking** per mode: editing only your dark value re-syncs only the dark value. A variable renamed in Figma is still found by its stamp, and renamed back; the plan counts it under `renames`.
 - The stamps live on the objects in the Figma file, so they survive closing the plugin. Export writes them to `$extensions['com.toghen.figma']` for reading; loading a document never reads them back, since a Figma file's ids mean nothing in another file.
 - A file synced by an older version holds its record on the document root instead. The first load of a document turns it into stamps and deletes it. Where Figma holds the document's value, that is taken as written. Where it does not, the first plan reports drift and keeps Figma's value, whether a designer edited it before the upgrade or the document moved since the last sync; pass `--overwrite-drift` to write the document's value.
@@ -158,7 +158,7 @@ A token whose whole value is a reference, `"$value": "{color.brand}"`, becomes a
 - The plan writes the alias after the variable it points at is created, and the Tokens pane shows it as `→ <variable name>`.
 - A variable you aliased by hand to the same target agrees with the document instead of reading as drifted.
 - Where Figma cannot alias, the plan writes the value and says why in a warning: the two tokens become different variable types, or the token named is skipped or never becomes a variable. A value written this way does not follow the token.
-- A value **computed** from other tokens, such as `"color-mix(in srgb, {bg.base} 80%, black)"` or `"calc({gap.a} * 2)"`, is written, since Figma has nothing to alias it to. Where a context changes a token it is computed from, directly or further down, the CSS follows and the variable does not: it keeps the value computed at the defaults, and the plan warns, naming the token, the one it is computed from and the contexts. To give the variable a value there, write the computed token again, with the same value, in the tokens of each context the warning says to. It names none where another modifier defines the token too, and writing it again would change nothing in Figma, or would change the CSS.
+- A value **computed** from other tokens, such as `"color-mix(in srgb, {bg.base} 80%, black)"` or `"calc({gap.a} * 2)"`, is written, since Figma has nothing to alias it to. Where the contexts of one modifier change what it is computed from, directly or further down, the variable lives in that modifier's collection, with the value of each context, so it follows as the CSS does. Where two modifiers or more change it, no one collection has a mode for each combination: the variable keeps the value computed at the defaults, and the plan warns, naming the token, the one it is computed from and the contexts. To give the variable a value there, write the computed token again, with the same value, in the tokens of each context the warning says to. It names none where another modifier defines the token too, and writing it again would change nothing in Figma, or would change the CSS.
 - A reference inside a composite, such as a typography token's `fontSize`, becomes a binding on the style instead; see [Members become bindings](#members-become-bindings).
 
 ### A value only CSS can hold
@@ -173,6 +173,12 @@ Some values mean something in CSS and nothing in Figma: `currentColor`, a neutra
 CSS keeps writing `currentColor`; Figma writes an alias to `text/primary`. The reference must exist and be of the token's own type, and a token with no `$type` (`inherit` is stored as written) names a reference. Put the key only on the definitions that need it: a tone that has a real colour needs none, and a key on a value Figma can hold is refused, so that the CSS value stays the one both outputs write. The key reads in variable sync, not in styles.
 
 A component's token that is only a reference to that role, `"chip": { "color": { "$value": "{t.text}" } }`, needs no key of its own: it becomes an alias of the role's variable, in every mode, so a chip placed in a frame set to another tone turns with it. A key on such a reference is an error telling you to remove it. A reference to a role that has no key and still is `currentColor` is skipped with the usual message.
+
+### Durations and easings
+
+A `duration` becomes a `TIMING` variable in Figma, in seconds, and a `cubicBezier` an `EASING` variable holding a custom curve. Aliases, modes and parts work as for any other. A `transition` has no equivalent, so it is skipped. Figma offers no scopes for the two types, so a `figma.scopes` list that names one, on such a token or on a group above it, is refused: put the list on the tokens it is for. An empty list is accepted and changes nothing for them.
+
+In FigCraft a duration is a number variable, in milliseconds. An easing needs FigCraft 0.21.0 or later: an older one skips it, and cannot open a file that holds one.
 
 ### Which fields a variable is offered to
 
@@ -191,13 +197,15 @@ To say it yourself, declare the list on the token or on a group, in Figma's own 
 }
 ```
 
-An empty list hides the variables from every picker, which is how you keep primitives out of a designer's way: they still work as alias targets. Toghen hides nothing unless you say so. A list Figma would refuse is refused first, naming the token: a scope that does not suit the variable's type (a fill on a number), `ALL_SCOPES` or `ALL_FILLS` beside the scopes they already cover, a name Figma does not have, `OPACITY` beside any other scope, or `COLOR_OPACITY`, whose unit has not been measured.
+An empty list hides the variables from every picker, which is how you keep primitives out of a designer's way: they still work as alias targets. Toghen hides nothing unless you say so. A list Figma would refuse is refused first, naming the token: a scope that does not suit the variable's type (a fill on a number), `ALL_SCOPES` or `ALL_FILLS` beside the scopes they already cover, a name Figma does not have, or an opacity (`OPACITY`, `COLOR_OPACITY`) beside a scope that is not one. FigCraft has no `COLOR_OPACITY`, so a run into it refuses a list that names it.
+
+A group's own token, `$root`, is for what the group is named for: `card.backgroundColor.$root` is offered to fills.
 
 ### An opacity is a percentage in Figma
 
 CSS writes an opacity from 0 to 1. Figma reads a variable bound to a layer's opacity as a percentage, so a variable holding `1` draws the layer at 1%. The plugin writes an opacity × 100: `button.opacity` at `1` becomes `100`, `opacity.half` at `0.55` becomes `55`.
 
-A token is an opacity when its last key is `opacity`, when its list is `["OPACITY"]`, or when an opacity refers to it and nothing else does. The type never decides: a bare `number` is written as it is and kept out of the opacity picker. A token hidden with `[]` is still an opacity if its name or its referrers make it one, so a hidden `opacity.half` holds `55` and `button.opacity` stays an alias to it.
+A token is an opacity when its last key is `opacity`, when its list names `OPACITY` (a layer's opacity), `COLOR_OPACITY` (the opacity of a paint, such as a fill) or both, or when an opacity refers to it and nothing else does. The type never decides: a bare `number` is written as it is and kept out of the opacity picker. A token hidden with `[]` is still an opacity if its name or its referrers make it one, so a hidden `opacity.half` holds `55` and `button.opacity` stays an alias to it.
 
 - An opacity must be a number from 0 to 1. A token holding `55`, already a percentage, is skipped and named, never guessed.
 - A primitive used both by an opacity and by something else cannot hold two units. It stays plain, and the opacity is written as its own value with a warning instead of an alias.
@@ -382,7 +390,7 @@ Apply puts a token, or a group of tokens, on the layers of a scope. It needs a l
 
 - **The tokens.** The query is a token's path or a group's path, braces optional: `{badge}` or `space.sm`. It is a query over tokens, not over layer names.
 - **The layers.** The scope (**Selection**, **Page**, **File**) and the kinds pick them: *frames* (frames and slots), *instances* and *component definitions* (set members included). Inside the scope, every layer of those kinds is written, at any depth.
-- **The fields.** A group's tokens reach fields by their last keys, as `tokens=` does in a component file ([Bindings from the tokens](#bindings-from-the-tokens)): `backgroundColor` goes on `fills`, `borderRadius` on `cornerRadius`, `paddingInline` on `paddingLeft` and `paddingRight`. One token reaches a field by its last key the same way, or takes the field you name, which must be one its type can reach (a dimension cannot go on `fills`).
+- **The fields.** A group's tokens reach fields by their last keys, as `tokens=` does in a component file ([Bindings from the tokens](#bindings-from-the-tokens)): `backgroundColor` goes on `fills`, `borderRadius` on `cornerRadius`, `paddingInline` on `paddingLeft` and `paddingRight`. A padding and a gap need a layer with a layout. One token reaches a field by its last key the same way, or takes the field you name, which must be one its type can reach (a dimension cannot go on `fills`).
 
 On the **Apply** pane: choose the scope at the top, type the path in **Tokens** (it suggests every token and group), pick a **Field** if you named one token (the list holds only the fields its type reaches; *by its last key* is the default), tick the kinds, and press **Plan**. The plan opens in the result surface, headed `apply plan`; press **Execute** to write it. Change the tokens, the field, the kinds or the scope, and **Execute** goes off until you plan again.
 
@@ -688,7 +696,7 @@ A text layer takes `color` as its fill and `font` as its text style, and skips t
 - **`tokens="{group}"` on a layer** binds each token one level down by its key: `backgroundColor` to the frame's `fills`, `borderRadius` to `cornerRadius`, `paddingBlock` to the top and bottom padding, `color` to a text's `fills`, `font` to its text style. The `component` line's group binds the root. The full table is in [component-files.md](./component-files.md).
 - **What you write wins.** A field on the layer, or in a `when`, is kept, member by member; inference fills only what the member does not already say.
 - **Parts follow by themselves.** A member pins the mode of each folded axis on its root, and the bound variable takes that mode's value. A part left in the path binds its own variable; see [Choose how parts become variables](#choose-how-parts-become-variables).
-- **What Figma cannot hold is skipped into the notes**: `transition`, `cursor`, `gap` on a layer with no layout, `backgroundColor` on a text. Layout values (`layoutMode`, alignment) stay in the file, since no token type carries them.
+- **What Figma cannot hold is skipped into the notes**: `transition`, `cursor`, a gap or a padding on a layer with no layout, `backgroundColor` on a text. Layout values (`layoutMode`, alignment) stay in the file, since no token type carries them.
 - **A border token binds through its members.** A member written as a reference binds that token's variable; a literal member has no variable to bind, and is skipped with a warning. A dashed or dotted border is refused: leave `tokens=` off that layer and write its fields, `dashPattern` among them.
 - **Nothing is matched by name.** A layer binds only the group it names, so renaming a layer never changes what it binds.
 
