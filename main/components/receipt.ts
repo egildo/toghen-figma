@@ -299,7 +299,8 @@ export async function alphaTwiceOf(receipt: Record<string, string>, reported: Re
       (paints as Array<{ variable?: string; opacity?: number }>).map(async (paint) => {
         const { variable, opacity } = paint;
         // FigCraft keeps a colour in bytes.
-        if (variable === undefined || opacity === undefined || Math.abs(opacity - (await alphaAtDefault(variable))) >= 1 / 255) return paint;
+        if (variable === undefined || opacity === undefined || Math.abs(opacity - (await alphaAtDefault(variable))) >= 1 / 255)
+          return paint;
         twice = true;
         return { variable };
       }),
