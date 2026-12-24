@@ -429,7 +429,10 @@ base.
 - *No link:* the variable lives in the base collection. Its value is the base;
   a base that is a reference is an alias to the referenced token's variable,
   wherever that lives, and Figma resolves it at the consumer. Such a token is
-  never copied into a modifier's modes.
+  never copied into a modifier's modes. A base computed from other tokens
+  (`color-mix()`, `calc()`) has no variable to alias, so it is written with
+  every modifier at its default: where a context changes a token it is computed
+  from, the variable does not follow, and the plan warns.
 - *One link:* the variable lives in that modifier's collection. A context that
   defines the token has its step; a context that does not carries the base
   (literal, or alias). Every mode has a value: Figma modes are dense.

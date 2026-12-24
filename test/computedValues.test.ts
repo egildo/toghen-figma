@@ -285,3 +285,109 @@ describe('a component file binding the computed shadow', () => {
     assert.equal(byAddress(mock.node(report.setId!) as any).get('Box')!.effectStyleId, style.id);
   });
 });
+
+describe('a value computed from a token that a context changes', () => {
+  useFigmaMock();
+
+  const color = (value: unknown) => ({ $type: 'color', $value: value });
+  const px = (value: number) => ({ $type: 'dimension', $value: { value, unit: 'px' } });
+  const gray = (level: number) => ({ colorSpace: 'srgb', components: [level, level, level] });
+
+  const document = {
+    version: '2025-11-01',
+    name: 'Demo',
+    sets: {
+      base: {
+        sources: [
+          {
+            bg: {
+              base: color(gray(1)),
+              rim: color(gray(0.5)),
+              mixed: color('color-mix(in srgb, {bg.base} 80%, black)'),
+              // Through a computed token, through an alias, and as the member of a colour.
+              deep: color('color-mix(in srgb, {bg.mixed} 50%, black)'),
+              same: color('{bg.mixed}'),
+              after: color('color-mix(in srgb, {bg.same} 50%, black)'),
+              veil: color({ ...gray(0), alpha: '{fade}' }),
+              // Written again by `night`, and computed from a token `night` gives the value it has already.
+              own: color('color-mix(in srgb, {bg.base} 60%, black)'),
+              still: color('color-mix(in srgb, {bg.rim} 60%, black)'),
+            },
+            fade: { $type: 'number', $value: 0.5 },
+            gap: { a: px(4), b: { $type: 'dimension', $value: 'calc({gap.a} * 2)' } },
+            both: { $type: 'dimension', $value: 'calc({gap.a} + {edge})' },
+            edge: px(1),
+            lift: { $type: 'shadow', $value: shadowOf('color-mix(in srgb, {bg.base} 5%, transparent)') },
+          },
+        ],
+      },
+    },
+    modifiers: {
+      theme: {
+        default: 'light',
+        contexts: {
+          light: [],
+          night: [
+            {
+              bg: { base: color(gray(0)), rim: color(gray(0.5)), own: color('color-mix(in srgb, {bg.base} 90%, white)') },
+              fade: { $type: 'number', $value: 0.9 },
+              edge: px(2),
+            },
+          ],
+          dusk: [{ bg: { base: color(gray(0.3)) } }],
+        },
+      },
+      density: { default: 'roomy', contexts: { roomy: [], tight: [{ gap: { a: px(2) } }] } },
+    },
+    resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }, { $ref: '#/modifiers/density' }],
+  };
+
+  const warnings = async (changed: Record<string, unknown> = {}): Promise<string[]> => {
+    createFigmaMock().install();
+    const resolver = new Resolver({ ...document, ...changed } as unknown as ResolverDocument);
+    const { operations } = await new VariableSyncEngine().buildPlan(resolver, 'Demo', defaultTokenTypeMap);
+    return operations.flatMap((op) => (op.kind === 'WARNING' && op.message.includes('computed from') ? [op.message] : []));
+  };
+
+  it('is a warning, once for each token, that names the token it is computed from, the contexts and the way out', async () => {
+    const found = await warnings();
+    assert.equal(
+      found.find((message) => message.startsWith('"Demo.bg.mixed"')),
+      '"Demo.bg.mixed" is computed from "Demo.bg.base", which has another value in theme=night, theme=dusk. The variable keeps the value ' +
+        'computed at the defaults there; to give it its own, write "bg.mixed" again in the tokens of each such context.',
+    );
+    assert.deepEqual(
+      found.map((message) => message.slice(0, message.indexOf('. '))),
+      [
+        '"Demo.bg.mixed" is computed from "Demo.bg.base", which has another value in theme=night, theme=dusk',
+        '"Demo.bg.deep" is computed from "Demo.bg.base", which has another value in theme=night, theme=dusk',
+        '"Demo.bg.after" is computed from "Demo.bg.base", which has another value in theme=night, theme=dusk',
+        '"Demo.bg.veil" is computed from "Demo.fade", which has another value in theme=night',
+        '"Demo.gap.b" is computed from "Demo.gap.a", which has another value in density=tight',
+        '"Demo.both" is computed from "Demo.edge", which has another value in theme=night, and from "Demo.gap.a", which has another value in density=tight',
+      ],
+    );
+  });
+
+  it('says nothing of a context Figma does not get', async () => {
+    const theme = { ...document.modifiers.theme, $extensions: { 'com.toghen': { figma: { include: ['light', 'dusk'] } } } };
+    const found = await warnings({ modifiers: { ...document.modifiers, theme } });
+    assert.match(found.join('\n'), /"Demo\.bg\.mixed" is computed from "Demo\.bg\.base", which has another value in theme=dusk\./);
+    assert.doesNotMatch(found.join('\n'), /night|bg\.veil/);
+  });
+
+  it('says the contexts a chain falls through, and none of those that write the token again', async () => {
+    const again = color('color-mix(in srgb, {bg.base} 10%, black)');
+    const contexts = document.modifiers.theme.contexts;
+    const modifiers = {
+      density: { default: 'roomy', contexts: { roomy: [], tight: [{ bg: { mixed: again } }] } },
+      theme: { default: 'light', contexts: { ...contexts, night: [...contexts.night, { bg: { mixed: again } }] } },
+    };
+    const resolutionOrder = [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/density' }, { $ref: '#/modifiers/theme' }];
+    const found = await warnings({ modifiers, resolutionOrder });
+    assert.match(
+      found.find((message) => message.startsWith('"Demo.bg.mixed"')) ?? '',
+      /^"Demo\.bg\.mixed" is computed from "Demo\.bg\.base", which has another value in theme=dusk\./,
+    );
+  });
+});

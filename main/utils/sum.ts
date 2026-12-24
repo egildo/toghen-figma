@@ -38,7 +38,7 @@ import {
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { flatMap } from './lists.js';
 import { foldsOf, foldTokens, unfoldedFor, type ComponentFold } from './folds.js';
-import { figmaContexts, pathsInAnyMode, readToken, referrersOf, resolveSumModes } from './resolverModes.js';
+import { figmaContexts, pathsInAnyMode, readToken, referrersOf, resolveSumModes, type MultiModeResolution } from './resolverModes.js';
 import { linkVariableName, tokenPathToVariableName } from './tokenPath.js';
 import { assignPurposes, scopesIn, type Declared } from './purpose.js';
 
@@ -72,8 +72,11 @@ export type TokenRouting =
  * the target is not a variable, or is another variable type.
  */
 export type SumCell =
-  /** `refused`: the core's reason, where it cannot compute the value for the type; the cell cannot be written. */
-  | { kind: 'value'; value: unknown; refused?: string }
+  /**
+   * `refused`: the core's reason, where it cannot compute the value for the type; the cell cannot be written.
+   * `computed`: the value was made from other tokens' (`calc({gap.a} * 2)`), which no alias can follow.
+   */
+  | { kind: 'value'; value: unknown; refused?: string; computed?: true }
   | { kind: 'reference'; to: string; value?: unknown; refused?: string }
   /** The next link of a chain: always the same token, so always the same variable type. */
   | { kind: 'link'; to: string };
@@ -132,7 +135,7 @@ export interface Sum {
   variableByKey: Map<string, SumVariable>;
   /** How each component's parts are laid out: which axes folded, and why the others did not. */
   layouts: ComponentFold[];
-  /** What the purposes of the variables have to say apart from a token's refusal. */
+  /** What the variables have to say apart from a token's refusal: of their purposes, and of a computed value a context changes. */
   warnings: string[];
 }
 
@@ -353,12 +356,78 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
     for (const variable of token.variables) byName.set(nameOf(variable), token.path);
   }
 
+  // Asked of the tokens before the fold, so that a part it took in is named by its own path.
+  warnings.push(...computedElsewhere(resolver, ds, tokens, collections, modeOf));
+
   for (const token of folded.tokens) {
     tokenByPath.set(token.path, token);
     for (const variable of token.variables) variableByKey.set(variable.key, variable);
   }
 
   return { dsName, collections, tokens: folded.tokens, tokenByPath, variableByKey, layouts: folds.components, warnings };
+}
+
+/**
+ * A warning for each token whose computed value is another in a context it has no definition in. Such a value is written,
+ * where a reference becomes an alias and follows: the variable has no mode for that context, and shows what was computed
+ * with the modifier at its default. It names the nearest token on the way that the context itself gives another value.
+ */
+function computedElsewhere(
+  resolver: Resolver,
+  ds: MultiModeResolution['ds'],
+  tokens: readonly SumToken[],
+  collections: readonly SumCollection[],
+  modeOf: (cell: CellAt) => string | undefined,
+): string[] {
+  const valueIn = (path: string, input: ResolverInput): string | undefined => {
+    try {
+      return JSON.stringify(resolver.valueAt(referencePath(path), input));
+    } catch {
+      return undefined;
+    }
+  };
+  const sourceOf = (path: string, cell: CellAt, modifier: string, context: string): string | undefined => {
+    const walked = [path];
+    for (const from of walked) {
+      for (const { to } of ds.referencesOf(from, modeOf(cell))) {
+        if (walked.includes(to)) continue;
+        const defined = resolver.contextsOf(referencePath(to)).chains.$value?.links.some((link) => link.modifier === modifier);
+        if (defined && valueIn(to, { [modifier]: context }) !== valueIn(to, {})) return to;
+        walked.push(to);
+      }
+    }
+    return undefined;
+  };
+  const modifiers = collections.filter((entry) => entry.modifier !== undefined);
+  return flatMap(tokens, (token) => {
+    /** The contexts, by the token that has another value there. */
+    const changed = new Map<string, Set<string>>();
+    if (token.routing.kind !== 'variable') return [];
+    for (const { key, collection: home, cells } of token.variables) {
+      for (const [mode, cell] of cells) {
+        if (cell.kind !== 'value' || !cell.computed) continue;
+        const at: CellAt = modifiers.some(({ name }) => name === home) ? { modifier: home, context: mode } : {};
+        for (const { name: modifier, modes } of modifiers) {
+          if (modifier === home) continue;
+          const own = token.variables.find((variable) => variable.collection === modifier)?.cells;
+          for (const context of modes.slice(1)) {
+            // Defined there, or falling through to this cell.
+            if (own && own.get(context)?.kind !== 'link') continue;
+            const input = { ...(at.modifier === undefined ? {} : { [home]: mode }), [modifier]: context };
+            if (valueIn(key, input) === JSON.stringify(cell.value)) continue;
+            const source = sourceOf(token.path, at, modifier, context);
+            if (source) (changed.get(source) ?? changed.set(source, new Set()).get(source)!).add(`${modifier}=${context}`);
+          }
+        }
+      }
+    }
+    if (changed.size === 0) return [];
+    const sources = [...changed].map(([source, contexts]) => `"${source}", which has another value in ${[...contexts].join(', ')}`);
+    return [
+      `"${token.path}" is computed from ${sources.join(', and from ')}. The variable keeps the value computed at the defaults there; ` +
+        `to give it its own, write "${referencePath(token.path)}" again in the tokens of each such context.`,
+    ];
+  });
 }
 
 /** What a token's own definition says about its scopes: the list on its base, and the context that redefines it. */
@@ -533,7 +602,7 @@ function buildToken(
       const value = resolved();
       if (refused !== undefined) cell = { kind: 'value', value, refused };
       else if (value === undefined) throw new Error(`The value "${JSON.stringify(raw)}" cannot be resolved in ${JSON.stringify(input)}.`);
-      else cell = { kind: 'value', value };
+      else cell = { kind: 'value', value, computed: true };
     } else if (key?.key === undefined) {
       // A chain's value comes from lib in the shape it stores.
       return { kind: 'value', value: raw };
