@@ -40,6 +40,7 @@ function resolveOperationIds(op: Operation, registry: SymbolicIdRegistry): Opera
     case 'CREATE_STYLE':
     case 'UPDATE_STYLE':
     case 'RENAME_STYLE':
+    case 'DELETE_STYLE':
     case 'SKIP':
     case 'WARNING':
     case 'BREAKING':

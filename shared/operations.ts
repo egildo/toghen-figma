@@ -66,7 +66,7 @@ export type Operation =
   | { kind: 'DELETE_MODE'; collectionId: string; collectionName: string; modeId: string; modeName: string }
   /**
    * Removes the variable a token had before it changed collection, once the new one is written and every alias is
-   * re-pointed. Planned only when the request allows breaking, and always beside the `BREAKING` row that says what it
+   * re-pointed; or, with `prune: 'remove'`, one no token has any more. Planned only when the request allows it, and always beside the `BREAKING` row that says what it
    * costs. `after` is the symbolic id of the variable that replaces it: a create that failed holds the removal back.
    * `strip` names the person's copies of it, whose stamps are removed once it is (decisions, *A copy whose original
    * Toghen removes*); the `BREAKING` row names them.
@@ -143,6 +143,11 @@ export type Operation =
    * its token. Runs before every create and update, and is said by a `WARNING`. The name is not in the receipt, so no stamp is written.
    */
   | { kind: 'RENAME_STYLE'; styleId: string; name: string; path: string }
+  /**
+   * Removes a style no token has any more, at the end of a run. Planned only with `prune: 'remove'`, and always beside
+   * the `BREAKING` row that says so. `strip` names the person's copies of it, as `DELETE_VARIABLE`'s does.
+   */
+  | { kind: 'DELETE_STYLE'; styleId: string; styleName: string; tokenPath: string; strip?: string[] }
   /**
    * Writes the stamp of a variable or a style Toghen wrote that moved, so that it records the object's own id
    * (decisions, *Ruled: a copy carries the stamp*). Planned only where nothing else the plan writes to it stamps it;

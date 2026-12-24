@@ -446,11 +446,23 @@ describe('a collection the document no longer names', () => {
 
     mock.variable('Mine', 'checkbox/background')!.remove();
     await PLAN_VARIABLE_SYNC({ collectionName: 'Other' });
-    await EXECUTE_VARIABLE_SYNC();
-    await assert.rejects(
-      run(box('checkbox.background'), {}),
-      /is ambiguous, it matches Demo: "checkbox\/background"; Other: "checkbox\/background";/,
+    assert.deepEqual(
+      plan().flatMap((op) => (op.kind === 'WARNING' && op.message.includes('"Demo"') ? [op.message] : [])),
+      [
+        'Collection "Demo" holds variables this document wrote, and this run writes the document\'s base collection as "Other" (--collection changed). ' +
+          'It is left alone: delete it in Figma once nothing uses it.',
+      ],
     );
+    await EXECUTE_VARIABLE_SYNC();
+    // Neither is said to be the older: the names of the two do not tell which the document is synced into now.
+    await assert.rejects(run(box('checkbox.background'), {}), (error: Error & { problems?: string[] }) => {
+      assert.match(
+        error.problems![0],
+        /is ambiguous, it matches Demo: "checkbox\/background"; Other: "checkbox\/background"; .*; both were written for this token, one under another --collection name: delete the one you no longer sync into$/,
+      );
+      assert.doesNotMatch(error.problems![0], /earlier sync/);
+      return true;
+    });
   });
 });
 

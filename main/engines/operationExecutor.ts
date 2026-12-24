@@ -419,6 +419,16 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
       return style.id;
     }
 
+    case 'DELETE_STYLE': {
+      const style = await figma.getStyleByIdAsync(op.styleId);
+      if (!style) {
+        throw new Error(`Style not found: ${op.styleId}`);
+      }
+
+      style.remove();
+      return op.styleId;
+    }
+
     case 'UPDATE_STYLE': {
       const style = await figma.getStyleByIdAsync(op.styleId);
       if (!style) {
@@ -460,6 +470,12 @@ async function stampAfter(op: Operation, id: string | undefined): Promise<void> 
     case 'DELETE_VARIABLE':
       for (const id of op.strip ?? []) {
         const copy = await figma.variables.getVariableByIdAsync(id);
+        if (copy) strip(copy);
+      }
+      return;
+    case 'DELETE_STYLE':
+      for (const id of op.strip ?? []) {
+        const copy = await figma.getStyleByIdAsync(id);
         if (copy) strip(copy);
       }
       return;
@@ -539,6 +555,8 @@ export function labelForOperation(op: Operation): string {
       return `Updating style "${op.tokenPath}"`;
     case 'RENAME_STYLE':
       return `Renaming style to "${op.name}"`;
+    case 'DELETE_STYLE':
+      return `Deleting style "${op.styleName}"`;
     case 'SKIP':
       return `Skipping ${op.path}`;
     case 'WARNING':

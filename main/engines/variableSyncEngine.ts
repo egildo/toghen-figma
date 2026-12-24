@@ -1,7 +1,7 @@
 import type { Resolver } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { countSkipsByCause, type Operation, type SkipCounts, type SyncPlan } from '../../shared/operations.js';
-import { indexFigmaCollections, type FigmaCollectionIndex } from '../utils/figmaCollectionIndex.js';
+import { indexFigmaCollections, type FigmaCollectionIndex, type IndexedVariable } from '../utils/figmaCollectionIndex.js';
 import { flatMap } from '../utils/lists.js';
 import {
   compareToken,
@@ -16,6 +16,7 @@ import { layoutSaid } from '../utils/folds.js';
 import { movesOf } from '../utils/moves.js';
 import { keepsNoStamp } from '../components/stamp.js';
 import { buildSum, type Sum, type SumCollection } from '../utils/sum.js';
+import { leftOverNote, looksLikeBase, takenFromOthers } from '../utils/syncState.js';
 
 export interface PlanSummary {
   [key: string]: number | SkipCounts;
@@ -41,6 +42,11 @@ export interface PlanOptions {
   allowBreaking?: boolean;
   /** Whether a mode Figma holds another value for than the sync wrote is written with the document's, or left alone. */
   overwriteDrift?: boolean;
+  /**
+   * The variables no token has any more (`leftOver`) are counted in a note. `list` adds a `BREAKING` row for each.
+   * `remove` answers with those rows and their removals and nothing else: a plan of its own, run last.
+   */
+  prune?: 'list' | 'remove';
 }
 
 /** @see SyncPlan — shared with style sync, which has the same contract. */
@@ -97,6 +103,35 @@ function scopesOperation(variableId: string, scopes: VariableScope[], path: stri
 /** Writes the web code syntax. Android and iOS are not written: their spellings are not Toghen's to invent. */
 function codeSyntaxOperation(variableId: string, value: string, path: string): Operation {
   return { kind: 'SET_CODE_SYNTAX', variableId, platform: 'WEB', value, path };
+}
+
+/**
+ * The variables this document's sync wrote that no token has any more: stamped with a key nothing in the sum has. That
+ * is one whose token was deleted or became a style, and also one of a part that is now a mode, of a chain's link the
+ * chain lost, and of a token only a context Figma does not get defines: nothing writes them any more.
+ *
+ * Not one of a token that is in the document and refused, which keeps what it has; nor one another token takes by its
+ * name (`adopted`); nor one in a collection nothing may be written to; nor a person's copy, which the index leaves out.
+ */
+function leftOver(
+  sum: Sum,
+  standing: ReadonlyMap<string, CollectionStanding>,
+  figmaIndex: FigmaCollectionIndex,
+  adopted: ReadonlySet<string>,
+): IndexedVariable[] {
+  const withheld = sum.tokens.filter(({ routing }) => routing.kind !== 'variable' && routing.kind !== 'style').map(({ path }) => path);
+  const closed = ({ variableCollectionId }: IndexedVariable): boolean => {
+    const home = standing.get(figmaIndex.byId[variableCollectionId]?.name);
+    return home !== undefined && closedBecause(home) !== undefined;
+  };
+  return flatMap(Object.entries(figmaIndex.variablesByToken), ([key, stamped]) =>
+    !key.startsWith(`${sum.dsName}.`) ||
+    sum.variableByKey.has(key) ||
+    // A chain's link is keyed `<token>~<modifier>`.
+    withheld.some((path) => key === path || key.startsWith(`${path}~`))
+      ? []
+      : stamped.filter((variable) => !adopted.has(variable.id) && !closed(variable)),
+  );
 }
 
 /**
@@ -186,8 +221,8 @@ export class VariableSyncEngine {
       return stopped((closedBecause(base) as { message: string }).message);
     }
 
-    const taken = await takenNames();
-    const refused = sum.collections.filter(({ name }) => !standing.get(name)?.existing && taken.includes(name));
+    const reserved = await takenNames();
+    const refused = sum.collections.filter(({ name }) => !standing.get(name)?.existing && reserved.includes(name));
     if (refused.length > 0) {
       const names = refused.map(({ name }) => `"${name}"`).join(', ');
       return stopped(
@@ -219,22 +254,26 @@ export class VariableSyncEngine {
     }
 
     // A collection holding variables stamped for this document's tokens, which no collection of the sum is named for
-    // any more: its modifier, or the last part of its axis, is gone. Removing a whole collection is not designed, so it is left alone.
+    // any more: its modifier, or the last part of its axis, is gone; or it was the base, one mode named `default`, before
+    // `--collection` changed. Removing a whole collection is not designed, so it is left alone.
     const named = new Set(sum.collections.map((collection) => collection.name));
-    const vanished = new Set<string>();
+    const vanished = new Map<string, { wasBase: boolean }>();
     for (const [token, stamped] of Object.entries(figmaIndex.variablesByToken)) {
       if (!token.startsWith(`${sum.dsName}.`)) continue;
       for (const variable of stamped) {
         const collection = figmaIndex.byId[variable.variableCollectionId];
-        if (collection && !named.has(collection.name)) vanished.add(collection.name);
+        if (collection && !named.has(collection.name)) vanished.set(collection.name, { wasBase: looksLikeBase(collection) });
       }
     }
-    for (const name of vanished) {
+    for (const [name, { wasBase }] of vanished) {
       operations.push({
         kind: 'WARNING',
         message:
-          `Collection "${name}" holds variables this document wrote, but nothing in the document is named ` +
-          `"${name}" any more (a modifier or a folded part axis of that name is gone). It is left alone.`,
+          `Collection "${name}" holds variables this document wrote, ` +
+          (wasBase
+            ? `and this run writes the document's base collection as "${collectionName}" (--collection changed). ` +
+              `It is left alone: delete it in Figma once nothing uses it.`
+            : `but nothing in the document is named "${name}" any more (a modifier or a folded part axis of that name is gone). It is left alone.`),
       });
     }
 
@@ -271,6 +310,30 @@ export class VariableSyncEngine {
     for (const { variables } of tokens) {
       for (const { link } of variables) if (link.action === 'use' && link.adopted) adopted.add(link.variableId);
     }
+
+    const left = leftOver(sum, standing, figmaIndex, adopted);
+    const removals = flatMap(left, (variable): Operation[] => {
+      const copies = figmaIndex.copies.filter(({ of }) => of.id === variable.id).map(({ copy }) => copy);
+      const from = figmaIndex.byId[variable.variableCollectionId]?.name ?? '';
+      return [
+        {
+          kind: 'BREAKING',
+          message: `"${variable.name}" in "${from}" has no token any more; it is removed at the end of the run${copies.length > 0 ? `; ${keepsNoStamp(copies)}` : ''}.`,
+        },
+        {
+          kind: 'DELETE_VARIABLE',
+          variableId: variable.id,
+          variableName: variable.name,
+          collectionName: from,
+          ...(copies.length > 0 ? { strip: copies.map((copy) => copy.id) } : {}),
+        },
+      ];
+    });
+    if (options.prune === 'remove') return { operations: removals };
+
+    const copied = new Set(figmaIndex.copies.map(({ copy }) => copy.id));
+    /** What the plan takes by its name and writes, by the token its stamp names until then. */
+    const taken: { token: string; collection: string }[] = [];
 
     for (const [at, compared] of tokens.entries()) {
       const { routing, variables } = compared;
@@ -351,6 +414,11 @@ export class VariableSyncEngine {
       }
 
       const stale = variables.map((variable) => staleModesOf(variable, options.overwriteDrift));
+      variables.forEach(({ link, collection }, index) => {
+        if (link.action !== 'use' || !link.adopted || stale[index].length === 0 || copied.has(link.variableId)) return;
+        const token = figmaIndex.variableById[link.variableId].stamp?.is.token;
+        if (token !== undefined) taken.push({ token, collection });
+      });
       // Taken on purpose, drift is written and not reported.
       const drifted = options.overwriteDrift ? [] : [...new Set(flatMap(variables, (variable) => driftedModesOf(variable)))];
       // Scopes follow the drift rule too: a list a designer changed is kept, and said.
@@ -508,6 +576,10 @@ export class VariableSyncEngine {
         }
       });
     }
+
+    operations.push(...takenFromOthers('variable', taken, sum.dsName));
+    operations.push(...leftOverNote('variable', left.length, options.prune === 'list'));
+    if (options.prune === 'list') operations.push(...removals.filter((op) => op.kind === 'BREAKING'));
 
     // What stays offered to every field is said once, so that it is a choice and not an oversight.
     const everywhere = sum.tokens

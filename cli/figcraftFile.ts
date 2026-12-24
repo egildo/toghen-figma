@@ -440,6 +440,8 @@ export function translate(op: Operation, held?: FcStyle): Translation {
         ],
         idOf: idAt(0),
       };
+    case 'DELETE_STYLE':
+      return { steps: [{ command: 'style.delete', params: { style: op.styleId } }], idOf: fixed(op.styleId) };
     case 'RENAME_STYLE':
       return { steps: [{ command: 'style.update', params: { style: op.styleId, name: op.name } }], idOf: fixed(op.styleId) };
     case 'UPDATE_STYLE': {
