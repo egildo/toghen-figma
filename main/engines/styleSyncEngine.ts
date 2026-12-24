@@ -165,7 +165,7 @@ function changedFields(reported: Record<string, unknown>, wanted: Record<string,
   );
 }
 
-function buildStyleProps(value: unknown, tokenType: string, styleType: 'TEXT' | 'EFFECT' | 'PAINT'): Record<string, unknown> {
+export function buildStyleProps(value: unknown, tokenType: string, styleType: 'TEXT' | 'EFFECT' | 'PAINT'): Record<string, unknown> {
   switch (styleType) {
     case 'TEXT':
       return toTextStyleProps(value) as unknown as Record<string, unknown>;
