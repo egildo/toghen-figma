@@ -126,7 +126,8 @@ export class VariableSyncEngine {
    *
    * A mode a modifier's collection holds and the modifier no longer has is a
    * breaking step: it is always listed (`BREAKING`), and the plan carries the
-   * deletion (`DELETE_MODE`, after every value is written) only with `allowBreaking`.
+   * deletion (`DELETE_MODE`) only with `allowBreaking`: after every value is written, or, where the collection would
+   * hold more modes than Figma allows until it goes, before the new modes are added.
    */
   async buildPlan(
     resolver: Resolver,
@@ -527,7 +528,10 @@ export class VariableSyncEngine {
    * Adds the modes the modifier has and the collection lacks, lists the modes the collection holds and the
    * modifier no longer has as breaking, and reports the one mode problem that cannot be fixed.
    *
-   * The deletions come back apart: they run last, after every value of the remaining modes is written.
+   * The deletions come back apart: they run last, after every value of the remaining modes is written. Only where the
+   * new modes would not fit beside the old ones do they come first, among the operations. They fit then: what stays
+   * and what is added are the modifier's modes, and those were counted. A run that stops in between has lost the old
+   * mode's values, and the next one adds what is missing.
    * A collection whose Figma default mode is gone from the modifier is closed and never gets here.
    * The default mode is the first of `modes`, and that is a context the modifier still has, so no mode
    * listed for deletion is ever the default one.
@@ -541,16 +545,8 @@ export class VariableSyncEngine {
     const operations: Operation[] = [];
     const deletions: Operation[] = [];
 
-    for (const modeName of spec.modes) {
-      if (!collection.modes.some((mode) => mode.name === modeName)) {
-        operations.push({
-          kind: 'ADD_MODE',
-          collectionId: collection.id,
-          collectionName: collection.name,
-          modeName,
-        });
-      }
-    }
+    const added = spec.modes.filter((modeName) => !collection.modes.some((mode) => mode.name === modeName));
+    const makesRoom = added.length > 0 && collection.modes.length + added.length > MAX_MODES;
 
     const figmaDefault = collection.modes[0]?.name;
     for (const gone of existing.goneModes) {
@@ -558,10 +554,13 @@ export class VariableSyncEngine {
         kind: 'BREAKING',
         message:
           `the mode "${gone.name}" of collection "${collection.name}" is gone: values in it are lost, ` +
-          `and a frame or variant pinned to it falls back to "${figmaDefault}"`,
+          `and a frame or variant pinned to it falls back to "${figmaDefault}"` +
+          (makesRoom
+            ? `; it is deleted before ${added.map((name) => `"${name}"`).join(', ')} ${added.length === 1 ? 'is' : 'are'} added, since Figma allows ${MAX_MODES} modes`
+            : ''),
       });
       if (allowBreaking) {
-        deletions.push({
+        (makesRoom ? operations : deletions).push({
           kind: 'DELETE_MODE',
           collectionId: collection.id,
           collectionName: collection.name,
@@ -569,6 +568,10 @@ export class VariableSyncEngine {
           modeName: gone.name,
         });
       }
+    }
+
+    for (const modeName of added) {
+      operations.push({ kind: 'ADD_MODE', collectionId: collection.id, collectionName: collection.name, modeName });
     }
 
     // Figma's default mode is modes[0] and cannot be reassigned or reordered;
