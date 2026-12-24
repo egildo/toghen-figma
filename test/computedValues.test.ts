@@ -390,4 +390,51 @@ describe('a value computed from a token that a context changes', () => {
       /^"Demo\.bg\.mixed" is computed from "Demo\.bg\.base", which has another value in theme=dusk\./,
     );
   });
+
+  const twice = (of: string) => ({ $type: 'dimension', $value: `calc({${of}} * 2)` });
+  const again = ' The variable keeps the value computed at the defaults there; to give it its own, write "pad" again in the tokens of ';
+  const combined: Array<[what: string, base: object, modifiers: Record<string, Record<string, object>>, message: string]> = [
+    [
+      'the context gives the token a value that a later modifier covers',
+      { u: px(2), pad: px(1) },
+      { theme: { light: {}, night: { u: px(5), pad: px(7) } }, brand: { a: { pad: twice('u') }, b: {} } },
+      '"Demo.pad" is computed from "Demo.u", which has another value in theme=night. The variable keeps the value computed at the defaults there.',
+    ],
+    [
+      'a later modifier covers the computed value at its default',
+      { u: px(2), pad: twice('u') },
+      { theme: { light: {}, night: { pad: px(9) } }, brand: { a: { u: px(6), pad: px(3) }, b: { u: px(5) } } },
+      '"Demo.pad" is computed from "Demo.u", which has another value in brand=b. The variable keeps the value computed at the defaults there.',
+    ],
+    [
+      'the source has another value only beside the context that computes the token',
+      { u: px(1), v: px(1), pad: px(3) },
+      { theme: { light: {}, night: { v: px(5), pad: twice('u') } }, brand: { a: {}, b: { u: { $type: 'dimension', $value: '{v}' } } } },
+      '"Demo.pad" is computed from "Demo.u", which has another value in brand=b. The variable keeps the value computed at the defaults there.',
+    ],
+    [
+      'one of its contexts can write the token again and another cannot',
+      { u: px(2), v: px(1), pad: { $type: 'dimension', $value: 'calc({u} + {v})' } },
+      { brand: { a: {}, b: { u: px(5) } }, theme: { light: {}, night: { pad: px(9) } }, size: { m: {}, l: { v: px(4) } } },
+      '"Demo.pad" is computed from "Demo.u", which has another value in brand=b, and from "Demo.v", which has another value in size=l.' +
+        `${again}brand=b.`,
+    ],
+  ];
+  for (const [what, base, contexts, message] of combined)
+    it(`is said where another modifier defines the token too, with the way out only where it is one: ${what}`, async () => {
+      const found = await warnings({
+        sets: { base: { sources: [base] } },
+        modifiers: Object.fromEntries(
+          Object.entries(contexts).map(([name, of]) => [
+            name,
+            {
+              default: Object.keys(of)[0],
+              contexts: Object.fromEntries(Object.entries(of).map(([context, tokens]) => [context, [tokens]])),
+            },
+          ]),
+        ),
+        resolutionOrder: [{ $ref: '#/sets/base' }, ...Object.keys(contexts).map((name) => ({ $ref: `#/modifiers/${name}` }))],
+      });
+      assert.deepEqual(found, [message]);
+    });
 });

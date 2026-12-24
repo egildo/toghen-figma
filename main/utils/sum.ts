@@ -370,7 +370,8 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
 /**
  * A warning for each token whose computed value is another in a context it has no definition in. Such a value is written,
  * where a reference becomes an alias and follows: the variable has no mode for that context, and shows what was computed
- * with the modifier at its default. It names the nearest token on the way that the context itself gives another value.
+ * with the modifier at its default. It names the nearest token on the way that the context itself gives another value, and
+ * says to write the token again in the context only where that gives the variable its value and leaves the CSS as it is.
  */
 function computedElsewhere(
   resolver: Resolver,
@@ -386,46 +387,68 @@ function computedElsewhere(
       return undefined;
     }
   };
-  const sourceOf = (path: string, cell: CellAt, modifier: string, context: string): string | undefined => {
+  const linksOf = (path: string) => resolver.contextsOf(referencePath(path)).chains.$value?.links ?? [];
+  const sourceOf = (path: string, cell: CellAt, home: ResolverInput, modifier: string, context: string): string | undefined => {
     const walked = [path];
     for (const from of walked) {
       for (const { to } of ds.referencesOf(from, modeOf(cell))) {
         if (walked.includes(to)) continue;
-        const defined = resolver.contextsOf(referencePath(to)).chains.$value?.links.some((link) => link.modifier === modifier);
-        if (defined && valueIn(to, { [modifier]: context }) !== valueIn(to, {})) return to;
+        const defined = linksOf(to).some((link) => link.modifier === modifier);
+        if (defined && valueIn(to, { ...home, [modifier]: context }) !== valueIn(to, home)) return to;
         walked.push(to);
       }
     }
     return undefined;
   };
   const modifiers = collections.filter((entry) => entry.modifier !== undefined);
+  const order = resolver.getModifiers('precedence').map(({ name }) => name);
   return flatMap(tokens, (token) => {
     /** The contexts, by the token that has another value there. */
     const changed = new Map<string, Set<string>>();
+    /** Those of them where the token written again is the variable's value, and no other definition gives way to it. */
+    const open = new Set<string>();
     if (token.routing.kind !== 'variable') return [];
+    /** The contexts that define the token, by their modifier: not one that only carries the base. */
+    const defined = new Map(
+      linksOf(token.path).map(({ modifier, steps }) => [
+        modifier,
+        Object.keys(steps).filter((context) => 'value' in steps[context] && !steps[context].base),
+      ]),
+    );
     for (const { key, collection: home, cells } of token.variables) {
+      const [usual] = cells.keys();
       for (const [mode, cell] of cells) {
         if (cell.kind !== 'value' || !cell.computed) continue;
         const at: CellAt = modifiers.some(({ name }) => name === home) ? { modifier: home, context: mode } : {};
+        const input: ResolverInput = at.modifier === undefined ? {} : { [home]: mode };
         for (const { name: modifier, modes } of modifiers) {
           if (modifier === home) continue;
-          const own = token.variables.find((variable) => variable.collection === modifier)?.cells;
+          const later = order.indexOf(modifier) > order.indexOf(home);
+          // Written in this modifier, the token takes no other definition's place, and none has its place at the defaults.
+          const free = modifiers.every(({ name, modes: [first] }) => {
+            const own = name === modifier ? [] : (defined.get(name) ?? []);
+            return own.length === 0 || (order.indexOf(name) > order.indexOf(modifier) && !own.includes(first));
+          });
           for (const context of modes.slice(1)) {
-            // Defined there, or falling through to this cell.
-            if (own && own.get(context)?.kind !== 'link') continue;
-            const input = { ...(at.modifier === undefined ? {} : { [home]: mode }), [modifier]: context };
-            if (valueIn(key, input) === JSON.stringify(cell.value)) continue;
-            const source = sourceOf(token.path, at, modifier, context);
-            if (source) (changed.get(source) ?? changed.set(source, new Set()).get(source)!).add(`${modifier}=${context}`);
+            // Shown there instead of this cell, or defined on both sides of a pair that is no collection's mode.
+            if (defined.get(modifier)?.includes(context) && (later || mode !== usual)) continue;
+            if (valueIn(key, { ...input, [modifier]: context }) === JSON.stringify(cell.value)) continue;
+            const source = sourceOf(token.path, mode === usual ? { modifier, context } : at, input, modifier, context);
+            if (!source) continue;
+            const name = `${modifier}=${context}`;
+            (changed.get(source) ?? changed.set(source, new Set()).get(source)!).add(name);
+            if (free && !defined.get(home)?.includes(mode)) open.add(name);
           }
         }
       }
     }
     if (changed.size === 0) return [];
     const sources = [...changed].map(([source, contexts]) => `"${source}", which has another value in ${[...contexts].join(', ')}`);
+    const every = [...changed.values()].every((contexts) => [...contexts].every((name) => open.has(name)));
+    const where = every ? 'each such context' : [...open].join(', ');
     return [
-      `"${token.path}" is computed from ${sources.join(', and from ')}. The variable keeps the value computed at the defaults there; ` +
-        `to give it its own, write "${referencePath(token.path)}" again in the tokens of each such context.`,
+      `"${token.path}" is computed from ${sources.join(', and from ')}. The variable keeps the value computed at the defaults there` +
+        (open.size === 0 ? '.' : `; to give it its own, write "${referencePath(token.path)}" again in the tokens of ${where}.`),
     ];
   });
 }
