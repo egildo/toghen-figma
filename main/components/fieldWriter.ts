@@ -26,8 +26,15 @@ export type FieldWrite =
 /** A number as Figma keeps it: float32. */
 export const f32 = (value: unknown): unknown => (typeof value === 'number' ? Math.fround(value) : (value ?? null));
 
+/** Whether a paint bound to a colour takes the colour's alpha too, so none is written: FigCraft's does; Figma binds the colour alone. */
+let alphaBinds = false;
+export function bindAlpha(on: boolean): void {
+  alphaBinds = on;
+}
+export const bindsAlpha = (): boolean => alphaBinds;
+
 /** A colour token's alpha at the declared defaults, from the core; 1 when the core gives none. */
-export function alphaOf(resolved: Resolved, path: string): number {
+function alphaOf(resolved: Resolved, path: string): number {
   return (resolved.valueOf(path)?.value as RGBA | undefined)?.a ?? 1;
 }
 
@@ -65,7 +72,9 @@ export function valueLine(component: string, resolved: Resolved, layer: Layer, f
       return `"${field}" of "${where}": {${path}} is a font stack, and its variable holds the first family, "${stack[0]}"; ${rest} ${stack.length === 2 ? 'is' : 'are'} not used`;
     }
   } else if (spec.token.bind?.call === 'paint') {
-    const translucent = (value as Value[]).find((paint) => paint.kind === 'token' && alphaOf(resolved, paint.path) < 1);
+    const translucent = alphaBinds
+      ? undefined
+      : (value as Value[]).find((paint) => paint.kind === 'token' && alphaOf(resolved, paint.path) < 1);
     if (translucent?.kind === 'token') [what, path] = ["the colour's alpha", translucent.path];
   } else if (spec.value === 'dashes') {
     // A dash pattern is a list, which holds a token only alone.
@@ -215,6 +224,9 @@ export async function writeField(build: Build, node: SceneNode, layer: Layer, fi
     target[field] = resolved;
     return { how: 'value', context };
   }
+  // A corner or a side follows the variable its whole was bound to just before, until it is let go.
+  if (spec.token?.bind && boundIdOf((node.boundVariables ?? {}) as Record<string, unknown>, field) !== undefined)
+    node.setBoundVariable(spec.token.bind.field as VariableBindableNodeField, null);
   if (value.kind === 'literal') target[field] = value.value;
   else if (value.kind === 'plain' && value.value === null) target[field] = null;
   return { how: 'plain' };
@@ -265,7 +277,7 @@ export function reportedPaint(paint: Paint): unknown {
 /**
  * What Figma reports now for one field of a node, as the receipt compares it: a paint per paint, a style by its id,
  * and a field bound by its parts (`cornerRadius`, `strokeWeight`) as bound when every part names one variable.
- * Parts bound apart read as `{ variable: null }`, which the file's value never leaves: a hand edit.
+ * Parts bound apart read as `{ variable: null }`; a receipt reads such a field part by part instead (`reportedOf`).
  */
 export function reportField(node: SceneNode, field: string): unknown {
   const read = node as unknown as Record<string, unknown>;

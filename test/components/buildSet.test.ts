@@ -5,7 +5,7 @@ import { run } from '../../main/components/run.js';
 import { ComponentRunError } from '../../main/components/errors.js';
 import { readComponentFile } from '../../shared/components/index.js';
 import type { Desired } from '../../shared/components/index.js';
-import { byAddress, controlMock, desiredOf, fixture, keyOfProperty, rgba, shellMock, stampOf, walk } from './support.js';
+import { byAddress, controlMock, desiredOf, fixture, keyOfProperty, rgba, runFile, shellMock, stampOf, walk } from './support.js';
 
 // The nodes a test reads are the mock's, through the API the engine used.
 type Node = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -533,6 +533,35 @@ describe('a component file builds a component set: what stops it', () => {
       `"Control": the preferred values of "Icon" by name are not written in Figma until measured in the desktop app; name them by key (line ${text.split('\n').findIndex((line) => line.includes('name="Glyph"')) + 1})`,
     ]);
     assert.equal(mock.writes().length, before, 'nothing was written');
+  });
+
+  it('refuses two layers in one cell and a size Figma does not hold, by name and line, before any write', async () => {
+    const mock = createFigmaMock().install();
+    const text = `artboard Card
+FRAME Card layoutMode=VERTICAL {
+    FRAME Grid layoutMode=GRID {
+        gridRowSizes { FLEX; FLEX; }
+        gridColumnSizes { FLEX; FLEX; }
+        FRAME A {
+            grid row=0 column=0 rowSpan=2
+        }
+        FRAME B width=(literal)0 height=(literal)0.01 {
+            grid row=1 column=0 columnSpan=2
+        }
+        FRAME C {
+            grid row=0 column=1
+        }
+    }
+}
+`;
+    await assert.rejects(runFile(mock, text, { dryRun: true }, 'card.artboard.kdl'), (error: Error) => {
+      assert.deepEqual(error.message.split('\n').slice(1), [
+        '  - "Card": FRAME "A" and FRAME "B" share a cell of the GRID "Grid", and Figma holds one layer in a cell (line 10)',
+        '  - "Card": FRAME "B" has width=(literal)0, and Figma holds no size below 0.01 (line 9)',
+      ]);
+      return true;
+    });
+    assert.deepEqual(mock.writes(), []);
   });
 
   it('refuses a page that is not in the file', async () => {

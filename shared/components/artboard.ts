@@ -14,6 +14,7 @@
 import type { Node } from '@bgotink/kdl';
 import type { Document, Item } from 'kdlet';
 import { evaluate, read as readDocument } from 'kdlet';
+import { checkLeftOutModes, type DesignSource } from './axes.js';
 import { checkArtboardRoots } from './check.js';
 import type { ComponentFile } from './index.js';
 import { vocabulary, toArtboardLayer } from './members.js';
@@ -52,9 +53,10 @@ const position = (problem: Problem): number => (problem.line === undefined ? Inf
  * Reads, evaluates and validates one artboard file against its inputs.
  *
  * Every problem is reported, not the first. The tree is checked only when kdlet found nothing wrong in the
- * evaluation (a missing input is kdlet's, with the line where it would be shown).
+ * evaluation (a missing input is kdlet's, with the line where it would be shown). The design system, when it is
+ * given, says which contexts Figma does not get.
  */
-export function readArtboardFile(text: string, inputs: Record<string, unknown> = {}): ComponentFile {
+export function readArtboardFile(text: string, inputs: Record<string, unknown> = {}, source?: DesignSource): ComponentFile {
   const sink: Problem[] = [];
   const read = readDocument(text, { words: WORDS });
   for (const problem of read.problems)
@@ -106,7 +108,7 @@ export function readArtboardFile(text: string, inputs: Record<string, unknown> =
       sink.push(...checkArtboardRoots(tree, artboardName, at));
       if (!sink.some((problem) => problem.severity === 'error')) {
         const root = toArtboardLayer(tree[0]);
-        sink.push(...validateArtboard(root));
+        sink.push(...checkLeftOutModes(root, source), ...validateArtboard(root));
         members = [{ name: artboardName, combination: {}, tree: root }];
       }
     }

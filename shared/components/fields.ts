@@ -373,6 +373,9 @@ export const WRAP_FIELDS = ['layoutWrap', 'counterAxisAlignContent', 'counterAxi
 /** The fields that align a child in its cell: only on a child of a grid. */
 export const GRID_CHILD_FIELDS = ['gridChildHorizontalAlign', 'gridChildVerticalAlign'] as const;
 
+/** A kind or a type after its article, for a message: `a TEXT`, `an INSTANCE`. */
+export const withArticle = (word: string): string => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
+
 /** The fields written as a child node: the vocabulary tells kdlet, which then hands them over as a list or a structure. */
 export const STRUCTURED_FIELDS: readonly string[] = Object.keys(FIELDS).filter((name) => isStructured(FIELDS[name]));
 

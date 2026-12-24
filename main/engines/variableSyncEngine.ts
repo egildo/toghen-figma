@@ -1,7 +1,7 @@
 import type { Resolver } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { countSkipsByCause, type Operation, type SkipCounts, type SyncPlan } from '../../shared/operations.js';
-import { indexFigmaCollections } from '../utils/figmaCollectionIndex.js';
+import { indexFigmaCollections, type FigmaCollectionIndex } from '../utils/figmaCollectionIndex.js';
 import { flatMap } from '../utils/lists.js';
 import {
   compareToken,
@@ -47,27 +47,47 @@ export interface PlanOptions {
 export type VariablePlan = SyncPlan;
 
 /**
- * Moves every `SET_VARIABLE_VALUE` after every `CREATE_VARIABLE`, keeping each
- * group's order.
+ * Moves every `SET_VARIABLE_VALUE` after every `CREATE_VARIABLE`, and every
+ * `RENAME_VARIABLE` before the first, keeping each group's order.
  *
  * Paths are planned in document order, so an alias can be planned before the
  * variable it points at is created, and the runner resolves a symbolic id only
- * once its producer has run. A stable partition is all that fixes: the one
- * dependency between those two kinds is set-after-create, and everything else
- * stays where document order put it. A general sort would reorder rows for no
- * dependency at all.
+ * once its producer has run. A new variable may take the name a person gave
+ * another token's, which Figma refuses until that one is renamed back. A stable
+ * partition is all that fixes: those are the two dependencies between the kinds,
+ * and everything else stays where document order put it. A general sort would
+ * reorder rows for no dependency at all.
  */
 function createsBeforeSets(operations: Operation[]): Operation[] {
   const sets = operations.filter((op) => op.kind === 'SET_VARIABLE_VALUE');
   const rest = operations.filter((op) => op.kind !== 'SET_VARIABLE_VALUE');
 
-  let lastCreate = -1;
-  rest.forEach((op, index) => {
+  const firstCreate = rest.findIndex((op) => op.kind === 'CREATE_VARIABLE');
+  if (firstCreate < 0) return operations;
+  const renames = rest.slice(firstCreate).filter((op) => op.kind === 'RENAME_VARIABLE');
+  const others = rest.slice(firstCreate).filter((op) => op.kind !== 'RENAME_VARIABLE');
+
+  let lastCreate = 0;
+  others.forEach((op, index) => {
     if (op.kind === 'CREATE_VARIABLE') lastCreate = index;
   });
-  if (lastCreate < 0) return operations;
 
-  return [...rest.slice(0, lastCreate + 1), ...sets, ...rest.slice(lastCreate + 1)];
+  return [...rest.slice(0, firstCreate), ...renames, ...others.slice(0, lastCreate + 1), ...sets, ...others.slice(lastCreate + 1)];
+}
+
+/**
+ * A collection holds one variable of a name, and FigCraft refuses a rename to a taken one (measured on 0.20.0 and
+ * 0.21.0). So a variable whose name another rename asks for, as when a person exchanged two, steps aside first.
+ */
+function stepAside(operations: Operation[], { variableById }: FigmaCollectionIndex): Operation[] {
+  const renames = operations.filter((op) => op.kind === 'RENAME_VARIABLE');
+  const at = (id: string, name: string) => `${variableById[id].variableCollectionId} ${name}`;
+  const asked = new Set(renames.map((op) => at(op.variableId, op.name)));
+  const inTheWay = renames.filter((op) => asked.has(at(op.variableId, variableById[op.variableId].name)));
+  if (inTheWay.length === 0) return operations;
+  const first = operations.indexOf(renames[0]);
+  const aside = inTheWay.map((op) => ({ ...op, name: `${op.name} (being renamed)` }));
+  return [...operations.slice(0, first), ...aside, ...operations.slice(first)];
 }
 
 function scopesOperation(variableId: string, scopes: VariableScope[], path: string): Operation {
@@ -171,7 +191,7 @@ export class VariableSyncEngine {
       const names = refused.map(({ name }) => `"${name}"`).join(', ');
       return stopped(
         `This file uses a library that has ${refused.length === 1 ? 'a collection' : 'collections'} named ${names}, and FigCraft keeps ` +
-          `one collection of a name in a file. To write these variables into the library, name it with --library.`,
+          `one collection of a name in a file. To write these variables into the library, name it with --library; or sync under another collection name.`,
       );
     }
 
@@ -244,11 +264,16 @@ export class VariableSyncEngine {
     // removed and a new one made (Figma has no move for a variable): the new variable is linked as a first one, and
     // every value is written. An alias to the old one is written again, since the document's alias names the new one.
     const moves = movesOf(sum, standing, figmaIndex);
+    const tokens = sum.tokens.map((token) => compareToken({ token, sum, standing, figmaIndex }));
+    // One that another token takes, by the name a person gave it, is that token's from here on: nothing removes it.
+    const adopted = new Set<string>();
+    for (const { variables } of tokens) {
+      for (const { link } of variables) if (link.action === 'use' && link.adopted) adopted.add(link.variableId);
+    }
 
-    for (const token of sum.tokens) {
-      const compared = compareToken({ token, sum, standing, figmaIndex });
+    for (const [at, compared] of tokens.entries()) {
       const { routing, variables } = compared;
-      const path = token.path;
+      const path = sum.tokens[at].path;
 
       if (routing.kind === 'type-conflict') {
         operations.push({
@@ -293,13 +318,19 @@ export class VariableSyncEngine {
       // collection nothing may be written to would be half a chain.
       const refused = variables.find((variable) => variable.link.action === 'refuse');
       if (refused && refused.link.action === 'refuse') {
-        operations.push({ kind: 'WARNING', message: refused.link.reason, path });
         const closed = closedBecause(standing.get(refused.collection) as CollectionStanding);
+        const { reason, held } = refused.link;
+        if (!closed && !held) {
+          // A variable of another type is one event, so one row: the skip says what to do itself (R14).
+          operations.push({ kind: 'SKIP', reason, path, cause: 'type-conflict', reported: true });
+          continue;
+        }
+        operations.push({ kind: 'WARNING', message: reason, path });
         operations.push({
           kind: 'SKIP',
-          reason: `"${path}" is not written: ${closed?.skip ?? 'a variable it links to has another type'}`,
+          reason: `"${path}" is not written: ${closed?.skip ?? 'its name is held by the variable of another token'}`,
           path,
-          cause: closed ? 'closed-collection' : 'type-conflict',
+          cause: closed ? 'closed-collection' : 'cannot-write',
         });
         continue;
       }
@@ -351,6 +382,7 @@ export class VariableSyncEngine {
       // breaking, after every value (and every alias to the old variable) is written.
       for (const variable of variables) {
         for (const move of moves.get(variable.key) ?? []) {
+          if (adopted.has(move.variableId)) continue;
           // A person's copy of the old variable loses its stamp with it, so it is never taken for the original moved.
           const copies = figmaIndex.copies.filter(({ of }) => of.id === move.variableId).map(({ copy }) => copy);
           operations.push({
@@ -488,7 +520,7 @@ export class VariableSyncEngine {
       });
     }
 
-    return { operations: [...createsBeforeSets(operations), ...deletions] };
+    return { operations: [...createsBeforeSets(stepAside(operations, figmaIndex)), ...deletions] };
   }
 
   /**

@@ -11,8 +11,9 @@
  * access a page's contents are not there until it is loaded.
  */
 
+import { BOUND_BY_PARTS } from '../utils/boundVariables.js';
 import { findInEveryPage } from '../utils/pageRoots.js';
-import { parseCombination, slotKey } from '../../shared/components/diff.js';
+import { hashOf, parseCombination, slotKey } from '../../shared/components/diff.js';
 import type {
   ArtboardSnapshot,
   LayerSnapshot,
@@ -28,6 +29,9 @@ import { isOwn, receiptOf, sortNodes, stampedAs, stampOn, type Sorted, type Stam
 import { orphanedOf, reportedOf } from './receipt.js';
 import { loadLock } from '../utils/lockStore.js';
 
+/** What an older build recorded of a field whose parts differ: bound apart, or `figma.mixed`, which hashes as no value. */
+const APART = [hashOf({ variable: null }), hashOf(undefined)];
+
 const LAYER_TYPES: Record<string, LayerKind> = { FRAME: 'FRAME', SLOT: 'SLOT', TEXT: 'TEXT', INSTANCE: 'INSTANCE', LINE: 'LINE' };
 
 /**
@@ -39,10 +43,12 @@ async function receiptAndReported(
   stamp: Stamp,
   libraryOf: () => Map<string, string>,
 ): Promise<Pick<LayerSnapshot, 'receipt' | 'reported' | 'main' | 'orphaned'>> {
-  const { receipt } = stamp;
+  const receipt = { ...stamp.receipt };
+  // An older build recorded a radius or a stroke weight whose parts differ with no value: it reads as never written.
+  for (const field of Object.keys(BOUND_BY_PARTS)) if (APART.includes(receipt[field])) receipt[field] = '';
   const fields = Object.keys(receipt).filter((field) => receipt[field] !== '');
   const read = async (names: string[]) => {
-    const reported = receiptOf(await reportedOf(node, names));
+    const reported = receiptOf(await reportedOf(node, names, Object.keys(receipt)));
     const orphaned = await orphanedOf(stamp.bound, receipt, reported);
     return { receipt, reported, ...(orphaned.length > 0 ? { orphaned } : {}) };
   };
@@ -50,7 +56,13 @@ async function receiptAndReported(
   const own = await read(fields.includes('component') ? fields : [...fields, 'component']);
   const component = await node.getMainComponentAsync();
   const shown = component?.parent?.type === 'COMPONENT_SET' ? component.parent : component;
-  if (!shown) return own;
+  // Its component is gone, and with it the variant it showed: neither was changed by hand.
+  if (!shown) {
+    const lost = Object.keys(own.receipt).filter(
+      (field) => (field === 'component' || field.startsWith('set ')) && own.reported[field] !== own.receipt[field],
+    );
+    return { ...own, orphaned: [...(own.orphaned ?? []), ...lost] };
+  }
   return {
     ...own,
     main: { name: shown.name, key: shown.key, ...(shown.remote ? { library: libraryOf().get(shown.key) ?? '' } : {}) },

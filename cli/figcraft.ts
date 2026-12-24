@@ -17,8 +17,9 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { connect as connectSocket, type Socket } from 'node:net';
 import * as handlers from '../main/handlers/index.js';
 import { labelForOperation, writeOperationsWith } from '../main/engines/operationExecutor.js';
@@ -26,6 +27,7 @@ import { nameFaceByWeight } from '../main/engines/styleSyncEngine.js';
 import { collectionsTaken } from '../main/engines/variableSyncEngine.js';
 import { writeComponentsWith } from '../main/components/run.js';
 import { pinLibraryModes } from '../main/components/resolve.js';
+import { loadLock } from '../main/utils/lockStore.js';
 import type { Operation } from '../shared/operations.js';
 import type { Command, Response } from '../shared/protocol.js';
 import type { Bridge } from './bridge.js';
@@ -75,8 +77,48 @@ export function byLine(line: (text: string) => void): (chunk: string) => void {
   };
 }
 
+/**
+ * The file FigCraft writes its token for `port` to at each launch: `<port>.token` in the folder `FIGCRAFT_CONTROL_DIR`
+ * names, else in `control/` in its settings folder, found as FigCraft finds it (0.21.0). `FIGCRAFT_CONFIG_DIR` names
+ * that folder, and set to nothing means there is none. A portable copy keeps its settings beside its executable, which
+ * nothing here can know: one of the two names it.
+ */
+export function tokenFile(port: number, env = process.env, platform = process.platform): string | undefined {
+  const base =
+    platform === 'darwin'
+      ? join(homedir(), 'Library', 'Application Support')
+      : platform === 'win32'
+        ? env.APPDATA || join(homedir(), 'AppData', 'Roaming')
+        : env.XDG_CONFIG_HOME || join(homedir(), '.config');
+  const settings = env.FIGCRAFT_CONFIG_DIR ?? join(base, 'FigCraft');
+  const folder = env.FIGCRAFT_CONTROL_DIR || (settings && join(settings, 'control'));
+  return folder ? join(folder, `${port}.token`) : undefined;
+}
+
+/**
+ * The token FigCraft asks of a connection's first request, from 0.19.0: `FIGCRAFT_CONTROL_TOKEN`, where it is as long as
+ * FigCraft takes it, else the one in `tokenFile`. None where neither is there: an older FigCraft asks for none.
+ */
+function controlToken(port: number): string | undefined {
+  const given = process.env.FIGCRAFT_CONTROL_TOKEN?.trim();
+  if (given && given.length >= 32) return given;
+  try {
+    return readFileSync(tokenFile(port) ?? '', 'utf8').trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A connection to FigCraft's control socket. Its first request shows the token, and has to go out at once: FigCraft
+ * closes a connection that stays silent for 5 seconds.
+ */
 export function connect(port: number): Promise<Control> {
   return new Promise((resolve, reject) => {
+    const token = controlToken(port);
+    let shown = false;
+    /** The last answer's refusal, if it was one: FigCraft says why it refuses a token, then closes. */
+    let refusal = '';
     const socket: Socket = connectSocket(port, '127.0.0.1');
     const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
     let next = 1;
@@ -86,6 +128,8 @@ export function connect(port: number): Promise<Control> {
       ended ??= error;
       for (const pending of waiting.values()) pending.reject(ended);
       waiting.clear();
+      // Not left half open, which would keep the run from ending where the other side never closes.
+      socket.destroy();
     };
     socket.setEncoding('utf8');
     socket.once('error', (error) =>
@@ -94,11 +138,13 @@ export function connect(port: number): Promise<Control> {
     socket.on(
       'data',
       byLine((line) => {
-        let reply: { id?: number | null; ok: boolean; result?: unknown; error?: string };
+        // What listens there may not be FigCraft, and may say back what it was sent, the token included.
+        const said = token ? line.replaceAll(token, '<token>') : line;
+        let reply: { id?: number | null; ok?: boolean; result?: unknown; error?: string };
         try {
-          reply = JSON.parse(line);
+          reply = JSON.parse(said) ?? {};
         } catch {
-          return end(new Error(`FigCraft answered with what is not JSON: "${line.slice(0, 200)}"`));
+          return end(new Error(`FigCraft answered with what is not JSON: "${said.slice(0, 200)}"`));
         }
         const pending = typeof reply.id === 'number' ? waiting.get(reply.id) : undefined;
         // A refusal no request's id names (`bad JSON`, `message too large`) ends the connection, which FigCraft then closes.
@@ -107,18 +153,22 @@ export function connect(port: number): Promise<Control> {
           return;
         }
         waiting.delete(reply.id as number);
+        refusal = !reply.ok && reply.error ? `: ${reply.error}` : '';
         if (reply.ok) pending.resolve(reply.result);
         else pending.reject(new Error(reply.error ?? 'FigCraft refused the request'));
       }),
     );
-    socket.on('close', () => end(new Error('FigCraft closed the connection')));
+    socket.on('close', () => end(new Error(`FigCraft closed the connection${refusal}`)));
     const call = (method: string, params: Record<string, unknown>): Promise<unknown> =>
       ended
         ? Promise.reject(ended)
         : new Promise((done, fail) => {
             const id = next++;
             waiting.set(id, { resolve: done, reject: fail });
-            socket.write(`${JSON.stringify({ id, method, params })}\n`);
+            // FigCraft answers after its own minute that a step is "still running", though the step lands: the run would count it failed.
+            const timeoutMs = HEADLESS_WAITS.request;
+            socket.write(`${JSON.stringify({ id, method, params, timeoutMs, token: shown ? undefined : token })}\n`);
+            shown = true;
           });
     socket.once('connect', () => {
       socket.on('error', () => {});
@@ -130,7 +180,8 @@ export function connect(port: number): Promise<Control> {
               index: number;
             }
           ).index,
-        close: () => socket.end(),
+        // Every call has its answer by now. `end` would wait for FigCraft to close too, which it does not do (0.21.0).
+        close: () => void socket.destroy(),
       });
     });
   });
@@ -156,6 +207,9 @@ const before = (a: string, b: string): boolean => {
  */
 export const HEADLESS_WAITS = { start: 60_000, request: 600_000 };
 
+/** The file a path leads to, its links followed; the path itself where nothing is there. */
+export const real = (path: string): string => (existsSync(path) ? realpathSync(path) : path);
+
 /**
  * A headless FigCraft session on `file`: `figcraft-cli mcp` (`FIGCRAFT_CLI`, else the one on the PATH) as a child
  * process, MCP's JSON-RPC over its stdio. `engine.execute` goes as the `run_command` tool, which runs the same command
@@ -164,7 +218,8 @@ export const HEADLESS_WAITS = { start: 60_000, request: 600_000 };
  * within `waits`, or a line on the child's standard output that is not JSON, ends the session, and every request with it.
  *
  * The session reads and writes only under the folders it is given (required from 0.20.0): the file's own, and `folders`,
- * those of the other files the run names. One that is not on disk is left out, since FigCraft refuses to start on it.
+ * those of the other files the run names. FigCraft follows links before it looks, so a file that is a link needs the
+ * folder it leads to as well. A folder that is not on disk is left out, since FigCraft refuses to start on it.
  */
 export function headless(
   file: string,
@@ -172,7 +227,7 @@ export function headless(
   waits = HEADLESS_WAITS,
   folders: string[] = [],
 ): Promise<Control> {
-  const roots = [...new Set([dirname(resolve(file)), ...folders])].filter((folder) => existsSync(folder));
+  const roots = [...new Set([dirname(resolve(file)), dirname(real(resolve(file))), ...folders])].filter((folder) => existsSync(folder));
   const child = spawn(
     cli,
     ['mcp', '--headless', ...roots.flatMap((root) => ['--automation-read-root', root, '--automation-write-root', root])],
@@ -195,7 +250,7 @@ export function headless(
     byLine((line) => {
       let reply: { id?: number; result?: unknown; error?: { message: string } };
       try {
-        reply = JSON.parse(line);
+        reply = JSON.parse(line) ?? {};
       } catch {
         // MCP's stdio carries its messages and nothing else: what else is there is said, and the session goes.
         end(new Error(`${cli} mcp wrote what is not MCP on its standard output: "${line.slice(0, 200)}"`));
@@ -217,12 +272,12 @@ export function headless(
     ),
   );
   // On `close`, not `exit`, so that all it said has been read.
-  child.on('close', (code) =>
+  child.on('close', (code, signal) =>
     end(
       new Error(
         said.includes("unexpected argument '--headless'")
           ? `${cli} takes no --headless: a headless run needs figcraft-cli ${HEADLESS_SINCE} or later.`
-          : `${cli} mcp ended (exit ${code})${said.trim() ? `: ${said.trim()}` : ''}`,
+          : `${cli} mcp ended (${signal ?? `exit ${code}`})${said.trim() ? `: ${said.trim()}` : ''}`,
       ),
     ),
   );
@@ -728,10 +783,21 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
   // The layers as last read, and the library copies by id: a read takes again only what a write touched since (`pin.touched`).
   let last: { pages: FcNode[]; current?: number } | undefined;
   const copyNodes = new Map<string, FcNode>();
+  /** A library collection's pinned mode by the names a run's pins give it: the library's in the lock, its collection's and the mode's in the copy. */
+  const pinOf = (id: string, mode: string): [string, string] | undefined => {
+    const collection = view?.copies?.collections.find((candidate) => candidate.id === id);
+    const pinned = collection?.modes.find((candidate) => candidate.modeId === mode);
+    if (!collection || !pinned) return undefined;
+    const library = Object.entries(loadLock().libraries).find(([, held]) => held.id === splitKey(id)?.library);
+    return library && [`library:${library[0]}/${collection.name}`, pinned.name];
+  };
   const loadScene = async (): Promise<Scene> => {
     const touched = pin.touched;
     pin.touched = undefined;
     const whole = !last || touched?.all === true;
+    // A library's collection is copied in as a layer is pinned to its mode: listed again, for `pinOf`.
+    if (touched?.all) view = undefined;
+    await fresh();
     if (whole) copyNodes.clear();
     if (whole) last = await readPages(control, pin, shallowReads);
     else if (touched) last = await refreshPages(control, pin, last!, touched);
@@ -745,7 +811,7 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
     scene = sceneOf(
       last!.pages,
       writes,
-      { nodes: ids.flatMap((id) => copyNodes.get(id) ?? []), keyOf: (id) => copies.get(id) },
+      { nodes: ids.flatMap((id) => copyNodes.get(id) ?? []), keyOf: (id) => copies.get(id), pinOf },
       whole ? undefined : scene,
       (node) => readDown(control, pin, [{ children: [node] } as FcNode]),
     );
@@ -774,7 +840,8 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
   const stylesOf = async (type: string) => (await fresh()).styles.filter((style) => style.type === type);
 
   const write = async (op: Operation): Promise<string | undefined> => {
-    await fresh();
+    // The two that look something up in the listing. Any other is written as it is: a listing holds every variable and style.
+    if (op.kind === 'DELETE_MODE' || op.kind === 'UPDATE_STYLE') await fresh();
     if (
       op.kind === 'DELETE_MODE' &&
       view!.collections.find((collection) => collection.id === op.collectionId)?.defaultModeId === op.modeId

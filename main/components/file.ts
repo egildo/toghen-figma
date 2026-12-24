@@ -1,7 +1,7 @@
 /**
  * The one way a component file reaches Figma: its text and its file name.
  *
- * The command line sends them, and the Templates pane keeps them in the file and
+ * The command line sends them, and the Build pane keeps them in the file and
  * sends them again; both end here. The plugin reads the KDL, evaluates it with
  * kdlet once per member, validates, and then snapshots, diffs and applies
  * (`run.ts`). A problem with the file is a `ComponentRunError` whose reasons are
@@ -13,18 +13,21 @@
  * with none loaded is refused, naming what it needs (`shared/components/axes.ts`).
  */
 
-import type { Collection, Part, Resolver } from '@toghen/lib';
+import { referencePath, type Collection, type Part, type Resolver } from '@toghen/lib';
 import { readBlueprint, readComponentFile } from '../../shared/components/index.js';
 import type { Blueprint, ComponentFile, Desired, Layer, Problem, RunOptions, Step } from '../../shared/components/index.js';
 import type { CompactReport, StepSummary } from '../../shared/components/steps.js';
+import type { Overrides } from '../../shared/protocol.js';
 import { getState } from '../runtimeState.js';
+import { describeRouting } from '../utils/correspondence.js';
 import { designSourceOf } from '../utils/designSource.js';
 import { defaultTokenTypeMap } from '../../shared/tokenTypeMap.js';
 import { setUnfolded } from '../utils/folds.js';
 import { figmaCollectionNameFor, resolveSumModes } from '../utils/resolverModes.js';
 import { buildSum, type Sum } from '../utils/sum.js';
+import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import { ComponentRunError } from './errors.js';
-import { namedComponents, namedTokens } from './resolve.js';
+import { coreAtDefaults, metricOf, namedComponents, namedTokens } from './resolve.js';
 import { run } from './run.js';
 
 // kdlet reads a record's fields with Object.hasOwn (ES2022), and the plugin sandbox is built for ES2017: make sure it is there.
@@ -37,10 +40,10 @@ if (!sandbox.hasOwn) {
   });
 }
 
-/** `<file>:<line>:<column> <message>`, the shape editors and terminals make a link of. */
-export function describe(fileName: string, problem: Problem): string {
+/** `<file>:<line>:<column> <message>`, the shape editors and terminals make a link of; `kind` comes before the message. */
+export function describe(fileName: string, problem: Problem, kind = ''): string {
   const place = problem.line !== undefined ? `${fileName}:${problem.line}:${problem.column ?? 1}` : fileName;
-  return `${place} ${problem.severity === 'warning' ? 'warning: ' : ''}${problem.member !== undefined ? `[${problem.member}] ` : ''}${problem.message}`;
+  return `${place} ${kind}${problem.member !== undefined ? `[${problem.member}] ` : ''}${problem.message}`;
 }
 
 /**
@@ -194,12 +197,16 @@ export function checkComponentFiles(
  * plugin's check says the errors; the command with no plugin (`toghen-figma check`) says both. Given the resolver, it reads
  * nothing from the plugin's state.
  *
+ * With `names`, a token the sync skips is an error that gives the sync's reason, where the file needs its variable or its
+ * style. A name `overrides`, the lock's map, replaces is held against neither the design system nor the sum: the run looks
+ * for the other name.
+ *
  * With `names`, a token the parts fold took into its rest's variable (`folds.ts`) is an error that names the rest and the
  * mode to pin: it has no variable of its own. The sum is built once, after every file's `layout=parts` is known.
  */
 export function checkComponents(
   files: { fileName: string; text: string }[],
-  options: { names: boolean; inputs?: Record<string, unknown> },
+  options: { names: boolean; inputs?: Record<string, unknown>; overrides?: Overrides },
   resolver: Resolver | null,
 ): { errors: string[]; warnings: string[]; components: string[]; artboards: string[] } {
   const problems: string[] = [];
@@ -213,7 +220,10 @@ export function checkComponents(
     const read = readComponentText(text, options.inputs, resolver);
     const errors = readErrors(read, fileName);
     problems.push(...errors);
-    warnings.push(...read.problems.filter((problem) => problem.severity === 'warning').map((problem) => describe(fileName, problem)));
+    // Printed among the errors, so each says what it is; a run's report lists its warnings apart.
+    warnings.push(
+      ...read.problems.filter((problem) => problem.severity === 'warning').map((problem) => describe(fileName, problem, 'warning: ')),
+    );
     if (read.component?.layout === 'parts' && read.component.tokens !== undefined) unfold.push(read.component.tokens);
     if (errors.length === 0 && read.component && !read.artboard) components.push(read.component.name);
     // An artboard is stamped with its frame's name, as `builtNode` finds it.
@@ -239,22 +249,55 @@ export function checkComponents(
     const axes = sum.layouts.find((layout) => layout.group === component)?.axes ?? [];
     return parts.find((part) => axes.some((axis) => axis.axis === part.axis && axis.folded));
   };
+  // What the run reads from the design system at its defaults, so that it needs no variable or style of its own: a gradient
+  // of a paint, a shadow of `effects`, a line height or a letter spacing in another unit than pixels, and a field Figma
+  // cannot bind.
+  const core = coreAtDefaults(resolver);
+  const isWritten = (path: string, field?: string): boolean => {
+    try {
+      return field !== undefined && metricOf(field, core?.raw(path)).unit !== 'PIXELS';
+    } catch {
+      return false;
+    }
+  };
+  const never = (): boolean => false;
+  // A token the sync skips has no variable: for its value, its type, or its name, which an earlier token has. A lookup by
+  // name would find nothing, or the other's object.
+  const skipped = (path: string): string | undefined => {
+    const token = sum?.tokenByPath.get(`${sum.dsName}.${path}`);
+    if (!token || token.routing.kind === 'variable') return undefined;
+    if (token.routing.kind !== 'style') return describeRouting(token.routing);
+    const name = tokenPathToVariableName(path);
+    const first = sum?.tokens.find((other) => other.type === token.type && tokenPathToVariableName(referencePath(other.path)) === name);
+    return first && first !== token ? `"${first.path}" is "${name}" too. Rename one of them.` : undefined;
+  };
   for (const { fileName, read } of reads) {
-    const named = namedTokens(read.members);
-    for (const [what, names] of [
-      ['token', named.floats],
-      ['token', named.colors],
-      ['token', named.effects],
-      ['token', named.others],
-      ['text style', named.textStyles],
-      ['effect style', named.effectStyles],
+    const named = namedTokens(read.members, read.component?.properties);
+    for (const [what, names, isRead] of [
+      ['token', named.floats, never],
+      ['token', named.colors, (path: string) => core?.valueOf(path)?.type === 'gradient'],
+      ['token', named.effects, (path: string) => core?.valueOf(path)?.type === 'shadow'],
+      ['token', named.others, isWritten],
+      ['token', named.values, (path: string) => core?.valueOf(path) !== undefined],
+      ['text style', named.textStyles, never],
+      ['effect style', named.effectStyles, never],
     ] as const) {
       for (const [path, where] of names) {
         const place = where.loc ? `${fileName}:${where.loc.line}:${where.loc.column}` : fileName;
         const via = where.via ? ` (${where.via})` : '';
+        const field = 'field' in where ? where.field : undefined;
+        // A name the overrides map replaces is looked for by the other one, once the run has read what it must of the token itself.
+        const replaced = options.overrides?.[path] !== undefined;
         // A token in any mode: the core says what a name is.
         if (tokens.getNodeKind(path) !== 'token') {
+          if (replaced && names !== named.effects && field === undefined) continue;
           problems.push(`${place} ${what} {${path}} is not in the design system "${dsCollectionName}"${via}`);
+          continue;
+        }
+        if (replaced || isRead(path, field)) continue;
+        const reason = skipped(path);
+        if (reason) {
+          problems.push(`${place} ${what} {${path}}${via} is skipped by the sync: ${reason}`);
           continue;
         }
         const part = foldedPart(path);

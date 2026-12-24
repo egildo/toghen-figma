@@ -6,7 +6,7 @@
 
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,6 +121,19 @@ describe('a headless run into a .figcraft file', () => {
     assert.deepEqual(made.at(-1), { tool: 'save_file', arguments: { path: file } });
   });
 
+  it('writes into a file that is a link to one in another folder, by the path as typed', async () => {
+    mkdirSync(join(folder, 'links'));
+    const link = join(folder, 'links', 'linked.figcraft');
+    symlinkSync(file, link);
+    fake.tabs[1].path = link;
+    const result = await sync('--figcraft-file', link);
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.stdout.endsWith(`Saved ${link}.\n`), result.stdout);
+    const made = calls();
+    assert.deepEqual(made[0], { tool: 'open_file', arguments: { path: link } });
+    assert.deepEqual(made.at(-1), { tool: 'save_file', arguments: { path: link } });
+  });
+
   it('saves nothing in a dry run', async () => {
     // Built first: a dry run of a set that places another's instance needs that set made.
     assert.equal((await sync()).code, 0);
@@ -161,14 +174,22 @@ describe('a headless run into a .figcraft file', () => {
     assert.ok(!calls().some((call) => call.tool === 'save_file'));
   });
 
-  it('refuses a file, or a library, in a folder that is not there, before it starts figcraft-cli', async () => {
+  it('refuses a file, or a library, that could not be saved at the end, before it starts figcraft-cli', async () => {
     const missing = join(folder, 'missing');
-    for (const argv of [
-      ['sync', 'fixtures/sample.resolver.json', ...FILES, '--figcraft-file', join(missing, 'design.figcraft')],
-      ['sync', 'fixtures/sample.resolver.json', ...FILES, '--figcraft-file', file, '--library', join(missing, 'ds.figcraft')],
-    ]) {
+    const link = join(folder, 'link.figcraft');
+    symlinkSync('not-there.figcraft', link);
+    const noFolder = new RegExp(`the folder ${missing} does not exist, so the run could not save .* there; nothing was written`);
+    const noFile = /link\.figcraft: a link to a file that does not exist, and FigCraft saves nothing through one; nothing was written/;
+    const sync = ['sync', 'fixtures/sample.resolver.json', ...FILES, '--figcraft-file'];
+    for (const [argv, why] of [
+      [[...sync, join(missing, 'design.figcraft')], noFolder],
+      [[...sync, file, '--library', join(missing, 'ds.figcraft')], noFolder],
+      [[...sync, link], noFile],
+      [[...sync, file, '--library', link], noFile],
+      [[...sync, 'fixtures/sample.resolver.json/design.figcraft'], /design\.figcraft: ENOTDIR: [^\n]*; nothing was written\n$/],
+    ] as const) {
       let stderr = '';
-      const code = await main(argv, {
+      const code = await main([...argv], {
         cwd: here,
         readFile: (path) => readFileSync(path, 'utf8'),
         stdout: () => {},
@@ -176,7 +197,7 @@ describe('a headless run into a .figcraft file', () => {
         pairingFile: join(here, 'never-written'),
       });
       assert.equal(code, 1);
-      assert.match(stderr, new RegExp(`the folder ${missing} does not exist, so the run could not save .* there; nothing was written`));
+      assert.match(stderr, why);
       assert.deepEqual(calls(), []);
     }
   });

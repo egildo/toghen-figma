@@ -23,9 +23,8 @@ import type { QueryScope } from '../../shared/protocol.js';
  *
  * Under `documentAccess: "dynamic-page"` the plugin may not call it on the
  * document unless `figma.loadAllPagesAsync()` ran first (measured 2026-10-08, the
- * first command-line run in a real file), and `use_figma` does not support
- * `loadAllPagesAsync()`. On a loaded page the call is allowed in both, so the
- * caller loads every page and this searches each.
+ * first command-line run in a real file). On a loaded page the call is allowed, so
+ * the caller loads every page and this searches each.
  */
 export function findInEveryPage<T extends NodeType[]>(criteria: FindAllCriteria<T>): Array<{ type: T[number] } & SceneNode> {
   const found: Array<{ type: T[number] } & SceneNode> = [];

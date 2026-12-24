@@ -5,7 +5,7 @@
 > Status: open · real problem · fixed · fine as-is.
 
 _Project:_ `@toghen/figma`
-_Last updated:_ 2026-11-23
+_Last updated:_ 2026-12-23
 
 Status, read today: a row marked *fixed* was found as a real problem and has since been met, by the fix its note names or by the rule it became; rows 41, 42, 45, 48, 49 and 50 are still *open*.
 
@@ -50,7 +50,6 @@ Third pass: 2026-08-12, from a real run in Figma against the demo document.
 | 24 | Result surface | The header ellipsised its own counts, and the counts end with `drifted`, so it cut exactly the number worth reading (`4 drif…`) | strong | fixed | Truncation from the right is only safe when the right is the least important, which is a property of the content, not of the layout. Stats moved to their own row and wrap |
 | 25 | Result surface | The region's name was replaced by the plan's name, so when nothing had run there was no "Results" to find, and the label changed identity every time a command ran | medium | fixed | "Results" is permanent; the source is said beside it (R6 still satisfied) |
 | 26 | Result surface | Fixed 240px in a window that resizes: a sliver in a tall window, most of the screen in a short one | medium | fixed | `44vh`, and `62vh` once there are rows. Dragging writes an inline value, which beats both, so a chosen size sticks with no flag to remember it |
-
 | 27 | Empty state | The only way back to a system the user had loaded yesterday was finding the file again, and the button that had loaded it showed `toghen.resolver.json`, which is what every one of them is called | medium-strong | fixed | Asked for directly. The last five are listed by the system's *name* and its declared version. Each row carries its document, because a plugin cannot re-read a file from disk. A list of names alone would be readable and not clickable |
 
 Fourth pass: 2026-08-12, from the first real run of the finished M2 pane.
@@ -80,7 +79,7 @@ Sixth pass: 2026-09-27, while writing references as aliases.
 | 38 | Source card | The design enables Connect at six characters; the command line prints eight (`ABCD-2345`) | faint | fixed | Connect waits for the eight letters and digits the command line actually prints |
 | 39 | System collections table | The design names the base collection `acme` beside a document called *Acme Tokens*; variable sync names the base collection after the document | faint | fine as-is | The table names what sync builds. The fixtures follow the code, not the drawing |
 | 40 | Result surface | The design's *Allow breaking steps on this build* could be read as applying to any plan with a breaking row, but the screen never deletes a mode | medium | fine as-is | The checkbox appears only under a build plan the Templates pane asked for. A variable plan lists its breaking rows, red, with no checkbox |
-| 41 | Templates (Build) | The design's callout *The command line sent button.component.kdl… Keep* cannot be honest: the command line sends the compact component, not the file's text | medium | open | Not built, and recorded under *Still open* in `specs.md`, *The command line*. The Build pane does not change it |
+| 41 | Templates (Build) | The design's callout *The command line sent button.component.kdl… Keep* cannot be honest: the command line sends the compact component, not the file's text | medium | open | Not built, and recorded among the open questions of [decisions.md](decisions.md#the-command-line). The Build pane does not change it |
 | 42 | Selection rows | The design's *from stepper.borderColor* names the template's group key; the stamp says which fields the file set, not which key of which group set them | faint | open | The note reads *from Stepper*; naming the key needs the group plan read back per layer |
 | 43 | Whole screen, while building | Class names collided: a row's `warn` modifier picked up the `warn` colour utility, and a group row's `group` class picked up the card group's column layout | medium | fixed | A correctness slip, not a placement smell, logged so the next walk does not mistake it for one: modifiers are now prefixed (`problem-warn`, `folder`) |
 
@@ -109,9 +108,9 @@ Tenth pass: 2026-10-22, while turning Selection into the Apply pane.
 | # | Where | What I smelled (principle) | Strength | Status | Note |
 |---|---|---|---|---|---|
 | 49 | Apply rows | A row per field the table lists is about 35 rows for one frame, most of them *plain* and holding a default; at page scope, 200 layers draw some 7000 rows, and the bound few are hard to find | faint | open | What the plan asked for. Folding the plain rows of a layer behind one line, or a *bound only* filter, would want its own rule first |
-| 50 | Result surface, a routine row's message | An apply row whose value is written carries its line as a message, and every message has a 2px gutter, in the text's colour when the row is not a problem. It reads close to a problem's marker (R4) | faint | open | Was there for a relink row's message too. The problem rows keep their ground and tone, so they still stand apart |
+| 50 | Result surface, a routine row's message | An apply row whose value is written carries its line as a message, and every message has a 2px gutter, in the text's colour when the row is not a problem. It reads close to a problem's marker (R4) | faint | open | Was there for a relink row's message too, and since 23 December 2026 the skips of an apply, bindings or scaffold plan carry one as well, so it is met more often. The problem rows keep their ground and tone, so they still stand apart |
 | 51 | Apply rows, 320px | A bound token's path is cut at the right with no ellipsis (`color.ste`), losing the leaf, the end that matters (R12) | faint | fixed | The link was cut the same way before; the field names' wider column, 112px, makes it happen sooner |
-| 52 | Result surface, collapsed bar, 320px | The counts ran past the window's right edge once an apply plan added *written as a value*: `2 written as a valu` (R12). The bar's chips never wrapped, and the source gave way only until it was gone | medium | fixed | Found by the integrator's look at the preview, 22 October 2026. The chips now wrap onto a second line of the bar. #51 fixed the same day: the path wraps in its row |
+| 52 | Result surface, collapsed bar, 320px | The counts ran past the window's right edge once an apply plan added *written as a value*: `2 written as a valu` (R12). The bar's chips never wrapped, and the source gave way only until it was gone | medium | fixed | Found in the preview, 22 October 2026. The chips now wrap onto a second line of the bar. #51 fixed the same day: the path wraps in its row |
 
 Eleventh pass: 2026-10-24, while a plan's skips were counted by cause.
 
@@ -121,7 +120,7 @@ Eleventh pass: 2026-10-24, while a plan's skips were counted by cause.
 
 ## Rethink candidates from the second pass
 
-- **The load button's position.** Notes #16, #18 converged on it. With the status now beside the header, "Load resolver JSON" sits between the picture of where things stand and the commands that act on it. That reads as a divider, which is defensible, but the button is also the *one way in* when empty and a quiet "replace this" when loaded, and it looks identical in both. This round left it alone; it is worth a fresh idea rather than a nudge.
+- **The load button's position.** Notes #16, #18 converged on it. With the status now beside the header, "Load resolver JSON" sits between the picture of where things stand and the commands that act on it. That reads as a divider, which is defensible, but the button is also the *one way in* when empty and a quiet "replace this" when loaded, and it looks identical in both. This round left it alone; it is worth a fresh idea rather than a nudge. *22 October 2026:* it got one. Load is a pane of its own: empty, it is the one way in; loaded, **Replace…** sits in the Source card at its foot.
 
 ## Spots with several smells (rethink candidates)
 
@@ -133,4 +132,4 @@ Eleventh pass: 2026-10-24, while a plan's skips were counted by cause.
 
 ## Later
 
-Two regressions shipped this session that this log would not have caught, because they were not placement problems: the file picker that silently ignored a re-pick, and the row renderer that dropped every `reason` and `message`. Both came from `ui/` having no typecheck and no tests. This note is here only so the next walk does not mistake them for design smells: they were correctness bugs in an untested layer.
+Two regressions shipped this session that this log would not have caught, because they were not placement problems: the file picker that silently ignored a re-pick, and the row renderer that dropped every `reason` and `message`. Both came from `ui/` having no typecheck and no tests. It has tests now (`test/screen.test.ts`), and still no typecheck. This note is here only so the next walk does not mistake them for design smells: they were correctness bugs in an untested layer.

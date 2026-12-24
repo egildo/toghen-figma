@@ -293,7 +293,7 @@ describe('a second run changes only the difference', () => {
     const writes = mock.writes().length;
     await assert.rejects(
       runFile(mock, PAGE, {}, FILE, one),
-      /will not change "Docs": 2 steps would remove layers, and nothing was written; pass allowBreaking to take them\n.*Row\["size"\]/,
+      /will not change "Docs": 2 steps would remove layers, and nothing was written; pass --allow-breaking to take them\n.*Row\["size"\]/,
     );
     assert.equal(mock.writes().length, writes, 'nothing was written');
     assert.ok(layersOf(frameOf(mock, first.setId)).has('Row["size"]'));
@@ -590,7 +590,7 @@ describe('an artboard run refuses before it writes', () => {
     );
     await fails(page('set Name=#true'), /property "Name" is a TEXT and takes text, not true/);
     await fails(page('set Kind=#true'), /property "Kind" is a VARIANT and takes one of its values as text, not true/);
-    await fails(page('set Icon=#true'), /property "Icon" is a INSTANCE_SWAP and takes a component name or \(key\)"…", not true/);
+    await fails(page('set Icon=#true'), /property "Icon" is an INSTANCE_SWAP and takes a component name or \(key\)"…", not true/);
   });
 
   it('names a swap that is no component in the file', async () => {

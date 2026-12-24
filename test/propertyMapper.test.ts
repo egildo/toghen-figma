@@ -192,6 +192,20 @@ describe('PropertyMapper', () => {
     assert.equal(binding.variableName, 'Button/Primary/Large/bg');
   });
 
+  it('takes a name as it is written, a `$` included', async () => {
+    // In a replacement string `$$` and `$&` mean something else.
+    setVariableMock([]);
+    const conventions: PropertyConvention[] = [
+      { id: 'pad', pattern: '{component}/{variant}/padding', property: 'paddingLeft', nodeTypes: ['FRAME'], variableType: 'FLOAT' },
+    ];
+    const node = createFrameNode({ name: 'A$&B' });
+    (node as unknown as { variantProperties: Record<string, string> }).variantProperties = { Price: '$$' };
+
+    const [binding] = await new PropertyMapper(conventions).inferExpectedBindings(node);
+
+    assert.equal(binding.variableName, 'A$&B/$$/padding');
+  });
+
   it('reads the file’s variables once, not once per node per convention', async () => {
     // `getLocalVariablesAsync()` returns *every* variable in the file. Auditing
     // 200 nodes against 5 conventions used to fetch the whole table a thousand

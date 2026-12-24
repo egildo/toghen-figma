@@ -515,25 +515,30 @@ describe('a part that refers to its own rest or to a sibling part', () => {
     assert.deepEqual(warnings(operations), []);
   });
 
-  it('writes the value, with a warning, where an alias would lead back to the variable (a mode Figma holds)', async () => {
-    const mock = createFigmaMock().install();
-    const plain = { x: color(0.2, 0.2, 0.2), t: color(0.4, 0.4, 0.4) };
-    await sync(document(plain));
-    // A designer points `t` at `x` in Figma; the document has not moved, so the plan leaves it.
-    const x = mock.variable('Demo', 'ui/x')!;
-    const t = mock.variable('Demo', 'ui/t')!;
-    t.setValueForMode(Object.keys(t.valuesByMode)[0], { type: 'VARIABLE_ALIAS', id: x.id });
+  // A designer points `t` at `x` in Figma, whole or as one part of a composed colour; the document has not moved, so the plan leaves it.
+  for (const [how, held] of Object.entries({
+    'a mode Figma holds': (x: VariableAlias) => x,
+    'the colour of a composed colour Figma holds': (x: VariableAlias) => ({ color: x, opacity: 60 }),
+    'the opacity of a composed colour Figma holds': (x: VariableAlias) => ({ color: { r: 0, g: 0, b: 0 }, opacity: x }),
+  }))
+    it(`writes the value, with a warning, where an alias would lead back to the variable (${how})`, async () => {
+      const mock = createFigmaMock().install();
+      const plain = { x: color(0.2, 0.2, 0.2), t: color(0.4, 0.4, 0.4) };
+      await sync(document(plain));
+      const x = mock.variable('Demo', 'ui/x')!;
+      const t = mock.variable('Demo', 'ui/t')!;
+      t.setValueForMode(Object.keys(t.valuesByMode)[0], held({ type: 'VARIABLE_ALIAS', id: x.id }) as VariableValue);
 
-    resetState();
-    const operations = await sync(document({ x: ref('ui.t'), t: plain.t }));
+      resetState();
+      const operations = await sync(document({ x: ref('ui.t'), t: plain.t }));
 
-    assert.deepEqual(
-      x.valuesByMode[Object.keys(x.valuesByMode)[0]],
-      rgba(0.4, 0.4, 0.4),
-      'the value is written, since an alias to t would loop',
-    );
-    assert.deepEqual(warnings(operations), [
-      '"Demo.ui.x" refers to "Demo.ui.t", which leads back to "ui/x" in Figma, so the value is written instead of an alias.',
-    ]);
-  });
+      assert.deepEqual(
+        x.valuesByMode[Object.keys(x.valuesByMode)[0]],
+        rgba(0.4, 0.4, 0.4),
+        'the value is written, since an alias to t would loop',
+      );
+      assert.deepEqual(warnings(operations), [
+        '"Demo.ui.x" refers to "Demo.ui.t", which leads back to "ui/x" in Figma, so the value is written instead of an alias.',
+      ]);
+    });
 });

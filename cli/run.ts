@@ -11,7 +11,7 @@
  * lock (`copyKeys`).
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { load, Resolver, type ResolverDocument } from '@toghen/lib';
 import { namesOfFiles } from '../main/components/file.js';
@@ -23,7 +23,7 @@ import type { Operation, SkipCause } from '../shared/operations.js';
 import { pendingNames } from '../shared/pendingNames.js';
 import type { Command, LockedLibrary, Overrides, PlanPayload, Response } from '../shared/protocol.js';
 import { PORT, newCode, pairing, serve, type Bridge } from './bridge.js';
-import { bridgeOn, closeTab, openFigcraft, pinPath, readShallow, type FigcraftBridge } from './figcraft.js';
+import { bridgeOn, closeTab, openFigcraft, pinPath, readShallow, real, type FigcraftBridge } from './figcraft.js';
 import { counted, describeTarget, enable, libraryName, lockedFrom, publish } from './figcraftLibrary.js';
 
 export interface Io {
@@ -194,6 +194,7 @@ function describePlan(label: string, plan: PlanPayload, io: Io, verbose: boolean
   const byCause = causes.length > 0 ? ` (${causes.map(([cause, n]) => `${n} ${CAUSE_WORDS[cause]}`).join(' · ')})` : '';
   const parts = [`${s.creates ?? 0} creates`, `${s.updates ?? 0} updates`, `${s.skips ?? 0} skips${byCause}`];
   if (s.modes) parts.push(`${s.modes} modes`);
+  if (s.renames) parts.push(`${s.renames} renames`);
   if (s.scopes) parts.push(`${s.scopes} scopes`);
   if (s.drifted && s.skipsByCause === undefined) parts.push(`${s.drifted} drifted`);
   if (s.warnings) parts.push(`${s.warnings} warnings`);
@@ -239,6 +240,9 @@ function describeSkips(operations: Operation[], io: Io, verbose: boolean): void 
 
 /** The steps that write to a member that exists: a member a real run counts as updated has at least one. */
 const MEMBER_WRITES = new Set(['CREATE_LAYER', 'REPLACE_LAYER', 'MOVE_LAYER', 'PATCH_LAYER', 'SWAP_COMPONENT', 'DELETE_LAYER']);
+
+/** The steps after which a set offers its instances other properties, values or slots than the file has now, or is there at all. */
+const RESHAPES = new Set(['CREATE_SET', 'ADD_PROPERTY', 'DELETE_PROPERTY', 'RENAME_AXIS', 'CREATE_MEMBER', 'DELETE_MEMBER']);
 
 /** The rows a person must not have to count to find: breaking steps, notes, warnings, reported skips, drift. */
 function describeRows(operations: Operation[], io: Io): void {
@@ -360,15 +364,30 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
   }
   if (unreadable) return 1;
   // A FigCraft file the run saves at its end, the target headless and a library it builds, is saved into a folder that
-  // must be there already: found missing only at the save, it would lose the whole run.
+  // must be there already, and never through a link that leads nowhere, which FigCraft refuses (measured 24 December
+  // 2026, 0.20.0 and 0.21.0): found only at the save, either would lose the whole run.
   const builds = (args.figcraft !== undefined || args.figcraftFile !== undefined) && (args.entry !== undefined || args.files.length > 0);
   for (const [flag, file] of [
     ['--figcraft-file', args.figcraftFile],
     ['--library', builds ? args.library : undefined],
   ]) {
-    const folder = file === undefined ? undefined : dirname(resolve(io.cwd, file));
-    if (folder !== undefined && !existsSync(folder)) {
+    if (file === undefined) continue;
+    const path = resolve(io.cwd, file);
+    const folder = dirname(path);
+    if (!existsSync(folder)) {
       io.stderr(`${flag} ${file}: the folder ${folder} does not exist, so the run could not save the file there; nothing was written\n`);
+      return 1;
+    }
+    // What is on disk and leads to nothing is a link. A path that cannot be asked, in a folder closed to the run, cannot be saved either.
+    let why: string | undefined;
+    try {
+      if (!existsSync(path) && lstatSync(path, { throwIfNoEntry: false }))
+        why = 'a link to a file that does not exist, and FigCraft saves nothing through one';
+    } catch (error) {
+      why = (error as Error).message;
+    }
+    if (why !== undefined) {
+      io.stderr(`${flag} ${file}: ${why}; nothing was written\n`);
       return 1;
     }
   }
@@ -389,9 +408,9 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
           ? await openFigcraft(
               {
                 file: resolve(io.cwd, args.figcraftFile),
-                folders: [...(args.library !== undefined ? [args.library] : []), ...(args.uses ?? [])].map((path) =>
-                  dirname(resolve(io.cwd, path)),
-                ),
+                folders: [...(args.library !== undefined ? [args.library] : []), ...(args.uses ?? [])]
+                  .map((path) => resolve(io.cwd, path))
+                  .flatMap((path) => [dirname(path), dirname(real(path))]),
               },
               io,
             )
@@ -406,7 +425,7 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
       if (args.library !== undefined) {
         const path = resolve(io.cwd, args.library);
         figcraft = { target: opened, path };
-        if (opened.pin.path === path)
+        if (opened.pin.path !== undefined && real(opened.pin.path) === real(path))
           throw new Error(`The target is the library ${args.library} itself: show, or name, the file that uses it.`);
         // `lock` builds nothing, so it needs only the target; a build happens in the library file.
         if (args.entry !== undefined || args.files.length > 0) {
@@ -680,8 +699,11 @@ async function runSteps(
           io.stdout(`  skipped: ${result.reason}\n`);
       }
       if (failed > 0) {
-        for (const result of done.payload.results)
-          if (result.status === 'failed') io.stderr(`  failed: ${result.reason ?? 'no reason given'}\n`);
+        // One line a reason: a file that went away fails every operation left with the same one.
+        const reasons = new Map<string, number>();
+        for (const { status, reason = 'no reason given' } of done.payload.results)
+          if (status === 'failed') reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+        for (const [reason, times] of reasons) io.stderr(`  failed: ${reason}${times > 1 ? ` (${plural(times, 'operation')})` : ''}\n`);
         io.stderr(`${step.label} sync did not complete, so no component was run.\n`);
         return 1;
       }
@@ -691,11 +713,11 @@ async function runSteps(
   let pending: Pending | undefined;
   if (args.dryRun && args.entry !== undefined) pending = await pendingOf(planned);
 
-  // 6. Each component file, one at a time. A dry run tells each the sets the files before it would create (ruling 7a).
+  // 6. Each component file, one at a time. A dry run tells each the sets the files before it would create or change (ruling 7a).
   let exit = 0;
-  const created: string[] = [];
+  const reshaped: string[] = [];
   for (const { fileName, text } of ordered) {
-    if (created.length > 0) pending = { ...(pending ?? { variables: [], textStyles: [] }), components: [...created] };
+    if (reshaped.length > 0) pending = { ...(pending ?? { variables: [], textStyles: [] }), components: [...reshaped] };
     const options: RunOptions = {
       ...(args.page !== undefined ? { page: args.page } : {}),
       ...(args.uses
@@ -722,7 +744,7 @@ async function runSteps(
         io.stdout(`${name}${report.dryRun ? ' (dry run)' : ''}: unchanged, its fingerprint the same; not read\n`);
         continue;
       }
-      if (report.dryRun && report.steps.some((step) => step.kind === 'CREATE_SET')) created.push(name);
+      if (report.dryRun && report.steps.some((step) => RESHAPES.has(step.kind))) reshaped.push(name);
       // A dry run applies nothing, so what it would do is counted from its steps, as the real run would count it: for a set,
       // the members it would make, write to and delete; for an artboard, the layers it would make, patch or swap, and remove.
       const of = (...kinds: string[]) => report.steps.filter((step) => kinds.includes(step.kind));

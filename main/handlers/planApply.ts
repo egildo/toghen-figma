@@ -8,7 +8,7 @@
  * before Execute, with the context it takes: the declared defaults.
  */
 
-import { FIELDS, namesStyle } from '../../shared/components/fields.js';
+import { FIELDS, namesStyle, withArticle } from '../../shared/components/fields.js';
 import { planOf } from '../../shared/components/groups.js';
 import type { GroupInfo, Laid } from '../../shared/components/model.js';
 import type { Operation } from '../../shared/operations.js';
@@ -117,7 +117,7 @@ export async function PLAN_APPLY(payload: Payload): Promise<void> {
       for (const warning of each.warnings ?? []) once({ kind: 'WARNING', message: warning, path }, warning);
       for (const [field, at] of Object.entries(each.set)) {
         if (!FIELDS[field].nodes.includes(kind)) {
-          operations.push({ kind: 'SKIP', reason: `a ${kind} has no field "${field}"`, path: `${node.name} · ${field}` });
+          operations.push({ kind: 'SKIP', reason: `${withArticle(kind)} has no field "${field}"`, path: `${node.name} · ${field}` });
           continue;
         }
         const checked = check(at, field);

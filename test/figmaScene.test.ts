@@ -15,18 +15,20 @@ describe('the Figma mock’s scene graph', () => {
     configure(createFigmaMock().withFonts([{ family: 'Inter', style: 'Regular' }])).install();
 
   describe('sizing (measured)', () => {
-    it('refuses FILL and HUG on a node with no auto-layout parent, and accepts them once it has one', () => {
+    it('refuses FILL on a node with no auto-layout parent and HUG on a frame with no layout, and accepts them once there is one', () => {
       install();
       const parent = figma.createFrame();
       const child = figma.createFrame();
       parent.appendChild(child);
 
       assert.throws(() => (child.layoutSizingHorizontal = 'FILL'), /no auto-layout parent/);
-      assert.throws(() => (child.layoutSizingVertical = 'HUG'), /no auto-layout parent/);
+      assert.throws(() => (child.layoutSizingVertical = 'HUG'), /this node has no layout/);
       child.layoutSizingHorizontal = 'FIXED';
 
       parent.layoutMode = 'VERTICAL';
       child.layoutSizingHorizontal = 'FILL';
+      assert.throws(() => (child.layoutSizingVertical = 'HUG'), /this node has no layout/);
+      child.layoutMode = 'VERTICAL';
       child.layoutSizingVertical = 'HUG';
       assert.equal(child.layoutSizingHorizontal, 'FILL');
     });

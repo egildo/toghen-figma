@@ -12,7 +12,7 @@ import { indexFigmaCollections } from '../utils/figmaCollectionIndex.js';
 export async function GET_SELECTION(): Promise<void> {
   const response: Response = {
     type: 'SELECTION_CHANGED',
-    payload: buildSelectionPayload(figma.currentPage.selection),
+    payload: buildSelectionPayload(figma.currentPage),
   };
   figma.ui.postMessage(response);
 }

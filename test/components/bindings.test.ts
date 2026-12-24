@@ -518,7 +518,7 @@ FRAME Root layoutMode=VERTICAL tokens="{outline}"
 FRAME Root layoutMode=VERTICAL tokens="{dashed}"
 `);
     assert.deepEqual(errors(file), [
-      'tokens="{dashed}": the border "dashed.border" has a style other than solid, and Figma\'s dash pattern is not in this design; it cannot be bound',
+      'tokens="{dashed}": the border "dashed.border" has a style other than solid, and tokens= binds only its color and its width: a layer\'s dashes are its dashPattern, written on the layer itself',
     ]);
     assert.equal(file.problems[0].line, 2);
     assert.deepEqual(file.members, []);

@@ -29,7 +29,7 @@ void loadWindowSizes().then((sizes) => {
 figma.on('run', () => {
   postToUi({
     type: 'SELECTION_CHANGED',
-    payload: buildSelectionPayload(figma.currentPage.selection),
+    payload: buildSelectionPayload(figma.currentPage),
   });
 });
 
@@ -37,11 +37,12 @@ figma.on('run', () => {
 // threw away a variable- or style-sync plan — which has no connection to the
 // selection at all — because the user clicked something while reading it. The
 // scaffold and apply-bindings plans do name specific nodes, but they name them
-// by id, so a change of selection does not invalidate them either.
+// by id, so a change of selection does not invalidate them either. A change of
+// page raises this event too, and the payload's `pageId` is how the screen sees it.
 figma.on('selectionchange', () => {
   postToUi({
     type: 'SELECTION_CHANGED',
-    payload: buildSelectionPayload(figma.currentPage.selection),
+    payload: buildSelectionPayload(figma.currentPage),
   });
 });
 

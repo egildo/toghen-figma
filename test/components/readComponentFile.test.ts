@@ -361,6 +361,64 @@ const cases: Case[] = [
     at: 'gridColumnSizes',
   },
   {
+    name: 'a grid child outside the rows of its grid',
+    kdl: valid({
+      layers:
+        '    FRAME Grid layoutMode=GRID {\n        gridRowSizes { FLEX; }\n        gridColumnSizes { FLEX; FLEX; }\n        FRAME Cell {\n            grid row=1 column=1\n        }\n    }',
+    }),
+    says: /FRAME "Cell" is in row 1 of the GRID "Grid", which has 1 row: gridRowSizes lists them, and the first is row 0/,
+    at: 'grid row=1',
+  },
+  {
+    name: 'a span that reaches past the columns of its grid',
+    kdl: valid({
+      layers:
+        '    FRAME Grid layoutMode=GRID {\n        gridRowSizes { FLEX; }\n        gridColumnSizes { FLEX; FLEX; }\n        FRAME Cell {\n            grid row=0 column=1 columnSpan=2\n        }\n    }',
+    }),
+    says: /FRAME "Cell" is in column 2 of the GRID "Grid", which has 2 columns/,
+    at: 'grid row=0',
+  },
+  {
+    name: 'a layer that fills a parent with no layout',
+    kdl: valid({ layers: '    FRAME Inner {\n        TEXT Label characters="x" layoutSizingHorizontal=FILL\n    }' }),
+    says: /TEXT "Label" has layoutSizingHorizontal=FILL, but its parent "Inner" has no layout to fill/,
+    at: 'layoutSizingHorizontal=FILL',
+  },
+  {
+    name: 'a frame with no layout that hugs, in a parent with one',
+    kdl: valid({ layers: '    FRAME Inner layoutSizingVertical=HUG' }),
+    says: /FRAME "Inner" has layoutSizingVertical=HUG, but no layoutMode: a frame hugs what its own layout places/,
+    at: 'layoutSizingVertical=HUG',
+  },
+  {
+    name: 'a slot with no layout that hugs',
+    kdl: valid({ properties: '    SLOT Body', layers: '    SLOT Body layoutSizingHorizontal=HUG', guards: '' }),
+    says: /SLOT "Body" has layoutSizingHorizontal=HUG, but no layoutMode/,
+    at: 'layoutSizingHorizontal=HUG',
+  },
+  {
+    name: 'a line that hugs',
+    kdl: valid({ layers: '    LINE Rule layoutSizingHorizontal=HUG' }),
+    says: /LINE "Rule" has layoutSizingHorizontal=HUG, but a line holds nothing to hug/,
+    at: 'layoutSizingHorizontal=HUG',
+  },
+  {
+    name: 'a negative width',
+    kdl: valid({ layers: '    FRAME Inner width=(literal)-4' }),
+    says: /"width" takes a token reference or a \(literal\) number of at least 0, not \(literal\)-4/,
+    at: 'width=(literal)-4',
+  },
+  ...[
+    ['opacity', 55],
+    ['opacity', -1],
+    ['cornerSmoothing', 3],
+  ].map(([field, given]) => ({
+    name: `${field}=(literal)${given}, outside 0 to 1`,
+    kdl: valid({ layers: `    FRAME Inner ${field}=(literal)${given}` }),
+    says: new RegExp(`"${field}" takes a token reference or a \\(literal\\) number from 0 to 1, not \\(literal\\)${given}$`),
+    at: `${field}=(literal)${given}`,
+  })),
+  {
     name: 'a BOOLEAN that nothing wires',
     kdl: valid({ properties: '    BOOLEAN "Show Icon" default=#true', guards: '' }),
     says: /BOOLEAN property "Show Icon" is wired to no layer/,
@@ -375,6 +433,22 @@ const cases: Case[] = [
     }),
     says: /"visible" of FRAME "Inner" wires to a BOOLEAN property, but "Label" is a TEXT/,
     at: 'visible=(property)Label',
+  },
+  {
+    name: 'an INSTANCE_SWAP property wired to visible',
+    kdl: valid({
+      properties: '    INSTANCE_SWAP Icon default=Glyph',
+      layers: '    FRAME Inner visible=(property)Icon',
+      guards: '',
+    }),
+    says: /"visible" of FRAME "Inner" wires to a BOOLEAN property, but "Icon" is an INSTANCE_SWAP$/,
+    at: 'visible=(property)Icon',
+  },
+  {
+    name: 'a field an instance does not have',
+    kdl: valid({ layers: '    INSTANCE Icon component=Glyph layoutMode=VERTICAL' }),
+    says: /"layoutMode" does not apply to an INSTANCE layer/,
+    at: 'INSTANCE Icon',
   },
   {
     name: 'a property wired to the root layer',

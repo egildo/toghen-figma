@@ -427,15 +427,15 @@ export function readFile(text: string): Read {
       );
     } else {
       const names = raw.split(',').map((name) => name.trim());
-      const seen = new Set<string>();
-      for (const name of names) {
+      const each = new Set(names);
+      for (const name of each) {
         if (name === '')
           report(sink, `component: across=${show(null, raw)} has an empty name; write the axes' names separated by commas`, across);
-        else if (seen.has(name)) report(sink, `component: across=${show(null, raw)} names "${name}" twice`, across);
-        seen.add(name);
+        else if (names.indexOf(name) !== names.lastIndexOf(name))
+          report(sink, `component: across=${show(null, raw)} names "${name}" twice`, across);
       }
-      if (!names.includes('')) {
-        component.across = [...seen];
+      if (!each.has('')) {
+        component.across = [...each];
         const loc = locOf(across);
         if (loc) component.acrossLoc = loc;
       }

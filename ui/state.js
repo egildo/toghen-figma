@@ -17,6 +17,8 @@ const initialState = {
   modifierDefaults: {},
   /** The mode the document resolves to with no context chosen. */
   defaultMode: '',
+  /** The context picked for Export of each modifier, by its name; none is the modifier's default. */
+  exportContexts: {},
   /** The collections a variable sync would build, from the document; null when the sum could not be built. */
   docCollections: null,
   /** The file it came from, for the Source card. */
@@ -73,10 +75,14 @@ const initialState = {
   conventionsLoaded: false,
   conventionCount: 0,
   conventionsFileName: null,
+  /** The conventions file picked last, which gives the one above its name once it has loaded. */
+  conventionsPicked: null,
   auditResult: null,
 
   status: 'idle',
   plan: null,
+  /** What the Apply pane asked its last plan with, as JSON: its Execute is on only while its settings would ask the same. */
+  planAsked: null,
   /** When `plan` was made, so the drift note can pick the more recent check. */
   planAt: null,
   progress: { completed: 0, total: 0, label: '' },
@@ -113,6 +119,8 @@ const initialState = {
   commandLine: { phase: 'off', at: null },
 
   selection: [],
+  /** The page in view, as the last selection message named it; null before the first. */
+  pageId: null,
 
   /* ── The Apply pane ── */
   /** Selection, page or file: the layers the pane reads, and its commands write. */
@@ -129,7 +137,9 @@ const initialState = {
 
   /**
    * Bound layers on the current page, by variable name, as last counted; `null`
-   * while a count is asked. Cleared whenever the file may have moved under it.
+   * while a count is asked, and marked `failed` when it could not be made. Cleared
+   * whenever the file, or the page in view, may have moved under it, and the
+   * popover with it: it asks for its count only as it opens.
    */
   boundLayers: {},
 
@@ -141,6 +151,8 @@ const initialState = {
   pendingBuild: null,
   /** The lock, as last read; null before the first answer. */
   lock: null,
+  /** How many edits of its overrides map wait for an answer. */
+  overridesWaiting: 0,
   /** The last look at each blueprint's needs, by its name (`NeedsPayload`). No entry is "not looked", never "fine". */
   needs: {},
   /** The blueprint whose needs are being looked up; cleared by the answer and by any error. */
@@ -163,7 +175,9 @@ export function getState() {
 }
 
 export function setState(patch) {
-  state = { ...state, ...patch };
+  // What clears the error and names no status clears the word with it: nothing else would take "error" off the bar (R11).
+  const over = state.status === 'error' && patch.errorMessage === null && patch.status === undefined;
+  state = { ...state, ...patch, ...(over ? { status: 'idle' } : {}) };
   render(state);
 }
 

@@ -367,6 +367,119 @@ describe('StyleSyncEngine — the stamp on a style', () => {
   });
 });
 
+describe('StyleSyncEngine — a name another token’s style or variable holds', () => {
+  useFigmaMock();
+
+  const px = (value: number) => ({ value, unit: 'px' });
+  const shadow = (blur: unknown) => ({
+    $type: 'shadow',
+    $value: { color: { colorSpace: 'srgb', components: [0, 0, 0] }, offsetX: px(0), offsetY: px(1), blur, spread: px(0) },
+  });
+  const documentOf = (tokens: Record<string, unknown>) =>
+    new Resolver({
+      version: '2025-11-01',
+      name: 'Demo',
+      sets: { base: { sources: [tokens] } },
+      resolutionOrder: [{ $ref: '#/sets/base' }],
+    } as unknown as ResolverDocument);
+  const plan = (tokens: Record<string, unknown>) => new StyleSyncEngine().buildPlan(documentOf(tokens), defaultTokenTypeMap);
+  const sync = async (tokens: Record<string, unknown>) => {
+    const { operations } = await plan(tokens);
+    assert.equal((await runOperations(operations, { onProgress: () => {} })).failed, 0);
+    return operations;
+  };
+
+  it('gives the one a person renamed its own name back, and makes the new token a style of its own', async () => {
+    const low = shadow(px(2));
+    const high = shadow(px(8));
+    // Whichever comes first in the document.
+    for (const tokens of [{ fx: { low, high } }, { fx: { high, low } }]) {
+      const mock = createFigmaMock().install();
+      await sync({ fx: { low } });
+      const style = mock.styles('EFFECT')[0];
+      style.name = 'fx/high';
+
+      const operations = await sync(tokens);
+
+      assert.deepEqual(
+        operations.flatMap((op) => (op.kind === 'WARNING' ? [[op.path, op.message]] : [])),
+        [
+          [
+            'Demo.fx.low',
+            'The style of "Demo.fx.low" was renamed "fx/high" in Figma, the name of the style of "Demo.fx.high", so it is named "fx/low" again.',
+          ],
+        ],
+      );
+      assert.equal(style.name, 'fx/low');
+      assert.deepEqual(
+        mock.styles('EFFECT').map((held) => [held.name, stampOf(held)?.is.token]),
+        [
+          ['fx/low', 'Demo.fx.low'],
+          ['fx/high', 'Demo.fx.high'],
+        ],
+      );
+      assert.deepEqual(
+        (await plan(tokens)).operations.map((op) => op.kind === 'SKIP' && op.reason),
+        ['unchanged', 'unchanged'],
+      );
+    }
+  });
+
+  it('still adopts one whose token is gone', async () => {
+    const mock = createFigmaMock().install();
+    await sync({ fx: { low: shadow(px(2)) } });
+    const style = mock.styles('EFFECT')[0];
+    style.name = 'fx/high';
+
+    await sync({ fx: { high: shadow(px(8)) } });
+
+    assert.equal(mock.styles('EFFECT').length, 1);
+    assert.deepEqual(stampOf(style)?.is, { token: 'Demo.fx.high' });
+  });
+
+  it('builds the first of two tokens of one style name, and says which is skipped', async () => {
+    const mock = createFigmaMock().install();
+    const slash = { 'a/b': shadow(px(2)) };
+    const dot = { a: { b: shadow(px(8)) } };
+    const refused = (path: string, other: string) =>
+      `"Demo.fx.${path}" and "Demo.fx.${other}" are both the effect style "fx/a/b"; "Demo.fx.${path}" is skipped. Rename one of them.`;
+
+    const operations = await sync({ fx: { ...slash, ...dot } });
+    assert.deepEqual(
+      operations.flatMap((op) => (op.kind === 'SKIP' ? [[op.path, op.cause, op.reported, op.reason]] : [])),
+      [['Demo.fx.a.b', 'refused-routing', true, refused('a.b', 'a/b')]],
+    );
+    const [style, ...others] = mock.styles('EFFECT');
+    assert.deepEqual([style.name, stampOf(style)?.is.token, others.length], ['fx/a/b', 'Demo.fx.a/b', 0]);
+
+    // The other way round, the first token takes the style the name already has, as a variable is taken.
+    const turned = { fx: { ...dot, ...slash } };
+    await sync(turned);
+    assert.deepEqual([mock.styles('EFFECT').length, stampOf(style)?.is.token], [1, 'Demo.fx.a.b']);
+    assert.deepEqual(
+      (await plan(turned)).operations.map((op) => op.kind === 'SKIP' && op.reason),
+      ['unchanged', refused('a/b', 'a.b')],
+    );
+  });
+
+  it('does not bind a member to the variable of another token', async () => {
+    const mock = createFigmaMock().withCollection('Demo', ['default']).withVariable('Demo', 'pad', 'FLOAT', { default: 4 }).install();
+    stampAs(mock.variable('Demo', 'pad')!, 'Demo.gap');
+
+    const size = (value: number) => ({ $type: 'dimension', $value: px(value) });
+    const { operations } = await plan({ gap: size(4), pad: size(8), raised: shadow('{pad}') });
+
+    assert.deepEqual(
+      operations.flatMap((op) => (op.kind === 'CREATE_STYLE' ? [op.bindings] : [])),
+      [undefined],
+    );
+    assert.deepEqual(
+      operations.flatMap((op) => (op.kind === 'WARNING' ? [op.message] : [])),
+      ['"Demo.raised.blur" refers to "Demo.pad", which has no variable yet; sync variables first, then styles, to bind it.'],
+    );
+  });
+});
+
 describe('StyleSyncEngine — a member becomes a binding', () => {
   useFigmaMock();
 
@@ -379,7 +492,7 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
    * PERCENT. `text.fixed` refers to a font stack and a line height in pixels.
    * `effects.raised` has two layers; only the second one's colour is a reference.
    */
-  function bindingDocument(): Resolver {
+  function bindingDocument(size = 16): Resolver {
     return new Resolver({
       version: '2025-11-01',
       name: 'Demo',
@@ -392,7 +505,7 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
                   sans: { $type: 'fontFamily', $value: 'Inter' },
                   stack: { $type: 'fontFamily', $value: ['Inter', 'system-ui', 'sans-serif'] },
                 },
-                size: { md: { $type: 'dimension', $value: px(16) } },
+                size: { md: { $type: 'dimension', $value: px(size) } },
               },
               type: {
                 leading: { $type: 'number', $value: 1.5 },
@@ -466,7 +579,7 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
     return (name: string) => mock.variable('Demo', name)!.id;
   }
 
-  const plan = () => new StyleSyncEngine().buildPlan(bindingDocument(), defaultTokenTypeMap);
+  const plan = (size?: number) => new StyleSyncEngine().buildPlan(bindingDocument(size), defaultTokenTypeMap);
 
   const styleOf = (operations: Operation[], path: string) => {
     const op = operations.find((o) => (o.kind === 'CREATE_STYLE' || o.kind === 'UPDATE_STYLE') && o.tokenPath === path);
@@ -575,6 +688,52 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
     }
   });
 
+  it('says of a target no sync makes a variable of that it is skipped, or never one', async () => {
+    createFigmaMock().install();
+    const px = (value: number) => ({ value, unit: 'px' });
+    const color = (value: unknown) => ({ $type: 'color', $value: value });
+    const shadow = (of: string) => ({
+      $type: 'shadow',
+      $value: { color: of, offsetX: px(0), offsetY: px(1), blur: px(4), spread: px(0) },
+    });
+    const black = { colorSpace: 'srgb', components: [0, 0, 0] };
+    const resolver = new Resolver({
+      version: '2025-11-01',
+      name: 'Demo',
+      sets: {
+        base: {
+          sources: [
+            {
+              ink: color(black),
+              s: { a: { b: color(black) }, 'a/b': color(black) },
+              fx: { one: shadow('{glow}'), two: shadow('{s.a/b}') },
+            },
+          ],
+        },
+      },
+      modifiers: {
+        theme: {
+          default: 'light',
+          contexts: {
+            light: [{ glow: color(black) }],
+            // A colour no variable can hold, in one mode: the variable plan skips the token whole.
+            dark: [{ glow: color('color-mix(in srgb, currentColor 40%, {ink})') }],
+          },
+        },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
+    } as unknown as ResolverDocument);
+
+    const { operations } = await new StyleSyncEngine().buildPlan(resolver, defaultTokenTypeMap);
+
+    assert.deepEqual(warningsFor(operations, 'Demo.fx.one'), [
+      '"Demo.fx.one.color" refers to "Demo.glow", which the variable sync skips, so the value is written instead of a binding.',
+    ]);
+    assert.deepEqual(warningsFor(operations, 'Demo.fx.two'), [
+      '"Demo.fx.two.color" refers to "Demo.s.a/b", which does not become a variable, so the value is written instead of a binding.',
+    ]);
+  });
+
   it('says nothing of a variable the same dry run would create, and binds it when the real run gets there', async () => {
     createFigmaMock().install();
     const pending = {
@@ -632,6 +791,39 @@ describe('StyleSyncEngine — a member becomes a binding', () => {
       bound.operations.some((op) => op.kind === 'SKIP' && op.path === 'Demo.text.plain' && op.reason === 'unchanged'),
       'and a style that binds nothing is left',
     );
+  });
+
+  it('finishes a style whose update Figma refused halfway, and never reads what it left as a local edit', async () => {
+    // Six fields are cleared before the values are written, so the seventh call binds the size.
+    for (const call of [4, 7]) {
+      const mock = createFigmaMock().withCollection('Demo', ['default']).withVariable('Demo', 'font/size/md', 'FLOAT').install();
+      await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
+      const run = async (operations: Operation[]) => (await runOperations(operations, { onProgress: () => {} })).failed;
+      const body = (operations: Operation[]) => operations.filter((op) => 'tokenPath' in op && op.tokenPath === 'Demo.text.body');
+      assert.equal(await run((await plan()).operations), 0);
+
+      mock.failOn('style.setBoundVariable', call);
+      assert.equal(await run(body((await plan(30)).operations)), 1);
+
+      const next = (await plan(30)).operations;
+      assert.equal(styleOf(next, 'Demo.text.body').kind, 'UPDATE_STYLE', `refused at call ${call}`);
+      assert.equal(await run(next), 0);
+      assert.deepEqual(body((await plan(30)).operations), []);
+    }
+  });
+
+  it('keeps an edit made in Figma when an update fails before it writes', async () => {
+    const mock = createFigmaMock().withCollection('Demo', ['default']).withVariable('Demo', 'font/size/md', 'FLOAT').install();
+    await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
+    await runOperations((await plan()).operations, { onProgress: () => {} });
+    const update = styleOf((await plan(30)).operations, 'Demo.text.body');
+    // Between the plan and the run, a person edits the style and the variable goes.
+    mock.styles('TEXT').find((style) => style.name === 'text/body')!.textCase = 'UPPER';
+    mock.variable('Demo', 'font/size/md')!.remove();
+
+    assert.equal((await runOperations([update], { onProgress: () => {} })).failed, 1);
+    const { operations } = await plan(30);
+    assert.ok(operations.some((op) => op.kind === 'SKIP' && op.path === 'Demo.text.body' && op.reason === 'drifted'));
   });
 
   it('says a bound member follows its variable across modes', async () => {

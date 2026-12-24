@@ -14,6 +14,8 @@ import { hashOf } from '../../shared/components/diff.js';
 import type { ComponentRef } from '../../shared/components/model.js';
 import type { Desired } from '../../shared/components/steps.js';
 import { VERSION } from '../../shared/version.js';
+import { aliasesIn } from '../utils/figmaTokenAdapter.js';
+import { flatMap } from '../utils/lists.js';
 import type { Resolved } from './resolve.js';
 
 /** Where a file wrote something: not what a run writes. */
@@ -35,14 +37,13 @@ export async function fingerprintOf(desired: Desired, resolved: Resolved, page: 
   const modes: Record<string, unknown> = {};
 
   // Each variable a token reaches, by id, with what it holds in each mode, read once: a token's own variable, then each
-  // variable an alias in it names, however deep. Kept flat, so a chain of aliases is read once, not once per path to it.
+  // variable an alias in it names (a composed colour may hold two), however deep. Kept flat, so a chain of aliases is
+  // read once, not once per path to it.
   const variables: Record<string, unknown> = {};
   const reach = async (variable: Variable): Promise<void> => {
     if (variable.id in variables) return;
     variables[variable.id] = variable.valuesByMode ?? {};
-    for (const value of Object.values(variable.valuesByMode ?? {})) {
-      const alias = value as VariableAlias;
-      if (typeof alias !== 'object' || alias === null || alias.type !== 'VARIABLE_ALIAS') continue;
+    for (const alias of flatMap(Object.values(variable.valuesByMode ?? {}), aliasesIn)) {
       const target = await figma.variables.getVariableByIdAsync(alias.id);
       if (target) await reach(target);
     }

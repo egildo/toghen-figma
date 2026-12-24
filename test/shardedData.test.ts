@@ -69,14 +69,32 @@ describe('shardedData', () => {
     assert.deepEqual(Object.keys(mock.sharedPluginData(NAMESPACE)).sort(), [KEY, `${KEY}.0`]);
   });
 
-  it('refuses a value past the shards allowed, and keeps nothing rather than the older value', () => {
+  it('refuses a value past the shards allowed, and leaves the older value as it was', () => {
     const mock = createFigmaMock().install();
     writeSharded(KEY, big(10), 8);
+    const before = mock.sharedPluginData(NAMESPACE);
 
     const result = writeSharded(KEY, big(12_000), 8);
 
     assert.equal(result.tooBig, true);
-    assert.deepEqual(mock.sharedPluginData(NAMESPACE), {});
+    assert.deepEqual(mock.sharedPluginData(NAMESPACE), before);
+    assert.equal(readSharded(KEY), big(10));
+  });
+
+  it('keeps the older value when Figma refuses a write halfway, whichever write it is', () => {
+    // The index is cleared first, then each shard is written, then the index: the new value has more shards than the older.
+    for (let nth = 1; nth <= 5; nth += 1) {
+      const mock = createFigmaMock().install();
+      writeSharded(KEY, big(1200), 8);
+      const before = mock.sharedPluginData(NAMESPACE);
+      mock.failOn('setSharedPluginData', nth);
+
+      const result = writeSharded(KEY, big(3000), 8);
+
+      assert.equal(result.ok, false, `refused at write ${nth}`);
+      assert.equal(readSharded(KEY), big(1200), `refused at write ${nth}`);
+      assert.deepEqual(mock.sharedPluginData(NAMESPACE), before, 'and nothing of the new value is left');
+    }
   });
 
   it('reads an index in a format it does not know as nothing kept', () => {

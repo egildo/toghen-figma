@@ -17,7 +17,7 @@ import { card, chip, dot, icon, row } from '../markup.js';
 import { countOf, escAttr, escHtml, formatClock, formatDay } from '../format.js';
 import { send } from '../commandBus.js';
 import { getState, setState } from '../state.js';
-import { driftDot, tokenModel } from './pane-tokens.js';
+import { driftDot, goToToken, tokenModel } from './pane-tokens.js';
 import { applyFieldsFor } from '../../shared/components/fields.ts';
 
 const HEX = /^#[0-9a-f]{3,8}$/i;
@@ -173,6 +173,17 @@ export function applyQuery(state) {
   return { kind: 'none', path };
 }
 
+/** What Plan asks, from the pane's settings as they stand: Apply's, and the conventions' two commands'. */
+function applyPayload(state) {
+  const query = applyQuery(state);
+  const field = query.kind === 'token' && query.fields.includes(state.applyField) ? state.applyField : undefined;
+  return { tokens: query.path, ...(field ? { field } : {}), scope: state.selectionScope, kinds: state.applyKinds };
+}
+const conventionsPayload = (state) => ({ query: '**', scope: state.selectionScope });
+
+/** Whether the plan made is the one the settings on screen would ask for now: Execute runs it, and no other (R10). */
+const isPlanned = (state, planType, payload) => state.plan?.planType === planType && state.planAsked === JSON.stringify(payload);
+
 /** Apply's command group: the token query, the field for one token, the kinds, and Plan and Execute on the pane's scope (R3). */
 function applyCard(state) {
   const busy = state.status === 'running' || state.status === 'planning';
@@ -224,7 +235,7 @@ function applyCard(state) {
   const notes = row(icon('info'), `<span class="faint apply-note">${words}</span>`);
 
   const canPlan = !busy && kinds.length > 0 && query.kind !== 'empty' && query.kind !== 'none';
-  const canExecute = state.plan?.planType === 'apply' && !busy;
+  const canExecute = isPlanned(state, 'apply', applyPayload(state)) && !busy;
   const go = row(
     '',
     `<span class="strong">${ON_SCOPE[state.selectionScope] ?? ''}</span>`,
@@ -236,9 +247,8 @@ function applyCard(state) {
 
 function conventionsCard(state) {
   const busy = state.status === 'running' || state.status === 'planning';
-  const planType = state.plan?.planType;
   const pair = (target, planAction, execAction) => {
-    const canExecute = planType === target && !busy;
+    const canExecute = isPlanned(state, target, conventionsPayload(state)) && !busy;
     // Execute is always the primary button; whether it can be pressed is its state, not its look.
     return (
       `<button type="button" class="tg-button" data-action="${planAction}"${busy || !state.conventionsLoaded ? ' disabled' : ''}>Plan</button>` +
@@ -280,7 +290,8 @@ class TgPaneApply extends TgElement {
       if (file) {
         const reader = new FileReader();
         reader.onload = () => {
-          setState({ conventionsFileName: file.name, errorMessage: null });
+          // The card names it once it has loaded: a file that does not leaves the patterns, and the name, of the last (R11).
+          setState({ conventionsPicked: file.name, errorMessage: null });
           send({ type: 'LOAD_CONVENTIONS', payload: { json: typeof reader.result === 'string' ? reader.result : '' } });
         };
         reader.readAsText(file);
@@ -303,22 +314,12 @@ class TgPaneApply extends TgElement {
       },
       true,
     );
-    this.on('click', '[data-goto]', (link) => {
-      const path = link.dataset.goto;
-      const segments = path.split('.');
-      segments.pop();
-      setState({ activePanel: 'tokens', tokensTrail: segments.map((_, i) => segments.slice(0, i + 1).join('.')), inspectOpenPath: path });
-    });
+    this.on('click', '[data-goto]', (link) => goToToken(link.dataset.goto));
     this.on('click', '[data-bind-node]', (button) => {
-      setState({
-        status: 'planning',
-        errorMessage: null,
-        pendingBind: { nodeId: button.dataset.bindNode, property: button.dataset.bindProperty },
-      });
-      send({
-        type: 'PLAN_APPLY_BINDINGS',
-        payload: { query: '**', scope: getState().selectionScope, nodeId: button.dataset.bindNode, property: button.dataset.bindProperty },
-      });
+      const one = { nodeId: button.dataset.bindNode, property: button.dataset.bindProperty };
+      const payload = { ...conventionsPayload(getState()), ...one };
+      setState({ status: 'planning', errorMessage: null, pendingBind: one, planAsked: JSON.stringify(payload) });
+      send({ type: 'PLAN_APPLY_BINDINGS', payload });
     });
 
     // Apply's settings are the state's, so the field picker follows the query as it is typed.
@@ -327,31 +328,22 @@ class TgPaneApply extends TgElement {
     this.on('change', '[data-kind]', () =>
       setState({ applyKinds: [...this.querySelectorAll('[data-kind]')].filter((box) => box.checked).map((box) => box.dataset.kind) }),
     );
-    this.on('click', '[data-action="plan-apply"]', () => {
-      const state = getState();
-      const query = applyQuery(state);
-      const field = query.kind === 'token' && query.fields.includes(state.applyField) ? state.applyField : undefined;
-      setState({ status: 'planning', errorMessage: null, lastResult: null });
-      send({
-        type: 'PLAN_APPLY',
-        payload: { tokens: query.path, ...(field ? { field } : {}), scope: state.selectionScope, kinds: state.applyKinds },
-      });
-    });
 
     this.on('click', '[data-action="choose-conventions"]', () => input.click());
     this.on('click', '[data-action="audit"]', () => send({ type: 'AUDIT_SELECTION', payload: { scope: getState().selectionScope } }));
-    const plan = (type) => {
-      setState({ status: 'planning', errorMessage: null, lastResult: null });
-      send({ type, payload: { query: '**', scope: getState().selectionScope } });
+    const plan = (type, payload) => {
+      setState({ status: 'planning', errorMessage: null, lastResult: null, planAsked: JSON.stringify(payload) });
+      send({ type, payload });
     };
     const execute = (type) => {
       setState({ status: 'running', errorMessage: null });
       send({ type, payload: {} });
     };
+    this.on('click', '[data-action="plan-apply"]', () => plan('PLAN_APPLY', applyPayload(getState())));
     this.on('click', '[data-action="execute-apply"]', () => execute('EXECUTE_APPLY'));
-    this.on('click', '[data-action="plan-bind"]', () => plan('PLAN_APPLY_BINDINGS'));
+    this.on('click', '[data-action="plan-bind"]', () => plan('PLAN_APPLY_BINDINGS', conventionsPayload(getState())));
     this.on('click', '[data-action="execute-bind"]', () => execute('EXECUTE_APPLY_BINDINGS'));
-    this.on('click', '[data-action="plan-scaffold"]', () => plan('PLAN_SCAFFOLD'));
+    this.on('click', '[data-action="plan-scaffold"]', () => plan('PLAN_SCAFFOLD', conventionsPayload(getState())));
     this.on('click', '[data-action="execute-scaffold"]', () => execute('EXECUTE_SCAFFOLD'));
   }
 

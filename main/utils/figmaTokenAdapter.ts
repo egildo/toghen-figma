@@ -178,6 +178,11 @@ export function isAlias(value: unknown): value is VariableAlias {
   return typeof value === 'object' && value !== null && (value as VariableAlias).type === 'VARIABLE_ALIAS';
 }
 
+/** The aliases a value holds: itself, or the colour and the opacity of a composed colour. */
+export function aliasesIn(value: VariableValue): VariableAlias[] {
+  return (typeof value === 'object' && 'opacity' in value ? [value.color, value.opacity] : [value]).filter(isAlias);
+}
+
 /**
  * Whether two Figma variable values are the same value.
  *
@@ -230,6 +235,12 @@ export function fromFigmaValue(
 ): unknown {
   if (isAlias(value)) {
     return `→ ${resolveAliasName?.(value.id) ?? value.id}`;
+  }
+  // A composed colour has no channels of its own either: a colour and an opacity, a percentage, one or both an alias.
+  if (typeof value === 'object' && 'opacity' in value) {
+    const { color, opacity } = value;
+    const at = typeof opacity === 'number' ? `${Math.round(opacity * 100) / 100}%` : fromFigmaValue(opacity, 'FLOAT', resolveAliasName);
+    return `${fromFigmaValue(color, 'COLOR', resolveAliasName)} at ${at}`;
   }
 
   switch (type) {

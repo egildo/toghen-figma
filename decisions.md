@@ -1965,3 +1965,219 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - Measured with `figcraft-cli` 0.20.0, with its own fonts: a weight referenced, changed, without a face, made literal, referenced again, under a `fontStyle`, and named `semi-bold`, each run twice, and each second run planned nothing. `SemiBold`, `Semi Bold` and the bound style export the same pixels. A library with such a style, and a component wearing it, settle on the second run.
 - A style 0.1.21 wrote is written once more, for its binding.
 - The app was not run. An app older than 0.19.0, over the control port, refuses the binding.
+
+## Fixed: the engines, the lock and a sync into FigCraft (23 December 2026)
+
+**Status:** done, in 0.2.0.
+
+**Where it comes from.** The review of December 2026 of the whole toolkit. Each fault was confirmed a second time before it was fixed. The four entries after this one have the same source.
+
+**Fixed:**
+
+- **A name never takes the object of another token.** A person renamed one token's variable to a name the document then gave to another token, and each run handed the one variable from token to token. The variable is now renamed back first, and the new token gets its own. Every rename runs before the first create, since a collection holds one variable of a name. What belongs to no token is adopted by name as before: an object stamped for a token that is gone, that moved collection or that has no variable, and a person's copy.
+  - While the owner is skipped, the new token is skipped too, since nothing renames the owner's variable back. The message names both.
+  - Names a person exchanged between two variables are given back. The one in the way is first set aside as `<name> (being renamed)`.
+  - A variable that a token leaves behind is not removed where another token takes it by the name a person gave it. It was written and then removed in the same run.
+- **Two tokens that ask for one name are refused at the second**, naming both: two variables of one collection, and two styles of one kind. A path's dots and a key's slashes both become `/`, so `space."1/2"` and `space.1.2` are one name.
+- **A component file that names the refused one is refused too**, by the check and by the lookup. Names are looked up by name alone, so the file was built with the other token's value. The check gives the sync's reason. The lookup reads the stamp of what the name finds, for a file built from the Build pane, which no check comes before.
+- **A reference to a token the plan skips is written as its value.** It was an alias to a variable nothing makes. The value is the one of the mode's own context, and a warning says that it does not follow the token. A variable an earlier sync made for the target keeps the alias. A style's member that refers to such a token says the same, where it asked for a sync that would not help.
+- **A style whose update Figma refused halfway is finished by the next run.** It is stamped with what was written, and still counted as failed. Before, what the failure left read as an edit made in Figma, and was kept.
+- **An operation whose result Figma refuses to read back is counted once**, as failed.
+- **A run into FigCraft reads the file back once**, after its last write. It listed every variable and every style after each write, so the time of a first sync grew with the square of the tokens. The stamps still hold what FigCraft reports, never what was sent.
+- **Kept templates and the lock survive a write that does not go in.** They are measured first, and one past the size limit is refused before the older value is cleared. Where Figma refuses a write halfway, the older value is written back.
+- **A lock keeps the key of a library that is not enabled.** Discovery lists enabled libraries only, so a key it did not find was dropped, though its library was only switched off.
+- **A layer is bound wherever the binding is**: any paint, a gradient stop, any effect field, a layout grid, an instance property. Only the first of some of these was read.
+- **A scaffold makes a variable that several layers share once**, and binds them all in the same run. A `$` in a layer's name is taken as it is written.
+- **A recent document too large to be stored leaves the others in the list.**
+- **`TEXT_CONTENT` is a scope a number may declare**, as Figma documents it. A number with no scopes of its own takes it from a token that declares it and refers to it.
+- **A token whose variable has another type gives one row**, a skip that says which variable to delete. It was a warning and a skip.
+- **The command line prints a plan's renames.** A plan that only renamed read as `0 creates · 0 updates`.
+
+**Chosen while building, not ruled:**
+
+- **A style renamed in Figma keeps its name, except where another token needs it.** The `CREATE_STYLE` that takes the name gives the other style its own back first (`frees`), with a warning. *Rejected:* a `RENAME_STYLE` operation, which the screen, the summary and the command line would each have to learn for one case.
+- **The stamps of a FigCraft run come after its last write, not from what was sent.** *Rejected:* keeping the listing and changing it by hand after each write, which would stamp what was sent. *Not taken:* several operations in one batch, which is faster still and would change the undo steps.
+
+**What the build found.**
+
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: `variable.update` refuses a name another variable of the collection holds, two styles of one name are accepted, and `style.update` with a name alone keeps the style's value. The fake FigCraft accepted the first, and now refuses it. Figma was not asked.
+- 2,850 variables and 80 styles: a first sync took 92 s on 0.20.0 and 197 s on 0.21.0, against 399 s with the earlier code on 0.21.0, on a shared machine. A second run planned nothing. FigCraft's own cost for each batch grows too, so the time still does not grow evenly.
+- 4,000 colours in two modes, a first headless sync on a shared machine: 223 s on 0.20.0 and 388 s on 0.21.0, of which 209 s and 377 s are FigCraft's answers to 16,000 requests of one operation each, slower as the file grows. The same commands from a script, a hundred operations to a request, took 72 s and 80 s. A second run took about a second.
+- A value changed by hand in FigCraft while a run writes is stamped as Toghen's, and is not reported as drift. The gap was one operation long, and is now the run.
+- Where the file leaves its tab during a run, what landed and could not be stamped is counted as failed.
+- Not measured: `TEXT_CONTENT` on a number in a real Figma file, and whether Figma lists the variables of an applied style on the layer.
+
+**Noticed, not fixed:**
+
+- **A style renamed in Figma stops the component files that use it**, since they look for the token's name. A person has to rename it back.
+- **A person's own variable that holds the name of one of Toghen's** makes the rename back fail on every run, with a message that names the clash.
+- **Two hand renames in a chain** can leave two styles of one name.
+- **A token refused for a name another token's variable holds, or for its closed collection, gives two rows**, a warning and a skip, for one event.
+
+## Fixed: what the plugin's screen kept, hid or claimed after the file had moved on (23 December 2026)
+
+**Status:** done, in 0.2.0.
+
+**Where it comes from.** The review of December 2026, the plugin's screen.
+
+**Fixed:**
+
+- **Apply's Execute runs the plan the settings on screen would ask for, and no other.** It stayed on after the token, the field, the scope or a kind had changed, and wrote the plan made before. The pane keeps what it asked Plan with, whole, and compares. The conventions' two Executes compare the scope, and go off when another conventions file loads; Apply's own stays on, since its plan is made from no conventions. A one-click Bind's plan, of one layer, does not turn theirs on, and a Plan that fails leaves Execute off. *Rejected:* comparing the scope alone for the conventions, which would have let a Bind's plan through.
+- **A layer count and the drift popover go when the file or the page moves under them.** A count was kept over a change of page, and *Select bound layers* then emptied the selection. `SELECTION_CHANGED` now carries the page in view, as `pageId`. `SELECT_NODES` leaves the selection alone and answers an error when none of its layers is on the page. A count that fails says so, where it said *counting…* for ever.
+- **A component build that wrote has the Apply pane read its layers again**, as any other run has. A run of files from the command line does it once, when it ends (`COMPONENTS_FINISHED`): the command line waits for each answer before it sends the next file, so a read after each file would read every page each time. *Accepted:* a dry run from the command line also ends with one read.
+- **Every link into Tokens shows the token it names.** A search left standing there hid it, and Apply's link opened a pane that never looked. One function serves every link to a token.
+- **Drift upstream does not depend on the document's order.** Two tokens that point at each other in different contexts are no cycle in any one of them. The walk now starts from the drifted tokens and follows who refers to them.
+- **The check for a loop of aliases follows an alias inside a composed colour**, in its colour and in its opacity. The value is written, with the same warning as a plain loop.
+- **A skipped row says its whole reason**, on a second line. It is a problem in a sync plan only. *Rejected:* marking every skip as one, since Apply skips a row for each layer and field a token does not reach.
+- **A component run's rows and counts say all it did, once.** Updates have a count, a new artboard has a row, and a layer an artboard loses is a breaking row, since it goes with whatever a person put in it. A build that wrote nothing says so. *Rejected:* a row for `OVERWRITE`, which the report already gives as a warning.
+- **Build's overrides map stays as last edited until every edit has its answer.** The map is sent whole, so an answer to an earlier edit brought back an entry already removed. The screen counts the edits that wait. Add waits for the lock to be read, and the card says *empty* only once it has been. *Rejected:* comparing each answer with the last map sent. An entry added and removed again gives the same map twice, and the first answer was then taken for the last.
+- **Export's context pickers start at the default of each document loaded.**
+- **A letter being composed is left alone.** A redraw in the middle of a dead key doubled its letters. The redraw after a composition comes a moment later, not at once: Chromium reports the last letter before the composition ends, and Firefox after, where a redraw at the end lost it.
+- **The status bar leaves "error" when the next command clears the message.**
+- **A conventions file that does not load leaves the last one's name and patterns.**
+- **Two different files of one name, picked together, are refused by name.** One was read for both. The same text twice still loads.
+- **A composed colour reads as its colour at its opacity**, where the Inspector read it as `#000000`.
+
+**What the build found.**
+
+- The screen's tests could not reach a pane's own listeners or a file picker. The small page they run in now can (`mount`, and a `FileReader` that answers at once).
+- The built screen was driven in a headless Chromium and a headless Firefox 155 with the preview's fixtures. It was not run in Figma. What Figma does with a loop of aliases through a composed colour is not measured.
+
+**Noticed, not fixed:**
+
+- **A click that ends a composition may be lost**, since the redraw comes between the press and the release.
+
+## Fixed: the command line, the bridge and the build (23 December 2026)
+
+**Status:** done, in 0.2.0.
+
+**Where it comes from.** The review of December 2026, the command line, the bridge to the plugin, the connection to FigCraft and the build.
+
+**Fixed:**
+
+- **A live FigCraft run shows its token.** FigCraft's control port has asked for one since 0.19.0, so every `--figcraft <port>` run was refused. The run takes it where FigCraft leaves it: `FIGCRAFT_CONTROL_TOKEN` when it has 32 characters or more, else `<port>.token` in `FIGCRAFT_CONTROL_DIR` or in the `control` folder of FigCraft's settings. It goes with the first request only and is never printed: it is taken out of every line that comes back before the line is read, since what listens there may not be FigCraft and may say back what it was sent. The fake socket asked for no token, which hid the fault; it asks now.
+- **A run ends when it is done**, whatever else holds a connection to its port. FigCraft 0.21.0 never closes its own side of a control connection, and the command waited for it after its work was done; the connection is now closed whole. An answer that is `null` is a refusal, not a stack trace.
+- **A step that takes more than a minute on the live port is waited for.** FigCraft answered after its own minute that the step was still running, and landed it all the same, and the run counted it as failed. The run now asks for ten minutes, as a headless one does.
+- **The bridge outlives a stranger.** A malformed frame, or a text that is JSON and no message, from any connection to the port ended a run that was waiting or writing. That connection is now closed and the run goes on. A question a paired plugin answers so is refused with a reason.
+- **A dry run passes an instance of a set that an earlier file changes.** Only a set the run would create was pending, so a value, a property or a slot added to a set already there stopped the dry run, and the real run went through. Every set whose steps change what it offers is pending now. The line is printed also when everything matches, since a value the run removes passes the dry run and stops the real one. *Pending* still carries the name alone (*Ruled: the nine issues of 24 October 2026*, 7a).
+- **A dry run counts a variable someone renamed by the name the sync gives it back**, as the real run does, and a style named back because another token takes its name. The component file that uses it was refused, `names no variable`.
+- **The check reads the token a property's default names, the one an instance's `set` gives, and the one on a field written as its value, such as `x`.** A name the design system does not have passed there, and the dry run stopped on it.
+- **The check refuses every token the sync makes no variable for**, with the sync's reason, where the file needs its variable: a colour that is `currentColor` with no Figma value, a type no variable has, a token with no value in some context. Only a token refused for its name or its scopes was. What the run reads from the design system instead passes, whatever type another context gives it: a gradient, a shadow on `effects`, a line height or a letter spacing written as its value. So does, in the plugin, a name Build's overrides map replaces, even one the design system does not have.
+- **An artboard's `modes` is checked against `figma.include`**, as a component file's is, in a file of its own and in a blueprint. `check` passed it and the run stopped later.
+- **A reason several steps failed for is said once**, with a count. A file that left its tab printed the same sentence for every operation left.
+- **A `.figcraft` file may be reached through a link.** The session is given the folder the file is in, beside the folder of the link. A library that is the target through a link is named as the target. *Rejected:* following links in every path, which would rename a library in the lock and point an enabled one somewhere else.
+- **FigCraft 0.21.0's own UI kit is a library.** What a file copied from it was read as the file's own. An `easing` variable, new in 0.21.0, has its type's name in what the run says of it.
+- **A headless FigCraft ended by a signal says which**, `mcp ended (SIGKILL)`, where it said `exit null`.
+- **A reader that closes early, `… | head`, stops nothing.** The command ended with a stack trace, `write EPIPE`, and a real run stopped where it was. It now goes on to its end, and its exit code is the run's.
+- **A component file refused for a breaking step names the flag that takes it**, `--allow-breaking`, where it named the option of the code.
+- **A file's warning says the word once**, `warning: <file>:<line>:<column> …`. `check` prints it after the place, as before.
+- **One mistake gives one line**: an `across` with several empty names, or a name written three times, and `textTruncation` into FigCraft, whose line says why.
+- **A FigCraft file that is a link to a file not there yet is refused at the start**, as one in a missing folder is, for the target and for a library the run builds, and so is a path in a folder the command may not open. The run went whole and failed at the save.
+- **A command named `toString`** is an unknown command, not a stack trace.
+- **`ws` is 8.23.0 or later**, for an advisory on pings, and Figma's typings are 1.143.0.
+- **The build ships its notices.** `dist/THIRD-PARTY-LICENSES.txt` holds the licence of every package esbuild lists in the bundles, and the build stops on one with none. The build keeps the `/*! … */` comments of the design system's stylesheet, where its fonts will carry theirs. The leak check fails when either is missing.
+- **The gate takes house's stronger name check**, which reads paths and the inside of longer words, and the workflow runs with a read-only token.
+- **The documents name a clone's paths, Node 24 and plain `pnpm` commands**, and the three that npm ships link to the others by address, on `main`, as the README does.
+
+**What the build found.**
+
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: a set that gains a value and a property together with the artboard that uses them, and a target, a library and a `--use` reached through links. The kit was measured on 0.21.0, the only one of the two that has it.
+- The first live run against the app came after the rest was built. It found the connection FigCraft does not close.
+- FigCraft closes a connection idle for 60 s. A dry run's longest silence was 7.2 s with 12,000 tokens in 9 contexts, measured against the fake, so the run does not reconnect.
+- `process.exit` right after a write crashes Node 24.7.0 with SIGSEGV now and then on a loaded machine: 51 of 840 starts, and none of 480 with `process.exitCode`.
+- esbuild keeps a `/*! … */` comment between rules and drops one inside a rule, `@font-face` included.
+
+**Noticed, not fixed:**
+
+- **A program on the port that takes the connection and never answers** holds the command until Ctrl-C.
+- **The fonts in `ui.html` have no notice yet.** It comes with the next release of `@toghen/ui`.
+
+## Fixed: what FigCraft keeps, drops and reports when a component file is built again (23 December 2026)
+
+**Status:** done, in 0.2.0.
+
+**Where it comes from.** The review of December 2026, the writer of components in FigCraft. What the engine and both targets had in common is in the next entry.
+
+**Fixed:**
+
+- **A bound colour is painted once with its alpha.** FigCraft paints a variable's alpha itself and multiplies it by the paint's own opacity, so a colour at 0.4 showed at 0.16. No opacity is written beside a bound colour.
+- **What FigCraft reports is read from FigCraft.** Since 0.19.0 it reports a layer's wiring, its pinned modes, an exposed instance, line caps, and a text's lines and paragraphs, each left out at its default. Toghen read them from its own record, so a hand change went unseen. The record now holds only what FigCraft does not report. That includes the stroke's weight and style on a layer with no stroke, and the grid cell of a child that is hidden or absolute, which were patched on every run.
+- **A corner smoothing or a blend mode taken away by hand is drift.** FigCraft then leaves the field out, and Toghen's record answered with the file's value. The record now answers only for what the silence does not say: the smoothing of square corners, and normal against pass-through.
+- **A variable goes where the file no longer names it.** FigCraft keeps a variable bound when a list of effects or layout grids is replaced, when the value written is the one it shows, and on an instance's property whatever the value.
+- **A size that followed a token can become HUG or FILL.** FigCraft keeps a bound size fixed whatever sizing is written beside it, so the change did nothing and was planned on every run. The size's variable is let go first. A text that hugs across hugs down too, so its height's goes as well.
+- **A width or a height written fixes its axis in FigCraft**, so the sizing the file declares is written after it.
+- **A layer keeps its place.** FigCraft keeps a layer where it was on the canvas when its parent changes, turns it about its middle, and grows a text from the side it is aligned to. The run writes back the `x`, `y` and rotation the file or a person gave.
+- **An artboard builds when an instance with a filled slot changes component, or loses the variant it showed.** What went with a slot is made again where the file has it.
+- **An instance that takes another component keeps the variables of its layout grids.**
+- **A slot can be added to a set that has members, and renamed there.** FigCraft makes a slot's property once for the whole set, so each further member is given it.
+- **A set's properties are read from every member,** so a component a person moved in first does not stop the run.
+- **Layers land in the file's order when a run adds or moves several.** The place was counted on the layers as they were before the run, and some orders never settled.
+- **A run that fails part way stamps what it wrote**, so the next run does not take its work for a person's.
+- **A real run prints what its dry run said** of the values it writes where a token does not bind.
+- **A text can be centred vertically.** The run used to stop on FigCraft's word for it. `SMALL_CAPS_FORCED` is refused by name.
+
+**What the build found.**
+
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0. Every case was run twice, and the second run planned nothing or only a change made by hand. The two versions differed in one thing: 0.20.0 does not make an instance narrower than its padding.
+- The fake FigCraft hid most of these faults. It now drops, keeps, turns, moves and grows as FigCraft does, leaves out what FigCraft leaves out, and refuses the words and the doubled properties FigCraft refuses.
+- In FigCraft a visibility written to a wired layer passes to the property's default and to every layer wired to it. Characters and swaps do not.
+- FigCraft gives a frame a stroke weight of 1 once it has a stroke.
+- The first run after the update takes some stamps again, and may write a stroke's weight once on a layer with no stroke.
+
+**Closes:** the *Noticed, not fixed* line of the entry of 23 November 2026 on the FigCraft writer that stamps only at the end of an update.
+
+**Noticed, not fixed:**
+
+- **FigCraft moves an instance's own layout grids when its main's variable under `layoutGrids` is bound again.** It then reads as drift, and `--overwrite-drift` puts it back.
+- **A paint an earlier version wrote keeps its extra opacity.** It has to be set back to 100% by hand.
+- **An instance inside a component gets its old size as an override when it is swapped**, and no command of FigCraft undoes it.
+- **A layer that is turned and fills grows with each write.**
+- **A field the file drops keeps its value**, so an old `layoutMode` goes on placing the children, and an old `ABSOLUTE` or `FILL` can make a patch repeat.
+- **A width or a height with more than two decimals** is rounded by FigCraft, 0.005 to 0.01, 0.001 to 0 and 10.125 to 10.13, and is written on every run.
+- **A text that hugs its width and is fixed in height**, in a file that says both, is a state FigCraft does not take, and is patched on every run.
+- **A plain width beside HUG or FILL on the same axis** says two things. It reads as drift, or is patched on every run.
+
+## Fixed: one run of a component file gives the file, and a second plans nothing (23 December 2026)
+
+**Status:** done, in 0.2.0.
+
+**Where it comes from.** The review of December 2026, the component engine and its writer in Figma. The faults broke the rule in the title. What is said here holds in both targets where it does not name one.
+
+**Fixed:**
+
+- **One run gives the file's order.** The diff planned each move against the order it found, not the one its own steps leave, so a run could report success with the layers out of place. It now keeps one list of siblings and moves it as it plans.
+- **A layer changed to a text or an instance no longer takes with it a child the file moved out.** The child is moved just before the old layer goes, and stays the same node.
+- **A layer or a slot whose making fails is removed**, as a new member already was, and a replaced layer whose old node cannot be removed is put back. A layer half written by a failed run is finished by the next: its receipt covers every field but those a person changed.
+- **A hand edit the run says it kept is kept.** Another write could take it all the same: a resize, a `cornerRadius`, a side's weight, another variant, a component swap, a run that failed part way. The steps now carry what a person changed, no write touches it, and what a write takes from it is given back.
+- **After a component swap or a variant switch every field the file declares on the instance is written again**, its `set` values too. They were lost, and then read as hand edits.
+- **An instance that takes another component goes to the variant chosen on it, else to the new component's default.** Chosen means a value its old component does not show by default. A person who chose the default on purpose cannot be told apart. *Rejected, measured in FigCraft:* swapping to the default variant and then putting the values back, which drops the instance's own fields where the two variants differ.
+- **An instance whose component is gone has its component and values written**, not reported as drift: nobody changed them.
+- **A plain value takes a layer off its property**, and leaves the property and the other layers wired to it alone. A field that had a token lets its variable go before a plain value is written.
+- **A mode pin and a span the file drops go away.** A run that writes a layer's modes clears every pin of a collection the file does not name, a person's included.
+- **The children of a grid change cells with one another.** Figma refuses a cell another child is in, so the one that is to leave waits in a free cell, or in a spare track that goes at the end. A frame a person made a grid gets no cells and no tracks from the file: Figma chooses them.
+- **A property a person added stays theirs**, whatever the file declares. It was adopted by name, rewritten, and later deleted. One of another type than the file's is refused before anything is written, since no layer can be wired to it.
+- **A corner radius or a stroke weight beside a part of its own is compared by the parts left to it.** A change to it planned nothing.
+- **A stroke's align the file does not declare is set to INSIDE with the layer's first side only**, so one a person gives it later stays.
+- **A slot property whose description or limits the file drops is edited once**, not on every run.
+- **A blueprint body written on its header's line is refused for that**, where the message asked for a name that was there.
+- **Mistakes the file shows are refused before anything is written:** a cell outside its grid, FILL or HUG with no layout behind it, a line that hugs, a negative size, an `opacity` or a `cornerSmoothing` outside 0 to 1, and what is set on an instance whose component is a property. Figma's own limits, two layers in one cell and a size under 0.01, are refused for Figma alone.
+- **`--skip-unchanged` sees a change behind a composed colour.** A variable that holds another's colour at an opacity was not followed, so the set read as unchanged when the other changed.
+- **A dry run says as a warning that the real run would be refused.**
+
+**A test now draws the edits.** `test/components/randomEdits.test.ts` changes a file at random, from fixed seeds, and holds one run to what a clean build of the same file gives, in the mock and through the fake FigCraft. It found five more faults, fixed here: a side's weight given as a layer's first, a corner or a side that kept the variable of its whole, a size that fixed its axis in FigCraft, a layer whose variable was not let go, and a layer moved into a frame that is a grid in Figma and no longer in the file.
+
+**What the build found.**
+
+- Measured with `figcraft-cli` 0.20.0 and 0.21.0 on 718 random versions of a file, each run twice. The one that did not settle, a hidden layer in a grid cell, is fixed since. Three kinds known not to settle in FigCraft were left out of the draw: a stroke's weight on a layer with no stroke, which is fixed since, and the two kinds of size at the end of the entry before this.
+- The plugin side ran against the repository's mock only, not in real Figma. Figma documents that a changed property survives another variant only where both variants hold it alike; that this covers the instance's own top layer is measured in FigCraft and not in Figma. Nor is it measured there whether `swapComponent` keeps a variant, and what a swap keeps of the instance's own layer.
+- A property adopted by an earlier version cannot be told from Toghen's own, and still follows the file.
+
+**Closes:** the *Noticed, not fixed* line of the entry of 23 November 2026 on a property someone added by hand.
+
+**Noticed, not fixed:**
+
+- **A slot added to a set of two members or more** leaves a stray `Slot` property in the mock. What real Figma does is not measured.
+- **An artboard's frame changed to an instance** still loses and remakes what it held.
+- **A hand change of a frame's `layoutMode`** that makes a later change of the file impossible stops the run with Figma's error.
+- **An instance a person swapped**, where the file then sets a property their component lacks, stops the run each time.
+- **A layer moved back into its grid** is said to have kept a hand edit of its cell, once, though it takes the file's.

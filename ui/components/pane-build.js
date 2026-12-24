@@ -283,8 +283,10 @@ function overridesCard(state) {
     `<tg-row data-density="roomy" class="override-add"><span data-part="label">` +
     `<label class="tg-field" data-variant="code"><input id="ov-from" type="text" aria-label="Name as written" placeholder="Name as written" autocomplete="off" spellcheck="false"></label>` +
     `<label class="tg-field" data-variant="code"><input id="ov-to" type="text" aria-label="Used instead" placeholder='Name, or (key)"…"' autocomplete="off" spellcheck="false"></label></span>` +
-    `<span data-part="trailing"><button type="button" class="tg-button" data-size="sm" data-action="override-add">Add</button></span></tg-row>`;
-  return card('Overrides map', table + add, entries.length ? countOf(entries.length, 'entry', 'entries') : 'empty');
+    `<span data-part="trailing"><button type="button" class="tg-button" data-size="sm" data-action="override-add"${state.lock ? '' : ' disabled'}>Add</button></span></tg-row>`;
+  // Before the lock is read nothing is known of the map, so nothing is said of it (R11).
+  const held = entries.length ? countOf(entries.length, 'entry', 'entries') : 'empty';
+  return card('Overrides map', table + add, state.lock ? held : '');
 }
 
 /* ── The pane ─────────────────────────────────────────────────────────── */
@@ -357,20 +359,31 @@ class TgPaneBuild extends TgElement {
       send({ type: 'LOCK_FORGET', payload: { library: button.dataset.library } }),
     );
 
-    const overrides = () => ({ ...(getState().lock?.overrides ?? {}) });
+    // The map is sent whole, so it is written here as it goes: an edit made before the answer starts from it, and it
+    // stands until the LOCK that answers it. Before the lock is read there is no map to start from.
+    const edit = (change) => {
+      const { lock, overridesWaiting } = getState();
+      if (!lock) return;
+      const overrides = { ...lock.overrides };
+      change(overrides);
+      setState({ lock: { ...lock, overrides }, overridesWaiting: overridesWaiting + 1 });
+      send({ type: 'SET_BUILD_OVERRIDES', payload: { overrides } });
+    };
     this.on('click', '[data-action="override-add"]', () => {
-      const from = this.querySelector('#ov-from');
-      const to = this.querySelector('#ov-to');
-      if (!from.value.trim() || !to.value.trim()) return;
-      send({ type: 'SET_BUILD_OVERRIDES', payload: { overrides: { ...overrides(), [from.value.trim()]: to.value.trim() } } });
-      from.value = '';
-      to.value = '';
+      const fields = [this.querySelector('#ov-from'), this.querySelector('#ov-to')];
+      const [from, to] = fields.map((field) => field.value.trim());
+      if (!from || !to) return;
+      // Emptied first: the redraw keeps what a field holds.
+      for (const field of fields) field.value = '';
+      edit((overrides) => {
+        overrides[from] = to;
+      });
     });
-    this.on('click', '[data-action="override-remove"]', (button) => {
-      const map = overrides();
-      delete map[button.dataset.key];
-      send({ type: 'SET_BUILD_OVERRIDES', payload: { overrides: map } });
-    });
+    this.on('click', '[data-action="override-remove"]', (button) =>
+      edit((overrides) => {
+        delete overrides[button.dataset.key];
+      }),
+    );
   }
 
   keep(file, replaces) {

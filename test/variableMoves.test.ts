@@ -167,6 +167,27 @@ describe('a token that changes collection', () => {
     );
   });
 
+  it('is not removed where another token takes it, by the name a person gave it', async () => {
+    const mock = createFigmaMock().install();
+    await sync(document('base'));
+    const old = mock.variable('Demo', 'checkbox/background')!;
+    old.name = 'checkbox/surface';
+    const next = JSON.parse(document('state'));
+    next.sets.base.sources[0].checkbox.surface = color(0.1, 0.1, 0.1);
+
+    const operations = await sync(JSON.stringify(next));
+
+    assert.deepEqual(breaking(operations), [], 'nothing is lost, so nothing is listed');
+    assert.equal(mock.variable('Demo', 'checkbox/surface')?.id, old.id);
+    assert.deepEqual(mock.valueFor('Demo', 'checkbox/surface', 'default'), rgba(0.1, 0.1, 0.1));
+    assert.deepEqual(where(mock, 'checkbox/background'), ['state']);
+    const again = await sync(JSON.stringify(next));
+    assert.deepEqual(
+      again.filter((op) => op.kind !== 'SKIP'),
+      [],
+    );
+  });
+
   it('settles: the next plan has nothing left to write or to list', async () => {
     createFigmaMock().install();
     await sync(document('base'));

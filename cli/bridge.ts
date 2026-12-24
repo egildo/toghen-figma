@@ -139,13 +139,17 @@ export async function serve<R extends string>(port: number, codes: Record<R, str
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 * 1024 });
   wss.on('connection', (socket) => {
     let mine: Held | undefined;
+    // A malformed frame, or a message over the limit: ws closes the socket, and `close` below says what that means.
+    socket.on('error', () => {});
     socket.on('message', (data) => {
-      let message: { pair?: unknown } & Partial<Response>;
+      let message: ({ pair?: unknown } & Partial<Response>) | null | undefined;
       try {
         message = JSON.parse(data.toString());
       } catch {
-        return socket.close(REFUSED, 'not JSON');
+        // Not JSON is not a message, as refused below.
       }
+      if (typeof message !== 'object' || message === null || (message.type === 'ERROR' && !message.payload))
+        return socket.close(REFUSED, 'not a message');
       if (!mine) {
         const { pair } = message;
         const found = typeof pair === 'string' ? all.find((entry) => same(pair, entry.code)) : undefined;
@@ -215,6 +219,8 @@ export async function serve<R extends string>(port: number, codes: Record<R, str
       }
       for (const client of wss.clients) client.terminate();
       wss.close();
+      // Any other connection, such as a browser tab's request, would keep the servers open for as long as it stays.
+      for (const server of servers) server.closeAllConnections();
       await Promise.all(servers.map((server) => new Promise<void>((done) => (server.listening ? server.close(() => done()) : done()))));
     })());
 

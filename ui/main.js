@@ -49,6 +49,8 @@ function initResponses() {
           modes: p.modes,
           modifierDefaults: p.modifierDefaults ?? {},
           defaultMode: p.defaultMode ?? '',
+          // What was picked was a context of the document before, which this one may not have.
+          exportContexts: {},
           docCollections: p.collections ?? null,
           fileName: p.fileName ?? null,
           composition: loaded ? (p.composition ?? null) : null,
@@ -68,6 +70,7 @@ function initResponses() {
           // rather than left standing, because a stale one looks exactly like a
           // fresh one.
           inspection: null,
+          popover: null,
           inspectOpenPath: null,
           tokensTrail: null,
           // A new document brings its own graph right behind this message.
@@ -90,7 +93,7 @@ function initResponses() {
         break;
       case 'CORRESPONDENCE':
         // A new look is a new moment: the layer counts were of the old one.
-        setState({ inspection: response.payload, inspecting: false, errorMessage: null, boundLayers: {} });
+        setState({ inspection: response.payload, inspecting: false, errorMessage: null, boundLayers: {}, popover: null });
         break;
       case 'RECENTS':
         setState({ recents: response.payload });
@@ -104,7 +107,15 @@ function initResponses() {
         setState({ figmaCollections: response.payload, collectionsAt: new Date().toISOString() });
         break;
       case 'CONVENTIONS_LOADED':
-        setState({ conventionsLoaded: true, conventionCount: response.payload.count, status: 'idle', errorMessage: null });
+        setState({
+          conventionsLoaded: true,
+          conventionCount: response.payload.count,
+          conventionsFileName: getState().conventionsPicked,
+          // A plan made from the patterns before is not one these would make; Apply's own is made from none.
+          ...(getState().plan?.planType === 'apply' ? {} : { planAsked: null }),
+          status: 'idle',
+          errorMessage: null,
+        });
         break;
       case 'PLAN_READY': {
         // The Apply pane's one-click Bind: its plan is on the surface, and its Execute follows.
@@ -158,6 +169,7 @@ function initResponses() {
           // A run has just changed the file the picture describes.
           inspection: null,
           boundLayers: {},
+          popover: null,
         });
         if (getState().documentLoaded) {
           lookAtCollections();
@@ -170,11 +182,16 @@ function initResponses() {
         downloadJSON(response.payload.json, response.payload.filename);
         setState({ status: 'idle', errorMessage: null });
         break;
-      case 'SELECTION_CHANGED':
-        setState({ selection: response.payload.names });
-        // The Apply pane follows the selection when that is its scope.
-        if (getState().activePanel === 'apply' && getState().selectionScope === 'selection') readSelection();
+      case 'SELECTION_CHANGED': {
+        const { names, pageId } = response.payload;
+        // A change of page arrives as one of selection, and the layer counts were of the page left.
+        const turned = pageId !== getState().pageId;
+        setState({ selection: names, pageId, ...(turned ? { boundLayers: {}, popover: null } : {}) });
+        // The Apply pane follows the selection when that is its scope, and the page in view when that is.
+        const { activePanel, selectionScope } = getState();
+        if (activePanel === 'apply' && (selectionScope === 'selection' || (selectionScope === 'page' && turned))) readSelection();
         break;
+      }
       case 'SELECTION_BINDINGS':
         setState({ selectionBindings: response.payload, selectionReading: false });
         break;
@@ -184,9 +201,16 @@ function initResponses() {
       case 'TEMPLATES':
         setState({ templates: response.payload });
         break;
-      case 'LOCK':
-        setState({ lock: response.payload });
+      case 'LOCK': {
+        // While a later edit of the overrides map waits for its own answer, the map stays as it was edited last.
+        const { lock, overridesWaiting } = getState();
+        const waiting = Math.max(0, overridesWaiting - 1);
+        setState({
+          lock: waiting ? { ...response.payload, overrides: lock.overrides } : response.payload,
+          overridesWaiting: waiting,
+        });
         break;
+      }
       case 'NEEDS':
         // A standing picture of one blueprint's needs, drawn in the Build pane and kept whatever runs elsewhere (R15).
         setState({ needs: { ...getState().needs, [response.payload.name]: response.payload }, needsLooking: null });
@@ -197,16 +221,26 @@ function initResponses() {
       case 'COMPONENT_RUN': {
         // A build plan the Build pane asked for can be executed from the surface.
         const name = response.payload.component;
-        const asked = getState().pendingBuild === name && response.payload.report.dryRun;
+        const { dryRun } = response.payload.report;
+        const asked = getState().pendingBuild === name && dryRun;
         showResults('component', {
           status: 'idle',
           componentResult: { name, report: response.payload.report },
           resultsExecute: asked ? { type: 'EXECUTE_BUILD', payload: { name } } : null,
           pendingBuild: null,
           errorMessage: null,
+          ...(dryRun ? {} : { boundLayers: {}, popover: null }),
         });
+        // The Apply pane in front reads its layers again, as after any run; a command line's run of files, at its end.
+        // Asked after the surface is drawn, which names who asked last.
+        if (!dryRun && getState().activePanel === 'apply' && lastAsker() === 'screen') readSelection();
         break;
       }
+      case 'COMPONENTS_FINISHED':
+        // The end of a run of files from the command line, which may have removed some of the layers counted.
+        if (response.payload.removed.length) setState({ boundLayers: {}, popover: null });
+        if (getState().activePanel === 'apply') readSelection();
+        break;
       case 'ERROR': {
         // A component run that stopped names every reason, and they are rows, not a banner.
         if (response.payload.problems) {
@@ -220,7 +254,10 @@ function initResponses() {
           break;
         }
         // `inspecting` is cleared whatever failed: a latch only one path can
-        // release is a latch that eventually sticks on "looking…".
+        // release is a latch that eventually sticks on "looking…". A count that failed is
+        // marked rather than dropped, or the Tokens pane would ask for it again at once, for ever.
+        const { commandType } = response.payload;
+        const counts = Object.entries(getState().boundLayers).map(([name, bound]) => [name, bound ?? { ids: [], failed: true }]);
         setState({
           status: 'error',
           errorMessage: response.payload.message,
@@ -229,7 +266,15 @@ function initResponses() {
           pendingBind: null,
           pendingBuild: null,
           needsLooking: null,
+          ...(commandType === 'COUNT_BOUND_LAYERS' ? { boundLayers: Object.fromEntries(counts) } : {}),
+          // The plan before a Plan that failed is still held, and it is not what was asked.
+          ...(commandType.startsWith('PLAN_') ? { planAsked: null } : {}),
         });
+        // The Build pane shows an overrides map as it sends it, and this one was not saved.
+        if (commandType === 'SET_BUILD_OVERRIDES') {
+          setState({ overridesWaiting: 0 });
+          send({ type: 'GET_LOCK', payload: {} });
+        }
         break;
       }
       default:

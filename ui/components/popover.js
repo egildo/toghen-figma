@@ -6,7 +6,8 @@
  * a change in the document, and offers at most three actions: open the token in
  * the Tokens pane, select the layers bound to it on this page, and, disabled
  * until the pin model exists, put the document's value back. It closes on
- * Escape, on a click outside it, and when the pane in front changes.
+ * Escape, on a click outside it, when the pane in front changes, and when a
+ * message makes what it says untrue (`main.js`).
  */
 
 import { TgElement, define } from './base.js';
@@ -14,17 +15,11 @@ import { dot, icon } from '../markup.js';
 import { countOf, escAttr, escHtml } from '../format.js';
 import { send } from '../commandBus.js';
 import { getState, setState } from '../state.js';
-import { inspectIfShowing } from '../inspect.js';
-import { tokenModel } from './pane-tokens.js';
+import { goToToken, tokenModel } from './pane-tokens.js';
 
 const WIDTH = 316;
 const HEX = /^#[0-9a-f]{3,8}$/i;
 const relative = (path) => path.slice(path.indexOf('.') + 1);
-const ancestorsOf = (path) => {
-  const segments = path.split('.');
-  segments.pop();
-  return segments.map((_, index) => segments.slice(0, index + 1).join('.'));
-};
 
 /** What opened the popover, which takes focus back when it closes. */
 let opener = null;
@@ -82,11 +77,7 @@ class TgPopover extends TgElement {
     });
 
     this.on('click', '[data-action="close"]', () => close(true));
-    this.on('click', '[data-action="open-in-tokens"]', () => {
-      const path = getState().popover.path;
-      setState({ popover: null, activePanel: 'tokens', tokensTrail: ancestorsOf(path), inspectOpenPath: path });
-      inspectIfShowing();
-    });
+    this.on('click', '[data-action="open-in-tokens"]', () => goToToken(getState().popover.path));
     this.on('click', '[data-action="select-layers"]', (button) => {
       send({ type: 'SELECT_NODES', payload: { ids: JSON.parse(button.dataset.ids) } });
       close(true);
@@ -140,9 +131,11 @@ class TgPopover extends TgElement {
       ? ''
       : !bound
         ? `<button type="button" class="tg-button" data-size="sm" disabled>Counting layers…</button>`
-        : bound.ids.length
-          ? `<button type="button" class="tg-button" data-size="sm" data-action="select-layers" data-ids="${escAttr(JSON.stringify(bound.ids))}">Select the ${countOf(bound.ids.length, 'layer')}</button>`
-          : `<span class="faint">no layer on this page uses it</span>`;
+        : bound.failed
+          ? `<span class="faint">could not count its layers</span>`
+          : bound.ids.length
+            ? `<button type="button" class="tg-button" data-size="sm" data-action="select-layers" data-ids="${escAttr(JSON.stringify(bound.ids))}">Select the ${countOf(bound.ids.length, 'layer')}</button>`
+            : `<span class="faint">no layer on this page uses it</span>`;
 
     const left = Math.max(8, Math.min(popover.x - 40, window.innerWidth - WIDTH - 8));
     const top = Math.min(popover.y + 6, window.innerHeight - 220);

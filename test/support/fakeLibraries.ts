@@ -1,6 +1,6 @@
 /**
  * FigCraft's local libraries, as the fake control socket answers `library.*` (measured against FigCraft 0.10.0 on
- * 23 October 2026, .reference/plans/toghen-figma/plan-2026-10-23-figcraft-libraries.md, 1.1):
+ * 23 October 2026, .reference/plans/plan-2026-10-23-figcraft-libraries.md, 1.1):
  *
  * - `library.publish` gives the file a library id, kept in the file, and a new version; each asset keeps the version
  *   it last changed in, and a publish with nothing changed since the last is refused. Other files read a library from disk, so a publish is seen only
@@ -67,7 +67,8 @@ export interface LibraryHelpers {
 
 let issued = 0;
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value));
-const isLibraryCopy = (id: unknown): boolean => /^[0-9a-f]{16}:/.test(String(id));
+/** An id behind a library's: sixteen hex digits, or the `figcraft-ui-kit` of the library FigCraft 0.21.0 carries itself. */
+const isLibraryCopy = (id: unknown): boolean => /^[^:]+:(VariableID|VariableCollectionId|S):/.test(String(id));
 
 /** What a file offers to publish: its top-level components and sets, its own styles and collections, names starting with `.` or `_` left out. */
 function offered(f: LibraryFile): Omit<Published, 'id' | 'name' | 'version'> {

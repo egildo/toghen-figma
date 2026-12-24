@@ -166,6 +166,9 @@ export const hexKey = (id: string): string =>
     .padEnd(40, '0')
     .slice(0, 40);
 
+/** What a layer is in its parent, which no variant of its component says. */
+const IN_PARENT = /^(layoutSizing|layoutPositioning$|constraints$|gridChild|componentProperties$)/;
+
 const AUTO_LAYOUT: Kind[] = ['FRAME', 'COMPONENT', 'SLOT', 'INSTANCE'];
 
 /** Fields Figma reports a binding of on their parts. */
@@ -173,6 +176,17 @@ const BY_PARTS: Record<string, string[]> = {
   cornerRadius: ['topLeftRadius', 'topRightRadius', 'bottomLeftRadius', 'bottomRightRadius'],
   strokeWeight: ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'],
 };
+
+/** The cells of a grid a child is in. */
+interface Area {
+  row: number;
+  column: number;
+  rowSpan: number;
+  columnSpan: number;
+}
+
+/** Typed: `figma.mixed`, a symbol. */
+const MIXED = Symbol('figma.mixed');
 
 /** Fields a variable can be bound to, and the variable type each takes. */
 const BINDABLE: Record<string, VariableResolvedDataType> = {
@@ -397,9 +411,14 @@ class Impl {
     // its slots included, and its layers wired with the set's keys.
     if (this.type === 'COMPONENT_SET') this.mergeProperties([child]);
     if (this.values.layoutMode === 'GRID') {
-      // Figma places a child appended to a grid in the first free cell.
-      // unmeasured: what a child appended to a grid with no free cell is given
+      // Figma places a child appended to a grid in the first free cell. Typed: a grid has the rows its children need.
+      // unmeasured: whether that is a row more for a child appended to a grid with no free cell, and whether one put
+      // elsewhere among its siblings keeps its cell
       child.cell = this.firstFreeCell(child);
+      if (!child.cell) {
+        this.rowTracks.push({ type: 'FLEX' });
+        child.cell = this.firstFreeCell(child);
+      }
     } else {
       child.cell = undefined;
     }
@@ -569,16 +588,21 @@ class Impl {
       AUTO_LAYOUT.includes(parent.type) &&
       parent.values.layoutMode !== undefined &&
       parent.values.layoutMode !== 'NONE';
-    // Measured: FILL or HUG on a node with no auto-layout parent throws.
+    // Measured: FILL or HUG on a node with no auto-layout parent throws. Typed: HUG is valid on an auto-layout frame and a
+    // text node only, whatever its parent. An instance here does not say the layout of its component, so it may hug.
     // Measured (measured in a real file through use_figma, 2026-09-29): HUG on a component's root, auto-layout itself inside a set that is not, is accepted.
     // unmeasured: HUG on a text node whose parent is not auto-layout
     const selfIsAutoLayout = AUTO_LAYOUT.includes(this.type) && this.values.layoutMode !== undefined && this.values.layoutMode !== 'NONE';
     const allowed =
       value === 'FIXED' ||
       (value === 'FILL' && parentIsAutoLayout) ||
-      (value === 'HUG' && (parentIsAutoLayout || selfIsAutoLayout || this.type === 'TEXT'));
+      (value === 'HUG' && (selfIsAutoLayout || this.type === 'TEXT' || (this.type === 'INSTANCE' && parent !== undefined)));
     if (!allowed) {
-      throw new Error(`in set_${field}: only auto-layout frames and their children can be ${value}; this node has no auto-layout parent`);
+      throw new Error(
+        value === 'FILL'
+          ? `in set_${field}: only children of auto-layout frames can be FILL; this node has no auto-layout parent`
+          : `in set_${field}: only auto-layout frames and text nodes can be HUG; this node has no layout`,
+      );
     }
     this.values[field] = value;
   }
@@ -607,9 +631,14 @@ class Impl {
   }
   private setCount(field: string, tracks: GridTrackSize[], count: number): void {
     this.write(field, count);
-    // Typed: applicable only to a GRID; a count below 1 throws.
+    // Typed: applicable only to a GRID; a count below 1 throws, and so does one that takes a track a child is in.
     if (this.values.layoutMode !== 'GRID') throw new Error(`in set_${field}: only a frame with layoutMode GRID has tracks`);
     if (!(count >= 1)) throw new Error(`in set_${field}: a grid needs at least 1`);
+    const past =
+      field === 'gridRowCount'
+        ? { row: count, column: 0, rowSpan: 1e9, columnSpan: 1e9 }
+        : { row: 0, column: count, rowSpan: 1e9, columnSpan: 1e9 };
+    if (this.kids.some((kid) => kid.isIn(past))) throw new Error(`in set_${field}: a child is in a track to be removed`);
     while (tracks.length < count) tracks.push({ type: 'FLEX' });
     tracks.length = count;
   }
@@ -625,25 +654,40 @@ class Impl {
     this.env.record('node.setGridChildPosition', this.id, row, column);
     const parent = this.parentRef instanceof Impl ? this.parentRef : undefined;
     if (parent?.values.layoutMode !== 'GRID') throw new Error('in setGridChildPosition: the parent is not a grid');
-    if (row < 0 || row >= parent.rowTracks.length || column < 0 || column >= parent.columnTracks.length) {
-      throw new Error('in setGridChildPosition: the cell is outside the grid');
-    }
-    if (parent.kids.some((kid) => kid !== this && kid.cell?.row === row && kid.cell.column === column)) {
-      throw new Error('in setGridChildPosition: the cell is occupied');
-    }
+    this.takeCells('setGridChildPosition', parent, { row, column, rowSpan: this.gridRowSpan, columnSpan: this.gridColumnSpan });
     this.cell = { row, column };
   }
+  /** Typed: a child's cells are inside the grid, and no other child is in one of them. */
+  private takeCells(api: string, parent: Impl, area: Area): void {
+    const { row, column, rowSpan, columnSpan } = area;
+    if (row < 0 || row + rowSpan > parent.rowTracks.length || column < 0 || column + columnSpan > parent.columnTracks.length)
+      throw new Error(`in ${api}: the cell is outside the grid`);
+    if (parent.kids.some((kid) => kid !== this && kid.isIn(area))) throw new Error(`in ${api}: the cell is occupied`);
+  }
+  private isIn(area: Area): boolean {
+    if (!this.cell) return false;
+    const { row, column } = this.cell;
+    return (
+      row < area.row + area.rowSpan &&
+      area.row < row + this.gridRowSpan &&
+      column < area.column + area.columnSpan &&
+      area.column < column + this.gridColumnSpan
+    );
+  }
+  // Measured: a child of a frame made a GRID, not placed yet, reads -1.
   get gridRowAnchorIndex(): number {
-    return this.cell?.row ?? 0;
+    return this.cell?.row ?? -1;
   }
   get gridColumnAnchorIndex(): number {
-    return this.cell?.column ?? 0;
+    return this.cell?.column ?? -1;
   }
   get gridRowSpan(): number {
     return (this.values.gridRowSpan as number | undefined) ?? 1;
   }
   set gridRowSpan(value: number) {
     this.write('gridRowSpan', value);
+    if (this.cell && this.parentRef instanceof Impl)
+      this.takeCells('set_gridRowSpan', this.parentRef, { ...this.cell, rowSpan: value, columnSpan: this.gridColumnSpan });
     this.values.gridRowSpan = value;
   }
   get gridColumnSpan(): number {
@@ -651,13 +695,15 @@ class Impl {
   }
   set gridColumnSpan(value: number) {
     this.write('gridColumnSpan', value);
+    if (this.cell && this.parentRef instanceof Impl)
+      this.takeCells('set_gridColumnSpan', this.parentRef, { ...this.cell, rowSpan: this.gridRowSpan, columnSpan: value });
     this.values.gridColumnSpan = value;
   }
 
   private firstFreeCell(child: Impl): { row: number; column: number } | undefined {
     for (let row = 0; row < this.rowTracks.length; row += 1) {
       for (let column = 0; column < this.columnTracks.length; column += 1) {
-        if (!this.kids.some((kid) => kid !== child && kid.cell?.row === row && kid.cell.column === column)) return { row, column };
+        if (!this.kids.some((kid) => kid !== child && kid.isIn({ row, column, rowSpan: 1, columnSpan: 1 }))) return { row, column };
       }
     }
     return undefined;
@@ -727,8 +773,13 @@ class Impl {
   set paddingLeft(value: number) {
     this.plainSet('paddingLeft', value);
   }
-  get cornerRadius(): number {
-    return this.plainGet('cornerRadius', 0);
+  /** Typed: a field with parts, whose parts differ, reads `figma.mixed`. */
+  private ofParts(field: string): number | symbol {
+    const [first, ...rest] = BY_PARTS[field].map((part) => (this as unknown as Record<string, number>)[part]);
+    return rest.every((part) => part === first) ? first : MIXED;
+  }
+  get cornerRadius(): number | symbol {
+    return this.ofParts('cornerRadius');
   }
   set cornerRadius(value: number) {
     this.plainSet('cornerRadius', value);
@@ -736,25 +787,25 @@ class Impl {
     for (const corner of ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius']) delete this.values[corner];
   }
   get topLeftRadius(): number {
-    return this.plainGet('topLeftRadius', this.cornerRadius);
+    return this.plainGet('topLeftRadius', this.plainGet('cornerRadius', 0));
   }
   set topLeftRadius(value: number) {
     this.plainSet('topLeftRadius', value);
   }
   get topRightRadius(): number {
-    return this.plainGet('topRightRadius', this.cornerRadius);
+    return this.plainGet('topRightRadius', this.plainGet('cornerRadius', 0));
   }
   set topRightRadius(value: number) {
     this.plainSet('topRightRadius', value);
   }
   get bottomRightRadius(): number {
-    return this.plainGet('bottomRightRadius', this.cornerRadius);
+    return this.plainGet('bottomRightRadius', this.plainGet('cornerRadius', 0));
   }
   set bottomRightRadius(value: number) {
     this.plainSet('bottomRightRadius', value);
   }
   get bottomLeftRadius(): number {
-    return this.plainGet('bottomLeftRadius', this.cornerRadius);
+    return this.plainGet('bottomLeftRadius', this.plainGet('cornerRadius', 0));
   }
   set bottomLeftRadius(value: number) {
     this.plainSet('bottomLeftRadius', value);
@@ -875,8 +926,8 @@ class Impl {
   set strokeAlign(value: 'CENTER' | 'INSIDE' | 'OUTSIDE') {
     this.plainSet('strokeAlign', value);
   }
-  get strokeWeight(): number {
-    return this.plainGet('strokeWeight', 1);
+  get strokeWeight(): number | symbol {
+    return this.ofParts('strokeWeight');
   }
   set strokeWeight(value: number) {
     this.write('strokeWeight', value);
@@ -1011,7 +1062,18 @@ class Impl {
   // -- variables -----------------------------------------------------------
 
   get boundVariables(): Record<string, VariableAlias> {
-    return this.bound;
+    // Measured (§14): what is bound inside a paint (a gradient stop) or an effect is listed here too, each variable once.
+    // unmeasured: that `strokes` and `layoutGrids` are listed as `fills` and `effects` are; the typings give all four.
+    const inside: Record<string, VariableAlias[]> = {};
+    for (const list of ['fills', 'strokes', 'effects', 'layoutGrids'] as const) {
+      const ids = new Set<string>();
+      JSON.stringify(this[list], (_key, value) => {
+        if (value?.type === 'VARIABLE_ALIAS') ids.add(value.id);
+        return value;
+      });
+      if (ids.size > 0) inside[list] = [...ids].map((id) => ({ type: 'VARIABLE_ALIAS', id }));
+    }
+    return { ...this.bound, ...inside } as Record<string, VariableAlias>;
   }
 
   setBoundVariable(field: VariableBindableNodeField, variable: Variable | null): void {
@@ -1058,6 +1120,12 @@ class Impl {
 
   get explicitVariableModes(): Record<string, string> {
     return { ...this.modes };
+  }
+
+  // Typed: takes the collection itself.
+  clearExplicitVariableModeForCollection(collection: VariableCollection): void {
+    this.env.record('node.clearExplicitVariableModeForCollection', this.id, collection.id);
+    delete this.modes[collection.id];
   }
 
   setExplicitVariableModeForCollection(collection: VariableCollection | string, modeId: string): void {
@@ -1310,6 +1378,23 @@ class Impl {
     return (this._main?.proxy as unknown as ComponentNode | undefined) ?? null;
   }
 
+  /**
+   * Documented (help centre, *Apply changes to instances*): a change made in an instance outlives another variant only
+   * where the two variants hold that field alike; where they differ, the new one's shows. unmeasured: that the instance's
+   * own layer follows the rule too, as it does in FigCraft (measured 23 December 2026), and what a swap keeps of it.
+   */
+  private takeVariant(from: Impl, to: Impl): void {
+    const held = (main: Impl, field: string): string =>
+      JSON.stringify([(main as unknown as Record<string, unknown>)[field], main.bound[field]?.id]);
+    for (const field of new Set([...Object.keys(this.values), ...Object.keys(this.bound)])) {
+      if (IN_PARENT.test(field) || held(from, field) === held(to, field)) continue;
+      if (field in to.values) this.values[field] = structuredClone(to.values[field]);
+      else delete this.values[field];
+      if (to.bound[field]) this.bound[field] = to.bound[field];
+      else delete this.bound[field];
+    }
+  }
+
   /** What an instance's properties come from: its component, or the set that component is a variant of. */
   private propertyHost(): Impl | undefined {
     const main = this._main;
@@ -1374,6 +1459,7 @@ class Impl {
     if (variant !== this._main._name) {
       const next = host.kids.find((kid) => kid._name === variant);
       if (!next) throw new Error(`in setProperties: the component set has no variant ${variant}`);
+      this.takeVariant(this._main, next);
       this._main = next;
     }
     for (const [key, value] of Object.entries(properties)) {
@@ -1666,10 +1752,11 @@ class Impl {
     for (let n = 2; taken.has(name); n += 1) name = `Slot ${n}`;
     slot.setInitialName(name);
     const property: Property = { id: `${this.env.nextId('')}:0`, name, type: 'SLOT', defaultValue: '', slotNodes: [slot] };
-    host.props.push(property);
     // Measured: slots clip by default.
     slot.values.clipsContent = true;
+    // Before the property is the host's: a call a test makes fail changes nothing.
     this.insertAt(this.kids.length, slot, 'appendChild');
+    host.props.push(property);
     return slot.proxy as unknown as SlotNode;
   }
 

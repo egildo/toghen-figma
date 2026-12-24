@@ -1,9 +1,10 @@
 /**
  * What the Figma-side engine is given, what it plans, and what it reports.
  *
- * These are the contract between the command that prints a script and the engine
- * the script runs, so they are plain JSON and free of any Figma type. The shapes
- * are owned by `reference.md`, *Component files*.
+ * These are the contract between what reads a component file, the engine that builds
+ * it, and what shows its report (the command line and the plugin's screen), so they
+ * are plain JSON and free of any Figma type. The shapes are owned by `reference.md`,
+ * *Component files*.
  */
 
 import type { Component, Layer, Member, Property } from './model.js';
@@ -35,7 +36,9 @@ export interface Pending {
   modes?: { collection: string; mode: string }[];
   /** Variables a plan would remove because their token moved to another collection, by collection and full name: counted as gone. */
   removed?: { collection: string; name: string }[];
-  /** Component sets a file earlier in the same dry run would create, by name: counted as present, their instances' properties and slots unchecked. */
+  /** Variables and styles a plan would give their token's name back, by id: looked for by that name, not by the one a person gave. */
+  renamed?: { id: string; name: string }[];
+  /** Component sets a file earlier in the same dry run would create or change, by name: counted as present, their instances' properties and slots unchecked. */
   components?: string[];
 }
 
@@ -72,7 +75,7 @@ export type Step =
   | { kind: 'CREATE_SET'; component: SetSpec; members: Member[] }
   /** An artboard that does not exist yet: its frame and everything in it, built in one go. */
   | { kind: 'CREATE_ARTBOARD'; member: Member }
-  /** A set of the component's name that Toghen did not make. It is never adopted by name. */
+  /** A set of the component's name that Toghen did not make, or in its own a property of a declared name and another type. Neither is adopted by name. */
   | { kind: 'REFUSE_FOREIGN'; component: string; nodeIds: string[]; message: string }
 
   // Properties, on the set.
@@ -90,6 +93,7 @@ export type Step =
 
   // Layers of a member that exists. `layer` never carries children: they are steps of their own.
   | { kind: 'CREATE_LAYER'; member: string; memberId: string; layer: Layer; parent: string; after?: string }
+  /** `rescue`: where the new kind holds no children, the ids of the outermost layers inside the old one that the file still wants; they wait beside the new layer until their own steps place them. */
   | {
       kind: 'REPLACE_LAYER';
       member: string;
@@ -99,17 +103,28 @@ export type Step =
       parent: string;
       after?: string;
       breaks: string;
+      rescue?: string[];
       strip?: string[];
     }
   | { kind: 'MOVE_LAYER'; member: string; memberId: string; nodeId: string; address: string; parent: string; after?: string }
-  /** Writes `fields`, those of the layer's fields its receipt says to write (`diff.ts`, `patch`), names the layer for the file and stamps it. The root layer is the member itself: `nodeId` is `memberId`. `restamp` names fields Figma already holds the file's value in, though not their receipt's: their receipt is taken again, and nothing is written. */
-  | { kind: 'PATCH_LAYER'; member: string; memberId: string; nodeId: string; layer: Layer; fields: string[]; restamp?: string[] }
+  /** Writes `fields`, those of the layer's fields its receipt says to write (`diff.ts`, `patch`), names the layer for the file and stamps it. The root layer is the member itself: `nodeId` is `memberId`. `restamp` names fields Figma already holds the file's value in, though not their receipt's: their receipt is taken again, and nothing is written. `kept` names those a person changed and the run leaves: a write that would change one gives it back what it had, and its receipt stays. */
+  | {
+      kind: 'PATCH_LAYER';
+      member: string;
+      memberId: string;
+      nodeId: string;
+      layer: Layer;
+      fields: string[];
+      restamp?: string[];
+      kept?: string[];
+    }
   /**
    * An instance whose component the locator now answers with another one (the lock sent its name to another key, or the
    * file names another): swapped with `swapComponent`, one row per instance. `component` is the set or artboard the
    * instance is in; `from` names the component the instance shows now, `fromLibrary` the library it came from (its
    * name as the lock holds its key, or empty when the lock holds it under none; absent: this file); `to` names the one
-   * it will show, and `library` the declared library the locator took it from (absent: this file).
+   * it will show, and `library` the declared library the locator took it from (absent: this file). Its `set` values and
+   * its sizing are written after the swap, but those in `kept`, as in `PATCH_LAYER`.
    */
   | {
       kind: 'SWAP_COMPONENT';
@@ -122,6 +137,7 @@ export type Step =
       fromLibrary?: string;
       to: string;
       library?: string;
+      kept?: string[];
     }
   /** `breaks` is set for an artboard, where a layer the file stopped producing is removed with whatever a person put in it. Where it is not, `message` names the copies it strips. */
   | {

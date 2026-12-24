@@ -296,6 +296,23 @@ describe('toghen-figma sync', () => {
     assert.ok(!mock.variables().some((v) => v.name === 'space/xl'));
   });
 
+  it('a dry run counts a variable a person renamed by the name the sync gives it back, as the real run does', async () => {
+    const mock = fileMock();
+    await firstSync(mock);
+    mock.variables().find((v) => v.name === 'space/sm')!.name = 'mine';
+    for (const flags of [['--dry-run'], []]) {
+      const run = start(
+        ['sync', 'tokens/resolver.json', 'ui/panel.component.kdl', ...flags],
+        files({ 'ui/panel.component.kdl': panel('{space.sm}') }, false),
+      );
+      await pair(run, mock);
+      const result = await run.done;
+      assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+      assert.match(result.stdout, /Variable plan: .* · 1 renames/);
+      assert.match(result.stdout, /Panel(?: \(dry run\))?: 0 steps/, 'the panel is bound to it already');
+    }
+  });
+
   it('a dry run tells the style plan the variables the variable plan would create, so it gives no advice to sync them first', async () => {
     const mock = fileMock();
     // A text style whose size refers to a token that has no variable in the file yet.
@@ -489,7 +506,7 @@ describe('toghen-figma sync', () => {
     assert.equal(stopped.code, 1);
     assert.match(
       stopped.stderr,
-      /ui\/badge\.component\.kdl: was not built: will not change "Badge": 1 step would break instances, and nothing was written/,
+      /ui\/badge\.component\.kdl: was not built: will not change "Badge": 1 step would break instances, and nothing was written; pass --allow-breaking to take it$/m,
     );
     assert.match(stopped.stderr, /the member "Tone=quiet" is gone/);
     assert.equal(mock.writes().length, writes, 'nothing was written');
@@ -504,6 +521,30 @@ describe('toghen-figma sync', () => {
     assert.equal(taken.code, 0, taken.stderr);
     assert.match(taken.stdout, /Badge: .* 1 deleted · 1 breaking/);
     assert.match(taken.stdout, /breaking: .*Tone=quiet/);
+  });
+
+  it("prints a file's warning with the word once, before its place", async () => {
+    const mock = fileMock();
+    const tag = `component Tag
+properties {
+    VARIANT Size small large
+    TEXT Label default="x"
+}
+guard small { is (input)Size small }
+FRAME Tag layoutMode=VERTICAL {
+    when small {
+        TEXT Text characters=(property)Label
+    }
+}
+`;
+    const run = start(['components', 'tag.component.kdl', '--dry-run'], files({ 'tag.component.kdl': tag }, false));
+    await pair(run, mock);
+    const result = await run.done;
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /^ {2}warning: tag\.component\.kdl:4:5 \[Size=large\] TEXT property "Label" is wired to nothing in this member$/m,
+    );
   });
 
   it('lists a member outside any set in a dry run, stops a real run on it, and removes it with --allow-breaking', async () => {
@@ -1761,6 +1802,38 @@ FRAME Stage layoutMode=VERTICAL itemSpacing="{space.sm}" {
       .filter((command) => command.type === 'RUN_COMPONENT')
       .map((command) => (command.payload.options as RunOptions).pending?.components);
     assert.deepEqual(told, [undefined, ['Chip']]);
+  });
+
+  it('a dry run passes where an earlier file changes a set that exists, as the real run does', async () => {
+    const mock = fileMock();
+    const first = start(argv, files(nested, false));
+    await pair(first, mock);
+    assert.equal((await first.done).code, 0);
+    // Chip gains `bold`, and Stage uses it.
+    const bolder = {
+      'ui/stage.component.kdl': stage.replace('Tone=hot', 'Tone=bold'),
+      'ui/chip.component.kdl': chip.replace('hot cold', 'hot cold bold'),
+    };
+    const again = async (...flags: string[]) => {
+      const run = start([...argv, ...flags], files(bolder, false), { pairingFile: first.pairingFile, pairedWaitMs: 5000 });
+      const port = Number((await run.waitFor(/ws:\/\/localhost:(\d+)/))[1]);
+      connectFakePlugin(port, readFileSync(first.pairingFile, 'utf8').trim(), mock);
+      return run.done;
+    };
+
+    const planned = await again('--dry-run');
+    assert.equal(planned.code, 0, `${planned.stdout}\n${planned.stderr}`);
+    assert.deepEqual(planned.stdout.match(/pending: component .*/g), [
+      'pending: component "Chip" (line 3): a file earlier in this run would change it; the properties and slots of instances of "Chip" are checked when it is built',
+    ]);
+    assert.match(planned.stdout, /^Stage \(dry run\): \d+ steps? · 0 would create · 1 would update · 0 would delete/m);
+
+    const real = await again();
+    assert.equal(real.code, 0, `${real.stdout}\n${real.stderr}`);
+    // Nothing changes Chip any more, so nothing is pending.
+    const after = await again('--dry-run');
+    assert.equal(after.code, 0, `${after.stdout}\n${after.stderr}`);
+    assert.doesNotMatch(after.stdout, /pending: component/);
   });
 
   it('a real run of the same typed order builds the nested set first, then the set that nests it', async () => {

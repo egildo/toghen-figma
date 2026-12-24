@@ -28,6 +28,9 @@ export async function LOAD_DOCUMENT({ files, entry, name, overrides, dryRun }: L
       read: async (location) => {
         const text = texts.get(location);
         if (text === undefined) throw new Error('It is not among the files picked.');
+        // Files dropped or chosen from several folders carry their names alone, and reading one of two would lose the other.
+        const versions = new Set(files.filter((file) => file.path === location).map((file) => file.text)).size;
+        if (versions > 1) throw new Error(`${versions} different files picked have that name; choose the folder that holds them instead.`);
         return text;
       },
       ...(name !== undefined ? { name } : {}),

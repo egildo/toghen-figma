@@ -24,10 +24,10 @@ import type {
 } from '../../shared/components/model.js';
 import type { SetSpec, Step } from '../../shared/components/steps.js';
 import type { Resolved } from './resolve.js';
-import { BOUND_BY_PARTS } from '../utils/boundVariables.js';
+import { BOUND_BY_PARTS, boundIdOf } from '../utils/boundVariables.js';
 import { writeField } from './fieldWriter.js';
 import { stampReceipts, type Written } from './receipt.js';
-import { receiptOf, updateStamp, type Identity } from './stamp.js';
+import { receiptOf, stampOn, updateStamp, type Identity } from './stamp.js';
 
 /** The size limits, written after the sizing: `width` and `height` are a resize, written as such. */
 const LIMITS = Object.keys(FIELDS).filter((name) => FIELDS[name].value === 'size' && name !== 'width' && name !== 'height');
@@ -38,6 +38,15 @@ const DIMENSIONS = Object.keys(FIELDS).filter(
   (name) =>
     FIELDS[name].value === 'dimension' && name !== 'strokeWeight' && !BOUND_BY_PARTS.strokeWeight.includes(name) && !(name in TEXT_FIELDS),
 );
+
+/** Whether a layer has had a side's weight from Toghen, and with it its stroke's align. One a run stopped before it wrote has no hash (`stampReceipts`). */
+export const hadSide = (node: SceneNode): boolean => {
+  const receipt = stampOn(node)?.receipt ?? {};
+  return BOUND_BY_PARTS.strokeWeight.some((side) => receipt[side]);
+};
+
+/** Whether a layer has had no weight from Toghen, whole or a side's: a file that then gives only a side means the other sides are none. */
+export const sidesAreNew = (node: SceneNode): boolean => !stampOn(node)?.receipt.strokeWeight && !hadSide(node);
 
 /** The font a new text node starts with, loaded before any text is written. // unmeasured: which font that is; Inter Regular is the usual answer */
 const DEFAULT_FONT: FontName = { family: 'Inter', style: 'Regular' };
@@ -53,6 +62,14 @@ export interface AppliedArtboard {
   /** The addresses of the layers made, the frame's first. */
   created: string[];
   warnings: string[];
+}
+
+/** What an update remembers of the grids it changes, whose children move one at a time. */
+export interface Regrid {
+  /** The layers a step of the run puts in other cells, moves or removes, by id. */
+  leaving: ReadonlySet<string>;
+  /** The tracks each grid is to have in the end, where it has more until then. */
+  tracks: Map<SceneNode, Partial<GridLayoutMixin>>;
 }
 
 /** What building one member needs to remember between its layers. */
@@ -74,8 +91,8 @@ export interface Build {
   warnings: string[];
   /** The layers the run wrote, whose receipts are stamped once its writes are done (`stampReceipts`). */
   written: Written[];
-  /** An artboard run: an instance takes its slot contents. */
-  artboard?: boolean;
+  /** Set for an update. */
+  regrid?: Regrid;
 }
 
 export const nameOf = (key: string): string => key.split('#')[0];
@@ -95,17 +112,99 @@ function literal(value: FieldValue | undefined): number | undefined {
   return scalar && scalar.kind === 'literal' && typeof scalar.value === 'number' ? scalar.value : undefined;
 }
 
-function setTracks(node: SceneNode, field: 'gridRowSizes' | 'gridColumnSizes', tracks: Track[]): void {
+function setTracks(build: Build, node: SceneNode, field: 'gridRowSizes' | 'gridColumnSizes', tracks: Track[]): void {
   // The typings: a grid's tracks are objects whose type and value are set through the frame's own
   // list, after its count is set. // unmeasured: whether assigning the whole array is also accepted
   const grid = node as unknown as GridLayoutMixin;
-  if (field === 'gridRowSizes') grid.gridRowCount = tracks.length;
-  else grid.gridColumnCount = tracks.length;
+  const count = field === 'gridRowSizes' ? 'gridRowCount' : 'gridColumnCount';
+  if (build.regrid && tracks.length < grid[count])
+    build.regrid.tracks.set(node, { ...build.regrid.tracks.get(node), [count]: tracks.length });
+  else grid[count] = tracks.length;
   tracks.forEach((track, index) => {
     const target = grid[field][index];
     target.type = track.type;
     if (track.value !== undefined) target.value = track.value;
   });
+}
+
+export type GridChild = SceneNode & GridChildrenMixin;
+
+/** The cells a grid child is in, or is to be in; a child that has none yet reads -1 (measured). */
+export const cellsOf = (child: GridChild): Required<GridPlacement> => ({
+  row: child.gridRowAnchorIndex,
+  column: child.gridColumnAnchorIndex,
+  rowSpan: child.gridRowSpan,
+  columnSpan: child.gridColumnSpan,
+});
+
+/** Whether two children of a grid share a cell. */
+export const meets = (one: Required<GridPlacement>, other: Required<GridPlacement>): boolean =>
+  one.row < other.row + other.rowSpan &&
+  other.row < one.row + one.rowSpan &&
+  one.column < other.column + other.columnSpan &&
+  other.column < one.column + one.columnSpan;
+
+/** Remembers the tracks a grid has, or is to have, before a child may give it more: Figma gives a grid the rows its children need (typed). */
+export function keepTracks(regrid: Regrid, node: SceneNode): void {
+  const { layoutMode, gridRowCount, gridColumnCount } = node as FrameNode;
+  if (layoutMode === 'GRID') regrid.tracks.set(node, { gridRowCount, gridColumnCount, ...regrid.tracks.get(node) });
+}
+
+/** Removes the tracks the run's grids have only until every child has its cell. With `failed`, one that cannot go yet is the next run's to remove. */
+export function removeTracks({ tracks }: Regrid, failed = false): void {
+  for (const [grid, counts] of tracks) {
+    tracks.delete(grid);
+    if (grid.removed) continue;
+    try {
+      for (const count of ['gridRowCount', 'gridColumnCount'] as const) {
+        const kept = counts[count];
+        if (kept !== undefined && kept !== (grid as FrameNode)[count]) (grid as FrameNode)[count] = kept;
+      }
+    } catch (error) {
+      if (!failed) throw error;
+      updateStamp(grid, { receipt: { ...stampOn(grid)?.receipt, gridRowSizes: '', gridColumnSizes: '' } });
+    }
+  }
+}
+
+/**
+ * Puts a grid's child in its cells. The typings: Figma refuses a cell another child is in, and a span that reaches past the
+ * grid or over another child. So a child moves as one cell and takes its spans there, and one of Toghen's in its way that
+ * the run has yet to move or remove waits in a free cell, in a track of its own where the grid is full.
+ */
+export function placeInCells({ regrid }: Build, node: SceneNode, { row, column, rowSpan = 1, columnSpan = 1 }: GridPlacement): void {
+  const child = node as GridChild;
+  const grid = node.parent as FrameNode;
+  const wanted = { row, column, rowSpan, columnSpan };
+  const single = (one: GridChild): void => {
+    if (one.gridRowSpan !== 1) one.gridRowSpan = 1;
+    if (one.gridColumnSpan !== 1) one.gridColumnSpan = 1;
+  };
+  const freeCell = (): Required<GridPlacement> | undefined => {
+    for (let r = 0; r < grid.gridRowCount; r++)
+      for (let c = 0; c < grid.gridColumnCount; c++) {
+        const cell = { row: r, column: c, rowSpan: 1, columnSpan: 1 };
+        if (!meets(cell, wanted) && !grid.children.some((other) => meets(cell, cellsOf(other as GridChild)))) return cell;
+      }
+    return undefined;
+  };
+  single(child);
+  for (const other of regrid ? (grid.children as readonly GridChild[]) : []) {
+    if (other === child || !regrid!.leaving.has(other.id) || !meets(wanted, cellsOf(other))) continue;
+    // Not where the file or a person put it, should the run stop before its own step.
+    updateStamp(other, { receipt: { ...stampOn(other)?.receipt, grid: '' } });
+    single(other);
+    if (!freeCell()) {
+      // A new track is FLEX, which an axis that hugs does not take (measured). // unmeasured: a grid that hugs both
+      keepTracks(regrid!, grid);
+      grid[grid.layoutSizingVertical === 'HUG' ? 'gridColumnCount' : 'gridRowCount'] += 1;
+    }
+    const free = freeCell()!;
+    other.setGridChildPosition(free.row, free.column);
+  }
+  child.setGridChildPosition(row, column);
+  if (rowSpan !== 1) child.gridRowSpan = rowSpan;
+  if (columnSpan !== 1) child.gridColumnSpan = columnSpan;
 }
 
 function componentOf(build: Build, value: Value | undefined, address: string): ComponentNode {
@@ -132,15 +231,23 @@ function createSlot(build: Build, address: string): SlotNode {
     .filter(([key, definition]) => definition.type === 'SLOT' && !before.has(key))
     .map(([key]) => key);
 
-  slot.name = address;
+  try {
+    slot.name = address;
 
-  // unmeasured: whether renaming the slot renames its property. If it did not, the property still
-  // carries the name it was made with, and a slot shared across members by name would not be shared.
-  const definitions = build.host.componentPropertyDefinitions;
-  const named = Object.entries(definitions).some(([key, definition]) => definition.type === 'SLOT' && nameOf(key) === address);
-  if (!named) {
-    if (added.length !== 1) throw new Error(`cannot tell which component property is the slot "${address}"`);
-    build.host.editComponentProperty(added[0], { name: address });
+    // unmeasured: whether renaming the slot renames its property. If it did not, the property still
+    // carries the name it was made with, and a slot shared across members by name would not be shared.
+    const definitions = build.host.componentPropertyDefinitions;
+    const named = Object.entries(definitions).some(([key, definition]) => definition.type === 'SLOT' && nameOf(key) === address);
+    if (!named) {
+      if (added.length !== 1) throw new Error(`cannot tell which component property is the slot "${address}"`);
+      build.host.editComponentProperty(added[0], { name: address });
+    }
+  } catch (error) {
+    // It is in its member already, where no later run would know it for Toghen's.
+    slot.remove();
+    // unmeasured: whether the property goes with its slot
+    for (const key of added) if (key in build.host.componentPropertyDefinitions) build.host.deleteComponentProperty(key);
+    throw error;
   }
   return slot;
 }
@@ -172,23 +279,39 @@ export function registerSlots(layers: Map<string, SceneNode>, address: string, i
 }
 
 /**
- * Stamps a node the run has just made with what it is, before its fields are set, so a step that fails partway leaves a
- * layer the next run finds. Its receipt follows once the run's writes are done: every field it declares is written.
+ * Stamps a node the run has just made with what it is. Its receipt follows once the run's writes are done: every field it
+ * declares is written.
  */
 export function stampNew(build: Build, node: SceneNode, layer: Layer, is: Identity = {}): void {
   updateStamp(node, { is: { ...is, address: layer.address }, receipt: {} });
   build.written.push({ node, layer });
 }
 
-/** The set's receipt: for each property Toghen added, what Figma reports for its definition. */
-export function stampSet(set: ComponentSetNode, spec: SetSpec): void {
+/** The names of a set's properties but its axes. */
+const propertyNames = (set: ComponentSetNode): string[] =>
+  Object.entries(set.componentPropertyDefinitions)
+    .filter(([, { type }]) => type !== 'VARIANT')
+    .map(([key]) => nameOf(key));
+
+/** The set's receipt: for each property Toghen added, so none in `foreign`, what Figma reports for its definition. */
+export function stampSet(set: ComponentSetNode, spec: SetSpec, foreign: readonly string[] = []): void {
   const definitions = set.componentPropertyDefinitions;
   const reported: Record<string, unknown> = {};
   for (const property of spec.properties) {
-    if (property.type !== 'VARIANT')
+    if (property.type !== 'VARIANT' && !foreign.includes(property.name))
       reported[property.name] = definitions[findKey(definitions, property.type, property.name) ?? ''] ?? null;
   }
-  updateStamp(set, { is: { component: spec.name }, receipt: receiptOf(reported) });
+  const receipt = receiptOf(reported);
+  // One the file dropped is still Toghen's where the run stopped before it was deleted.
+  const held = stampOn(set)?.receipt ?? {};
+  for (const name of propertyNames(set)) if (name in held && !(name in receipt)) receipt[name] = held[name];
+  updateStamp(set, { is: { component: spec.name }, receipt });
+}
+
+/** The properties a set holds that its receipt does not list, by name: a person's, which stay theirs whatever the file declares. */
+export function foreignIn(set: ComponentSetNode): string[] {
+  const ours = stampOn(set)?.receipt ?? {};
+  return propertyNames(set).filter((name) => !(name in ours));
 }
 
 /**
@@ -205,7 +328,6 @@ export async function applyInstanceProperties(build: Build, node: SceneNode, lay
   const instance = node as InstanceNode;
   const present = instance.componentProperties;
   const next: Record<string, string | boolean | VariableAlias> = {};
-  let text = false;
   for (const [name, entry] of set) {
     const key = Object.keys(present).find((candidate) => nameOf(candidate) === name);
     if (key === undefined) throw new Error(`INSTANCE "${layer.address}" has no property "${name}"`);
@@ -216,9 +338,13 @@ export async function applyInstanceProperties(build: Build, node: SceneNode, lay
     else if (typeof value === 'object') next[key] = build.resolved.component({ key: value.key }).id;
     else if (present[key].type === 'INSTANCE_SWAP') next[key] = build.resolved.component({ name: String(value) }).id;
     else next[key] = value;
-    text = text || present[key].type === 'TEXT';
   }
-  if (text) {
+  await setInstanceProperties(instance, next);
+}
+
+async function setInstanceProperties(instance: InstanceNode, next: Record<string, string | boolean | VariableAlias>): Promise<void> {
+  const present = instance.componentProperties;
+  if (Object.keys(next).some((key) => present[key].type === 'TEXT')) {
     // A text that follows a property is written through the instance, so its font has to be loaded first. // unmeasured: that this is needed
     const loadFonts = async (parent: BaseNode): Promise<void> => {
       if (!('children' in parent)) return;
@@ -257,42 +383,58 @@ export function createNode(build: Build, layer: Layer): SceneNode & ChildrenMixi
  * to sit in.
  *
  * With `only`, a layer that exists has just those of its fields written (`withResets` says which those are), and
- * what a new node is given beyond its fields (a cleared fill or stroke, no stroke weight) is not given again.
+ * what a new node is given beyond its fields (a cleared fill or stroke, no stroke weight) is not given again. `kept` are
+ * the fields a person changed that the run leaves (`holdKept`).
  */
-export async function applyFields(build: Build, node: SceneNode, layer: Layer, root: boolean, only?: ReadonlySet<string>): Promise<void> {
+export async function applyFields(
+  build: Build,
+  node: SceneNode,
+  layer: Layer,
+  root: boolean,
+  only?: ReadonlySet<string>,
+  kept: readonly string[] = [],
+): Promise<void> {
   const f = layer.fields;
   const has = (name: string): boolean => name in f && (!only || only.has(name));
   const target = node as unknown as Record<string, unknown>;
   const container = layer.kind === 'FRAME' || layer.kind === 'SLOT';
-  const references: { visible?: string; characters?: string; mainComponent?: string } = {};
-  // A `(literal)` on a wirable field takes it off its property, which a layer built before may still be wired to.
+  // The references are written as one: a field the run does not write keeps the one the node holds, a person's included.
+  const wired: { visible?: string; characters?: string; mainComponent?: string } = only ? { ...node.componentPropertyReferences } : {};
+  const wires: typeof wired = {};
   let unwire = false;
-  // The references are written as one, so each is read from the file whichever of them is written.
   for (const [field, reference] of [
     ['visible', 'visible'],
     ['characters', 'characters'],
     ['component', 'mainComponent'],
   ] as const) {
-    const value = f[field] as Value | undefined;
-    if (value?.kind === 'property') references[reference] = build.keys.get(value.name);
-    else if (value?.kind === 'literal') unwire = true;
-    // A token takes a layer built before off its property too; a new layer, the root and an artboard's have none.
-    else if (value?.kind === 'token' && only && !root && !build.artboard) unwire = true;
+    if (!has(field)) continue;
+    const value = f[field] as Value;
+    const key = value.kind === 'property' ? build.keys.get(value.name) : undefined;
+    if (wired[reference] === key) continue;
+    if (wired[reference] !== undefined) unwire = true;
+    delete wired[reference];
+    if (key !== undefined) wires[reference] = key;
+  }
+  // Off its property before the field is written: FigCraft passes a value written to a wired layer on to the property,
+  // and to every layer wired to it. // unmeasured: whether Figma does
+  if (unwire) node.componentPropertyReferences = { ...wired };
+
+  // And off its variable, where the file no longer names one. // unmeasured: whether a value written does that by itself,
+  // as it does for a line height. A corner or a side that takes its whole's variable is let go where it is written.
+  const bound = (node as unknown as { boundVariables?: Record<string, unknown> }).boundVariables ?? {};
+  for (const field of only ?? []) {
+    if (FIELDS[field]?.token?.bind?.call !== 'field' || (f[field] as Value).kind === 'token') continue;
+    if (boundIdOf(bound, field) !== undefined) node.setBoundVariable(field as VariableBindableNodeField, null);
   }
 
   // Layout first: everything below depends on what kind of layout the node has.
   if (has('layoutMode')) target.layoutMode = plain(f.layoutMode);
   if (plain(f.layoutMode) === 'GRID') {
     // Tracks before the children are placed, and the children are placed as they are appended.
-    if (has('gridRowSizes')) setTracks(node, 'gridRowSizes', f.gridRowSizes as Track[]);
-    if (has('gridColumnSizes')) setTracks(node, 'gridColumnSizes', f.gridColumnSizes as Track[]);
+    if (has('gridRowSizes')) setTracks(build, node, 'gridRowSizes', f.gridRowSizes as Track[]);
+    if (has('gridColumnSizes')) setTracks(build, node, 'gridColumnSizes', f.gridColumnSizes as Track[]);
   }
-  if (has('grid')) {
-    const cell = f.grid as GridPlacement;
-    (node as unknown as GridChildrenMixin).setGridChildPosition(cell.row, cell.column);
-    if (cell.rowSpan !== undefined) (node as unknown as GridChildrenMixin).gridRowSpan = cell.rowSpan;
-    if (cell.columnSpan !== undefined) (node as unknown as GridChildrenMixin).gridColumnSpan = cell.columnSpan;
-  }
+  if (has('grid')) placeInCells(build, node, f.grid as GridPlacement);
 
   // Wrap, a grid child's alignment, and position. Measured: WRAP throws on a frame with no layout (§14), so it follows
   // layoutMode; counterAxisSpacing, a dimension, follows it below. A grid child is aligned once it has its cell. An
@@ -326,19 +468,22 @@ export async function applyFields(build: Build, node: SceneNode, layer: Layer, r
   }
 
   // Measured: resize() resets hug sizing, so it comes before any HUG; and an empty hugging frame stays
-  // 100 tall until resized, so one with a minimum is resized to it and then set back to HUG.
+  // 100 tall until resized, so one with a minimum is resized to it and then set back to HUG: when it starts to hug, and
+  // when the minimum changes while it does.
   const width = literal(has('width') ? f.width : undefined);
   const height = literal(has('height') ? f.height : undefined);
   let nextWidth = width ?? node.width;
   let nextHeight = height ?? node.height;
   if (container && layer.children.length === 0) {
-    if (width === undefined && plain(f.layoutSizingHorizontal) === 'HUG') nextWidth = literal(f.minWidth) ?? nextWidth;
-    if (height === undefined && plain(f.layoutSizingVertical) === 'HUG') nextHeight = literal(f.minHeight) ?? nextHeight;
+    const hugs = (sizing: string, min: string): boolean =>
+      plain(f[sizing]) === 'HUG' && (has(sizing) || (has(min) && target[sizing] === 'HUG'));
+    if (width === undefined && hugs('layoutSizingHorizontal', 'minWidth')) nextWidth = literal(f.minWidth) ?? nextWidth;
+    if (height === undefined && hugs('layoutSizingVertical', 'minHeight')) nextHeight = literal(f.minHeight) ?? nextHeight;
   }
   const resized = nextWidth !== node.width || nextHeight !== node.height;
   if (resized) (node as LayoutMixin).resize(nextWidth, nextHeight);
   // A resize resets hug sizing, so after one the sizing the file declares is written again.
-  const sizing = (name: string): boolean => has(name) || (resized && name in f);
+  const sizing = (name: string): boolean => has(name) || (resized && name in f && !kept.includes(name));
 
   // Measured: FILL and HUG throw on a node with no auto-layout parent, which is why the node was appended first.
   if (sizing('layoutSizingHorizontal')) target.layoutSizingHorizontal = plain(f.layoutSizingHorizontal);
@@ -373,17 +518,19 @@ export async function applyFields(build: Build, node: SceneNode, layer: Layer, r
 
   // Measured: per-side stroke weights take strokeAlign INSIDE, and strokeWeight is set before them. Neither the align
   // nor the zero weight below is a field: they are steps that go with writing a side (specs, *Drawing fields*), kept so a
-  // set built before draws as it did. A declared `strokeAlign`, a field, is written after the sides.
+  // set built before draws as it did. A declared `strokeAlign`, a field, is written after the sides; where the file
+  // declares none, a layer that had a side's weight already keeps the align it has, which a person may have changed.
   const sides = BOUND_BY_PARTS.strokeWeight;
   const anySide = sides.some(has);
+  const align = only && hadSide(node) ? target.strokeAlign : 'INSIDE';
   if (anySide) target.strokeAlign = 'INSIDE';
   if (has('strokeWeight')) await writeField(build, node, layer, 'strokeWeight');
-  // A file that gives only a side means the other sides are none.
-  else if (!only && anySide) target.strokeWeight = 0;
+  else if (anySide && sidesAreNew(node)) target.strokeWeight = 0;
   for (const side of sides) if (has(side)) await writeField(build, node, layer, side);
   // A declared strokeAlign wins over the INSIDE above: written after the sides, and again whenever a side is, so a side
   // patched alone does not leave it INSIDE. // unmeasured: whether Figma keeps per-side weights at OUTSIDE or CENTER
   if (has('strokeAlign') || (anySide && 'strokeAlign' in f)) target.strokeAlign = plain(f.strokeAlign);
+  else if (anySide && align !== 'INSIDE') target.strokeAlign = align;
 
   // Measured: slots clip by default; the file says so whenever it wants otherwise, and a declared value is always written.
   if (has('clipsContent')) target.clipsContent = plain(f.clipsContent);
@@ -399,34 +546,110 @@ export async function applyFields(build: Build, node: SceneNode, layer: Layer, r
   }
 
   // Pins are applied before the members are combined: a pin set later would have to be set on each member of the set.
+  const pinned = new Set<string>();
   for (const [collection, mode] of Object.entries(has('modes') ? (f.modes as Record<string, string>) : {})) {
     const pin = build.resolved.mode(collection, mode);
     // `resolve` refuses a library collection's pin in Figma, where it is not measured.
     if (pin.library) throw new Error(`modes ${collection}=${mode}: a library collection's mode is not measured in Figma yet`);
     node.setExplicitVariableModeForCollection(pin.collection, pin.modeId);
+    pinned.add(pin.collection.id);
+  }
+  // A pin the file no longer has goes. One a person added is not among them: it makes the field drift, which is not written.
+  for (const id of only && has('modes') ? Object.keys(node.explicitVariableModes) : []) {
+    const collection = pinned.has(id) ? null : await figma.variables.getVariableCollectionByIdAsync(id);
+    if (collection) node.clearExplicitVariableModeForCollection(collection);
   }
 
-  if ((!only || ['visible', 'characters', 'component'].some(has)) && (unwire || Object.keys(references).length > 0)) {
+  if (Object.keys(wires).length > 0) {
     const assign = (): void => {
-      node.componentPropertyReferences = references;
+      node.componentPropertyReferences = { ...wired, ...wires };
     };
     if (build.deferred) build.deferred.push(assign);
     else assign();
   }
 }
 
-/** What writing `fields` of a layer comes to: `cornerRadius` sets every corner and `strokeWeight` every side, so those the file declares are written again after it. */
-export function withResets(layer: Layer, fields: string[]): Set<string> {
+/**
+ * What writing `fields` of a layer comes to: `cornerRadius` sets every corner and `strokeWeight` every side, so those the
+ * file declares are written again after it, but the fields in `kept`, which a person changed.
+ */
+export function withResets(layer: Layer, fields: string[], kept: readonly string[] = []): Set<string> {
   const out = new Set(fields);
   for (const [field, after] of Object.entries(BOUND_BY_PARTS)) {
     if (out.has(field)) for (const other of after) if (other in layer.fields) out.add(other);
   }
   // New characters take the text fields the file declares again. unmeasured: whether a whole-text binding survives new characters
   if (out.has('characters')) for (const field of Object.keys(TEXT_FIELDS)) if (field in layer.fields) out.add(field);
-  // An instance's properties may switch its variant, and with it its size: the sizing the file declares is written again.
-  if (layer.kind === 'INSTANCE' && fields.some((field) => field.startsWith('set ')))
-    for (const field of SIZING) if (field in layer.fields) out.add(field);
+  // An instance's properties may switch its variant, which brings its own size and its own of each field the two variants
+  // hold differently, as another component may (measured in FigCraft 23 December 2026, 0.20.0 and 0.21.0): the fields the
+  // file declares are written again.
+  if (layer.kind === 'INSTANCE' && fields.some((field) => field === 'component' || field.startsWith('set ')))
+    for (const field of Object.keys(layer.fields)) if (field !== 'component' && field !== 'set') out.add(field);
+  for (const field of kept) out.delete(field);
   return out;
+}
+
+const AXES = { width: 'layoutSizingHorizontal', height: 'layoutSizingVertical' };
+/** The fields another field's write may change, a size after its axis's sizing, which it needs fixed. */
+const DISTURBED = [...[...SIZING].reverse(), ...BOUND_BY_PARTS.cornerRadius, ...BOUND_BY_PARTS.strokeWeight, 'strokeAlign'];
+/** What else an instance takes from the variant it shows. */
+const FROM_VARIANT = ['visible', 'opacity', 'blendMode', 'effects', 'layoutGrids'];
+
+/**
+ * Reads the fields a person changed that a run keeps (`kept`) and its writes may change all the same, with the size of an
+ * axis that person fixed, and returns what gives each back as it was, by its variable or its value.
+ */
+export function holdKept(node: SceneNode, kept: readonly string[]): () => Promise<void> {
+  const target = node as unknown as Record<string, unknown> & { boundVariables?: Record<string, unknown> };
+  const boundTo = (field: string) => boundIdOf(target.boundVariables ?? {}, field);
+  const fixed = (size: string): boolean => size in AXES && target[AXES[size as keyof typeof AXES]] === 'FIXED';
+  // Wired, `visible` follows its property whatever the variant.
+  const wired = node.type === 'INSTANCE' && node.componentPropertyReferences?.visible !== undefined;
+  const taken = node.type === 'INSTANCE' ? FROM_VARIANT.filter((field) => field !== 'visible' || !wired) : [];
+  const held = [...DISTURBED, ...taken]
+    .filter((field) => kept.includes(field) || (fixed(field) && kept.includes(AXES[field as keyof typeof AXES])))
+    .map((field) => ({ field, value: target[field], variable: boundTo(field) }));
+  // An instance's properties go by name, since another component has keys of its own.
+  const properties = () => {
+    const bound = (target.boundVariables?.componentProperties ?? {}) as Record<string, VariableAlias | undefined>;
+    return Object.entries(node.type === 'INSTANCE' ? node.componentProperties : {})
+      .filter(([key]) => kept.includes(`set ${nameOf(key)}`))
+      .map(([key, { type, value }]) => ({ key, type, value: bound[key] ?? value }));
+  };
+  const set = properties();
+  return async () => {
+    for (const { key, type, value } of set) {
+      const now = properties().find((property) => nameOf(property.key) === nameOf(key) && property.type === type);
+      if (!now || JSON.stringify(now.value) === JSON.stringify(value)) continue;
+      try {
+        await setInstanceProperties(node as InstanceNode, { [now.key]: value });
+      } catch (_noSuchVariant) {
+        // The new component has no such variant, and shows its own.
+      }
+    }
+    for (const { field, value, variable } of held) {
+      if (JSON.stringify(target[field]) === JSON.stringify(value) && boundTo(field) === variable) continue;
+      const own = variable ? await figma.variables.getVariableByIdAsync(variable) : null;
+      if (own || boundTo(field) !== undefined) node.setBoundVariable(field as VariableBindableNodeField, own);
+      if (own) continue;
+      if (BOUND_BY_PARTS.strokeWeight.includes(field)) {
+        // A side is written while the stroke is inside, as `applyFields` does.
+        const align = target.strokeAlign;
+        target.strokeAlign = 'INSIDE';
+        target[field] = value;
+        target.strokeAlign = align;
+      } else if (!(field in AXES)) target[field] = value;
+      else if (fixed(field)) {
+        // A resize resets the hug sizing of both axes.
+        const sizing = Object.values(AXES).map((axis) => [axis, target[axis]] as const);
+        (node as LayoutMixin).resize(
+          field === 'width' ? (value as number) : node.width,
+          field === 'height' ? (value as number) : node.height,
+        );
+        for (const [axis, was] of sizing) if (target[axis] !== was) target[axis] = was;
+      }
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -703,6 +926,5 @@ export function artboardBuild(frame: FrameNode, name: string, resolved: Resolved
     defaults: new Map(),
     warnings,
     written,
-    artboard: true,
   };
 }

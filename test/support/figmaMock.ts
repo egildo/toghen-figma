@@ -46,11 +46,12 @@ export const modeCapMessage = (cap: number) => `in addMode: Limited to ${cap} mo
 
 const FILL_SCOPES: VariableScope[] = ['FRAME_FILL', 'SHAPE_FILL', 'TEXT_FILL'];
 
-/** The scopes each kind of variable takes: measured for FLOAT and COLOR on 2026-10-16 (a fill on a FLOAT, OPACITY on a COLOR, are refused; COLOR_OPACITY is taken by a FLOAT). */
+/** The scopes each kind of variable takes: measured for FLOAT and COLOR on 2026-10-16 (a fill on a FLOAT, OPACITY on a COLOR, are refused; COLOR_OPACITY is taken by a FLOAT). TEXT_CONTENT on a FLOAT is documented, not measured. */
 const SCOPES_OF_TYPE: Partial<Record<VariableResolvedDataType, VariableScope[]>> = {
   COLOR: ['ALL_SCOPES', 'ALL_FILLS', ...FILL_SCOPES, 'STROKE_COLOR', 'EFFECT_COLOR'],
   FLOAT: [
     'ALL_SCOPES',
+    'TEXT_CONTENT',
     'CORNER_RADIUS',
     'WIDTH_HEIGHT',
     'GAP',
@@ -152,7 +153,7 @@ export interface MockLibrary {
   name: string;
   /** False: nothing of it imports, and it is not listed (§15). */
   published?: boolean;
-  /** False: not listed by `figma.teamLibrary`, though its keys import (unmeasured). */
+  /** False: not listed by `figma.teamLibrary`, though its keys import (§15). */
   enabled?: boolean;
   /** One mode each, `default`. */
   collections?: {
@@ -448,10 +449,11 @@ class FigmaMockBuilder {
   // -- Libraries (the lock) -------------------------------------------------
   //
   // Measured (measured behaviour §15): an unpublished key does not import, even in its own file, and fails with the
-  // message a key that never existed gives; `getPublishStatusAsync()` answers locally, `UNPUBLISHED`.
+  // message a key that never existed gives; `getPublishStatusAsync()` answers locally, `UNPUBLISHED`. A key imports from
+  // a library published but not enabled in the file.
   // unmeasured (§15): what a listed collection and variable look like beyond the typings (here, exactly the typed
-  // fields); whether a variable imports from a library published but not enabled in the file (here it does); whether a key survives a republish (here a
-  // key is fixed); what a library's imported style reads as its publish status (here `CURRENT`).
+  // fields); whether a key survives a republish (here a key is fixed); what a library's imported style reads as its
+  // publish status (here `CURRENT`).
 
   // The library file's own side, which the command line reads (`LIBRARY_KEYS`): its publish statuses, and its key.
   // unmeasured (§15 and §7): a status other than `UNPUBLISHED`, which needs a published library; and `figma.fileKey`
@@ -913,6 +915,7 @@ class FigmaMockBuilder {
     return partialApi<PageNode>(`page(${page.name})`, {
       id: page.id,
       type: 'PAGE',
+      parent: null as unknown as PageNode['parent'], // the document, which nothing here asks for
       name: page.name,
       appendChild: (child: SceneNode) => self.scene!.appendToPage(page, child),
       findAllWithCriteria: ((criteria: { types?: string[]; sharedPluginData?: { namespace: string; keys?: string[] } }) => {

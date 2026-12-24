@@ -11,7 +11,7 @@
  * write, a dry run included.
  */
 
-import { renameAxis, slotKey } from '../shared/components/diff.js';
+import { bare, keyName, placed, renameAxis, slotKey } from '../shared/components/diff.js';
 import { FIELDS } from '../shared/components/fields.js';
 import type {
   ComponentRef,
@@ -26,14 +26,26 @@ import type {
   Value,
 } from '../shared/components/model.js';
 import type { Desired, SetSpec, Step } from '../shared/components/steps.js';
-import { placeMembers, slotNodesOf, stampSet, withResets, type Applied, type AppliedArtboard } from '../main/components/apply.js';
-import { alphaOf, effectsOf, gradientPaint, layoutGridOf, literalBlur, withAlias } from '../main/components/fieldWriter.js';
+import { sizesItself } from '../shared/components/validate.js';
+import { boundIdOf } from '../main/utils/boundVariables.js';
+import {
+  foreignIn,
+  hadSide,
+  placeMembers,
+  sidesAreNew,
+  slotNodesOf,
+  stampSet,
+  withResets,
+  type Applied,
+  type AppliedArtboard,
+} from '../main/components/apply.js';
+import { effectsOf, gradientPaint, layoutGridOf, literalBlur, plannedValueLines, withAlias } from '../main/components/fieldWriter.js';
 import { stampReceipts, type Written } from '../main/components/receipt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
 import { stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
-import type { Updated } from '../main/components/update.js';
-import { UNREPORTED_KEY, type Scene, type Unreported } from './figcraftScene.js';
+import { keepsChildren, orStampWhatItWrote, variantFor, type Updated } from '../main/components/update.js';
+import { reportedBy, UNREPORTED_KEY, type FcNode, type Scene, type Unreported } from './figcraftScene.js';
 import { effectsValue, paintsValue, type Step as Command } from './figcraftFile.js';
 import { splitKey } from './figcraftLibrary.js';
 
@@ -76,7 +88,7 @@ const PLAIN: Record<string, [string, (value: unknown) => unknown]> = {
   clipsContent: ['clip', (value) => value],
   textAutoResize: ['textAutoResize', camel],
   textAlignHorizontal: ['textAlign', lower],
-  textAlignVertical: ['textAlignVertical', lower],
+  textAlignVertical: ['textAlignVertical', (value) => (value === 'CENTER' ? 'middle' : lower(value))],
   textCase: ['textCase', camel],
   textDecoration: ['textDecoration', lower],
   visible: ['visible', (value) => value],
@@ -103,19 +115,27 @@ export const CONSTRAINT: Record<'horizontal' | 'vertical', Record<string, string
 };
 
 /**
- * Fields FigCraft takes and does not report (measured 23 October 2026): normal against pass-through, corner smoothing,
- * a line's cap, a text's maximum lines, paragraph spacing and indent, and constraints where FigCraft leaves them out. What
- * Toghen wrote of them is kept beside the stamp, and read back from there wherever FigCraft reports nothing.
+ * Fields FigCraft takes and does not always report (measured 23 October 2026, and again with 0.20.0 and 0.21.0 on 23
+ * December 2026): normal against pass-through, corner smoothing on square corners, constraints where FigCraft leaves them
+ * out, a stroke's fields on a layer with no stroke, and the cell of a grid's child that is hidden or absolute. What
+ * Toghen wrote of them is kept beside the stamp, and read back from there only where FigCraft's silence says nothing.
  */
 export const UNREPORTED_FIELDS = [
   'blendMode',
   'cornerSmoothing',
-  'strokeCap',
-  'maxLines',
-  'paragraphSpacing',
-  'paragraphIndent',
   'constraints',
-  'isExposedInstance',
+  'strokeWeight',
+  'strokeTopWeight',
+  'strokeRightWeight',
+  'strokeBottomWeight',
+  'strokeLeftWeight',
+  'strokeAlign',
+  'strokeJoin',
+  'strokeCap',
+  'dashPattern',
+  'grid',
+  'gridChildHorizontalAlign',
+  'gridChildVerticalAlign',
 ];
 
 /** A dimension: its `node.set` name, and the field `variable.bind` binds. */
@@ -149,6 +169,12 @@ const DIMENSION: Record<string, string> = {
   maxLines: 'maxLines',
 };
 const CORNERS = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
+const SIDES = ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'];
+/** The fields FigCraft keeps as one with their parts: to write one is to write them all. */
+const WHOLES = [
+  ['cornerRadius', ...CORNERS],
+  ['strokeWeight', ...SIDES],
+];
 const TEXT = ['fontFamily', 'fontStyle', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'paragraphIndent'];
 const OTHER = [
   'modes',
@@ -181,13 +207,15 @@ export function refuses(desired: Desired, steps: Step[], _resolved: Resolved): s
   const where = (layer: Layer): string => `"${desired.component.name}" ${layer.address}`;
   const visit = (layer: Layer, fields: readonly string[] = Object.keys(layer.fields), deep = true): void => {
     for (const field of fields) {
-      if (!BUILT.has(field) && !field.startsWith('set ')) out.add(`${where(layer)}: the field ${field} is not built in FigCraft yet`);
-      if (field === 'strokeCap' && (layer.fields.strokeCap as { value?: unknown }).value === 'TRIANGLE_FILLED')
-        out.add(`${where(layer)}: the line cap TRIANGLE_FILLED has no match in FigCraft, whose one triangle is ARROW_EQUILATERAL`);
       if (field === 'textTruncation')
         out.add(
           `${where(layer)}: textTruncation is not built in FigCraft, whose truncation is a text's sizing (textAutoResize "truncate"), not Figma's ending`,
         );
+      else if (!BUILT.has(field) && !field.startsWith('set ')) out.add(`${where(layer)}: the field ${field} is not built in FigCraft yet`);
+      if (field === 'strokeCap' && (layer.fields.strokeCap as { value?: unknown }).value === 'TRIANGLE_FILLED')
+        out.add(`${where(layer)}: the line cap TRIANGLE_FILLED has no match in FigCraft, whose one triangle is ARROW_EQUILATERAL`);
+      if (field === 'textCase' && (layer.fields.textCase as { value?: unknown }).value === 'SMALL_CAPS_FORCED')
+        out.add(`${where(layer)}: the text case SMALL_CAPS_FORCED has no match in FigCraft, whose one small caps is SMALL_CAPS`);
       const named = layer.fields.component as Value;
       if (field === 'component' && named.kind === 'key' && !splitKey(named.key))
         out.add(
@@ -231,15 +259,13 @@ interface Build {
   spec: SetSpec;
   /** Property name to its default, which a wired field shows. */
   defaults: Map<string, string | boolean>;
-  /** Wires to make once the set has its properties: a layer, the field, the property (or none, to unwire). */
-  wires: Array<{ ref: Ref; field: 'visible' | 'characters' | 'mainComponent'; property: string | null }>;
+  /** Wires to make once the set has its properties: a layer, the field, the property. */
+  wires: Array<{ ref: Ref; field: string; property: string }>;
   /** What fills a new instance's slot, made once the instance and its slot layer exist. */
   later: Array<{ instance: Ref; layer: Layer }>;
   /** Frames to make slots, and instances to expose, once they are inside a main component, which FigCraft requires. */
   slots: Array<{ ref: Ref; name: string }>;
   exposes: Array<{ ref: Ref; exposed: boolean }>;
-  /** An artboard's: no layer of it is in a component, so none is wired to a property, nor taken off one. */
-  artboard?: true;
 }
 
 /** A length as FigCraft takes one: pixels as a number, a percentage as `"150%"`, auto as `"auto"`. */
@@ -264,10 +290,16 @@ function paintFor(build: Build, paint: Value): { paint: unknown; binds: Array<[s
     return { paint: paintsValue({ paints: [gradient] })[0], binds };
   }
   const variable = build.resolved.color(paint.path);
-  const alpha = alphaOf(build.resolved, paint.path);
-  // The colour is the variable's once it is bound, which FigCraft paints at once (measured); black stands in until then.
-  return { paint: { type: 'solid', color: '#000000', ...(alpha < 1 ? { opacity: alpha } : {}) }, binds: [['color', variable.id]] };
+  // The colour is the variable's once it is bound, its alpha included, which FigCraft paints at once and in the layer's
+  // mode (measured); black stands in until then. An opacity written beside it would multiply that alpha.
+  return { paint: { type: 'solid', color: '#000000' }, binds: [['color', variable.id]] };
 }
+
+/** A dash pattern's lengths, a token's or the file's own. */
+const dashesOf = (build: Build, dashes: Value[]): unknown =>
+  dashes[0]?.kind === 'token'
+    ? build.resolved.valueOf(dashes[0].path)!.value
+    : dashes.map((dash) => Number((dash as { value: unknown }).value));
 
 /** A grid track as FigCraft takes one: Figma's `FIXED`, `FLEX` and `HUG` are FigCraft's `fixed`, `fill` and `hug`. */
 const trackFor = (track: Track): { sizing: string; value?: number } =>
@@ -288,9 +320,18 @@ function gridFor(grid: LayoutGrid): Record<string, unknown> {
 /**
  * The commands that write a layer's fields, in Figma's order (`applyFields`): layout first, then the text, the size,
  * the dimensions, the paints, the strokes, visibility, modes. With `only`, those fields alone, and nothing a new node
- * is given beyond them.
+ * is given beyond them; `held` is then the layer as the file has it now, and `kept` the fields a person changed that stay.
  */
-function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root: boolean, only?: ReadonlySet<string>): void {
+function fieldCommands(
+  batch: Batch,
+  build: Build,
+  ref: Ref,
+  layer: Layer,
+  root: boolean,
+  only?: ReadonlySet<string>,
+  held?: SceneNode,
+  kept: readonly string[] = [],
+): void {
   const f = layer.fields;
   const has = (name: string): boolean => name in f && (!only || only.has(name));
   const set = (props: Record<string, unknown>): void => void batch.add('node.set', { ids: [ref], props });
@@ -312,13 +353,28 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
     else if (v.kind === 'token') set({ [fc]: build.resolved.valueOf(v.path)!.value });
     else set({ [fc]: plainOf(v) });
   };
-  const wire = (field: 'visible' | 'characters' | 'mainComponent', name: string): void => {
-    const v = f[name] as Value | undefined;
-    if (v?.kind === 'property') {
-      build.wires.push({ ref, field, property: v.name });
-    } else if (!build.artboard && (v?.kind === 'literal' || (v?.kind === 'token' && only && !root)))
-      build.wires.push({ ref, field, property: null });
+  const wire = (name: string): void => {
+    const v = value(name);
+    if (v.kind === 'property') build.wires.push({ ref, field: WIRABLE[name], property: v.name });
   };
+
+  /**
+   * The four corners, or the four sides, as they are to be: a value each, and the variable each follows. One the file
+   * gives neither a value of its own nor `whole`'s, and one a person changed, keep on a layer that exists what they have,
+   * but for the sides of a layer that is given its first.
+   */
+  const partsOf = (whole: string, parts: readonly string[]): Array<{ part: string; value: unknown; variable?: string | null }> =>
+    parts.map((part) => {
+      const from = part in f ? part : whole;
+      if (held && (kept.includes(from) || (!(from in f) && !(whole === 'strokeWeight' && sidesAreNew(held))))) {
+        const read = held as unknown as Record<string, unknown>;
+        return { part, value: read[part], variable: boundIdOf(read.boundVariables as Record<string, unknown>, part) };
+      }
+      const v = f[from] as Value | undefined;
+      // A bound one shows its variable's value once bound; 0 stands in until then.
+      if (v?.kind === 'token') return { part, value: 0, variable: build.resolved.variable(v.path).id };
+      return { part, value: v === undefined ? 0 : Number(plainOf(v)) };
+    });
 
   if (has('layoutMode')) writePlain('layoutMode');
   for (const [name, count, tracks] of [
@@ -340,7 +396,7 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
       const v = value('characters');
       if (v.kind === 'token') bind('characters', build.resolved.variable(v.path).id);
       else set({ characters: v.kind === 'property' ? String(build.defaults.get(v.name)) : String(plainOf(v)) });
-      wire('characters', 'characters');
+      wire('characters');
     }
     for (const name of TEXT) {
       if (!has(name)) continue;
@@ -355,16 +411,23 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
   }
 
   for (const name of ['width', 'height']) if (has(name) && value(name).kind !== 'token') writeDimension(name);
-  // An instance carries its main's bound size, and FigCraft keeps a bound size fixed whatever sizing is set beside it, so
-  // an instance that hugs or fills lets that binding go first; the main keeps it (measured 25 October 2026, 0.10.0).
+  // A text that hugs its width hugs its height too in FigCraft, whatever is written, so where the file gives the height
+  // alone, or HEIGHT, which is a fixed width, the width is fixed first (measured 23 December 2026, 0.20.0 and 0.21.0).
+  const given = (name: string): unknown => has(name) && plainOf(value(name));
+  if (
+    layer.kind === 'TEXT' &&
+    (given('layoutSizingVertical') === 'FIXED' || given('textAutoResize') === 'HEIGHT') &&
+    !('layoutSizingHorizontal' in f) &&
+    (held as TextNode | undefined)?.layoutSizingHorizontal !== 'FILL'
+  )
+    set({ sizingH: 'fixed' });
+  // A size written fixes its axis, so the sizing the file declares is written again after it.
   for (const [name, size] of [
     ['layoutSizingHorizontal', 'width'],
     ['layoutSizingVertical', 'height'],
   ] as const) {
-    if (layer.kind === 'INSTANCE' && has(name) && !(size in f) && ['FILL', 'HUG'].includes(plainOf(value(name)) as string))
-      bind(size, null);
+    if (has(name) || (has(size) && name in f && !kept.includes(name))) writePlain(name);
   }
-  for (const name of ['layoutSizingHorizontal', 'layoutSizingVertical']) if (has(name)) writePlain(name);
   for (const name of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight']) if (has(name)) writeDimension(name);
   for (const name of ['width', 'height']) if (has(name) && value(name).kind === 'token') writeDimension(name);
   if (has('rotation')) writePlain('rotation');
@@ -386,30 +449,16 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
   ])
     if (has(name)) writeDimension(name);
   // A corner the file names beside `cornerRadius` overrides its corner. FigCraft keeps the four as one field: a value
-  // written to it lets every corner's variable go, and a corner bound beside a bound `cornerRadius` does nothing
-  // (measured 23 October 2026). So with any corner of its own, the four are written as one list, then each corner that
-  // follows a token is bound on its own, and `cornerRadius` never is.
+  // written to it lets every corner's variable go, and in 0.10.0 a corner bound beside a bound `cornerRadius` did
+  // nothing (since 0.20.0 it shows; measured 23 December 2026, and on 0.21.0). So with any corner of its own, the four
+  // are written as one list, then each corner that follows a token is bound on its own, and `cornerRadius` never is.
   if (CORNERS.some((name) => name in f)) {
     if (has('cornerRadius') || CORNERS.some(has)) {
-      const cornerValue = (name: string): Value | undefined => (name in f ? value(name) : (f.cornerRadius as Value | undefined));
-      // A bound corner shows its variable's value once bound; 0 stands in until then.
-      set({
-        cornerRadius: CORNERS.map((name) => {
-          const corner = cornerValue(name);
-          return corner === undefined || corner.kind === 'token' ? 0 : Number(plainOf(corner));
-        }),
-      });
-      for (const name of CORNERS) {
-        const corner = cornerValue(name);
-        if (corner?.kind === 'token') bind(name, build.resolved.variable(corner.path).id);
-      }
+      const corners = partsOf('cornerRadius', CORNERS);
+      set({ cornerRadius: corners.map((corner) => corner.value) });
+      for (const { part, variable } of corners) if (variable) bind(part, variable);
     }
-  } else if (has('cornerRadius')) {
-    // Bound over a corner that was bound on its own, `cornerRadius` leaves that corner's variable; a value written first
-    // lets it go (measured 20 December 2026, 0.20.0).
-    if (value('cornerRadius').kind === 'token') set({ cornerRadius: 0 });
-    writeDimension('cornerRadius');
-  }
+  } else if (has('cornerRadius')) writeDimension('cornerRadius');
 
   // A list is written whole, then its parts bound: written after a binding, a value lets it go.
   for (const list of ['fills', 'strokes'] as const) {
@@ -448,47 +497,30 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
   if (!only && !has('fills') && (container || root)) set({ fills: [] });
   if (has('effectStyle')) applyStyle(batch, ref, build.resolved.effectStyle((value('effectStyle') as { path: string }).path).id);
 
-  // Per-side strokes take strokeAlign INSIDE, after the weight (Figma's order, kept so both targets draw alike).
-  const sides = ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'];
-  const anySide = sides.some(has);
-  if (anySide) set({ strokeAlign: 'inside' });
+  // Per-side strokes take strokeAlign INSIDE, after the weight (Figma's order, kept so both targets draw alike). One the
+  // file does not declare, on a layer that had a side's weight already, stays as it is: a person may have changed it.
+  const anySide = SIDES.some(has);
+  const aligns = !kept.includes('strokeAlign') && (!held || 'strokeAlign' in f || !hadSide(held));
+  if (anySide && aligns) set({ strokeAlign: 'inside' });
   // FigCraft keeps the four sides as one field: a side written as a value lets every side's variable go, and the bound
   // `strokeWeight`'s too (measured 23 October 2026, 0.10.0). So with any side of its own, as with the corners, the four
-  // are written as one list, a side the file does not name taking `strokeWeight` (else none), then each side that follows
+  // are written as one list, a side the file does not name taking `strokeWeight` (`partsOf`), then each side that follows
   // a token is bound on its own, and `strokeWeight` never is.
-  if (sides.some((side) => side in f)) {
+  if (SIDES.some((side) => side in f)) {
     if (has('strokeWeight') || anySide) {
-      const sideValue = (side: string): Value | undefined => (side in f ? value(side) : (f.strokeWeight as Value | undefined));
-      const bound = (v: Value | undefined): v is Extract<Value, { kind: 'token' }> =>
-        v?.kind === 'token' && !!FIELDS.strokeWeight?.token?.bind;
-      // A bound side shows its variable's value once bound; 0 stands in until then.
-      set(
-        Object.fromEntries(
-          sides.map((side) => {
-            const v = sideValue(side);
-            return [side, v === undefined || bound(v) ? 0 : plainOf(v)];
-          }),
-        ),
-      );
-      for (const side of sides) {
-        const v = sideValue(side);
-        if (bound(v)) bind(side, build.resolved.variable(v.path).id);
-      }
+      const weights = partsOf('strokeWeight', SIDES);
+      set(Object.fromEntries(weights.map(({ part, value }) => [part, value])));
+      for (const { part, variable } of weights) if (variable) bind(part, variable);
     }
   } else if (has('strokeWeight')) {
-    // Four sides an earlier file drew stay over a `strokeWeight` written or bound after them: the list goes first, and
-    // every side's variable with it (measured 20 December 2026, 0.20.0).
+    // Four sides an earlier file drew stay over a `strokeWeight` written or bound after them: the list goes first
+    // (measured 20 December 2026, 0.20.0).
     set({ strokeSides: null });
     writeDimension('strokeWeight');
   }
-  if (has('strokeAlign') || (anySide && 'strokeAlign' in f)) writePlain('strokeAlign');
+  if (has('strokeAlign') || (anySide && aligns && 'strokeAlign' in f)) writePlain('strokeAlign');
   for (const name of ['strokeJoin', 'strokeCap']) if (has(name)) writePlain(name);
-  if (has('dashPattern')) {
-    const dashes = f.dashPattern as Value[];
-    set({
-      dashes: dashes[0]?.kind === 'token' ? build.resolved.valueOf(dashes[0].path)!.value : dashes.map((dash) => Number(plainOf(dash))),
-    });
-  }
+  if (has('dashPattern')) set({ dashes: dashesOf(build, f.dashPattern as Value[]) });
   if (has('clipsContent')) writePlain('clipsContent');
   if (has('blendMode')) writePlain('blendMode');
   if (has('constraints')) {
@@ -505,9 +537,9 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
     const v = value('visible');
     if (v.kind === 'token') bind('visible', build.resolved.variable(v.path).id);
     else set({ visible: v.kind === 'property' ? Boolean(build.defaults.get(v.name)) : plainOf(v) });
-    wire('visible', 'visible');
+    wire('visible');
   }
-  if (has('component')) wire('mainComponent', 'component');
+  if (has('component')) wire('component');
   if (has('isExposedInstance')) build.exposes.push({ ref, exposed: Boolean(plainOf(value('isExposedInstance'))) });
 
   if (has('modes')) {
@@ -521,10 +553,8 @@ function fieldCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, root:
       } else batch.add('variable.setMode', { ids: [ref], collection: pin.collection.id, mode: pin.modeId });
     }
   }
-  // FigCraft keeps the wiring and the modes but does not report them: what the layer now holds of them, as the file
-  // says, is kept beside the stamp whenever one of them is written, a wiring the file took away included.
-  if (['visible', 'characters', 'component', 'modes', ...UNREPORTED_FIELDS].some(has))
-    set({ pluginData: { [UNREPORTED_KEY]: JSON.stringify(unreportedOf(build, layer)) } });
+  // Whatever is written, for what it may hide: a stroke that goes, a layer no longer shown.
+  if (UNREPORTED_FIELDS.some((name) => name in f)) set({ pluginData: { [UNREPORTED_KEY]: JSON.stringify(unreportedOf(build, layer)) } });
 }
 
 /** A library mode's pin, by its command's params, as the file wrote it: FigCraft's error about the mode names no line. */
@@ -539,47 +569,85 @@ function withPins(error: unknown, commands: readonly Command[]): Error {
     : new Error(`${message}; this batch pinned a library collection's mode at ${wheres.join(', ')}`);
 }
 
-/** A layer's wiring by field, and its pinned modes by collection id, as the file declares them. */
+/** The names FigCraft binds a field under, before any `/`: the first fill's colour may be bound as `fill`. */
+const boundUnder = (name: string): string[] =>
+  WHOLES.find((whole) => whole.includes(name)) ??
+  (name === 'fills' || name === 'strokes' ? [name, name.slice(0, -1)] : [DIMENSION[name] ?? name]);
+
+/**
+ * Lets go what a layer holds and a write of these fields would leave (measured 23 December 2026, 0.20.0 and 0.21.0): a
+ * variable stays bound when the value written is the one it shows, and any bound under `effects` or `layoutGrids` stays
+ * when the list is written, for an effect the list no longer has too; a mode pinned to one collection stays beside the
+ * mode of another; a bound size stays fixed whatever sizing is written beside it. `held` is the layer as FigCraft reports
+ * it, none for one made here. An instance shows its component's variables, and another variant's once it changes, so those
+ * are let go on it too, and the component keeps them.
+ */
+function letGo(batch: Batch, build: Build, ref: Ref, layer: Layer, held?: FcNode, only?: ReadonlySet<string>): void {
+  const has = (name: string): boolean => name in layer.fields && (!only || only.has(name));
+  if (has('modes'))
+    for (const collection of Object.keys(held?.variableModes ?? {})) batch.add('variable.setMode', { ids: [ref], collection, mode: null });
+  const written = new Set(Object.keys(layer.fields).filter(has).flatMap(boundUnder));
+  for (const size of ['width', 'height'] as const) if (has(sizesItself(layer, size)?.[0] ?? '')) written.add(size);
+  // A text that hugs across hugs down too.
+  if (layer.kind === 'TEXT' && has('layoutSizingHorizontal') && sizesItself(layer, 'width')?.[1] === 'HUG' && !('height' in layer.fields))
+    written.add('height');
+  if (written.size === 0) return;
+  const main = layer.kind === 'INSTANCE' ? componentOf(build, layer) : undefined;
+  const variants = main?.parent?.type === 'COMPONENT_SET' ? [...main.parent.children] : main ? [main] : [];
+  const bound = new Set([...(held ? [held] : []), ...variants.map(reportedBy)].flatMap((node) => Object.keys(node.boundVariables ?? {})));
+  for (const field of bound) if (written.has(field.split('/')[0])) batch.add('variable.bind', { ids: [ref], field, variable: null });
+}
+
+/** The fields a property drives, by the name each has in FigCraft's `propertyReferences` and `component.bindProperty`. */
+const WIRABLE: Record<string, string> = { visible: 'visible', characters: 'characters', component: 'mainComponent' };
+
+/**
+ * Takes the fields to write off the property each is wired to, unless the file wires it there. It goes before the write:
+ * FigCraft passes a visibility written to a wired layer on to the property's default and to every layer wired to it
+ * (measured 23 December 2026, 0.20.0 and 0.21.0).
+ */
+function unwire(batch: Batch, ref: Ref, layer: Layer, held: FcNode, only: ReadonlySet<string>): void {
+  for (const [name, field] of Object.entries(WIRABLE)) {
+    const wired = held.propertyReferences?.[field];
+    const v = layer.fields[name] as Value | undefined;
+    if (wired === undefined || !v || !only.has(name) || (v.kind === 'property' && v.name === wired)) continue;
+    batch.add('component.bindProperty', { layer: ref, property: null, field });
+  }
+}
+
+/** What the file declares of the fields FigCraft does not report, as Figma would hold them: a bound one is read from its binding instead. */
 function unreportedOf(build: Build, layer: Layer): Unreported {
   const out: Unreported = {};
-  for (const [field, name] of [
-    ['visible', 'visible'],
-    ['characters', 'characters'],
-    ['mainComponent', 'component'],
-  ] as const) {
-    const v = layer.fields[name] as Value | undefined;
-    if (v?.kind === 'property') out.references = { ...out.references, [field]: v.name };
-  }
-  if (layer.fields.modes) {
-    out.modes = {};
-    for (const [collection, mode] of Object.entries(layer.fields.modes as Record<string, string>)) {
-      const pin = build.resolved.mode(collection, mode);
-      out.modes[pin.collection.id] = pin.modeId;
-    }
-  }
-  // The fields FigCraft does not report, as Figma would hold them: a bound one is read from its binding instead.
   for (const field of UNREPORTED_FIELDS) {
     const v = layer.fields[field] as Value | undefined;
     if (v === undefined || (v.kind === 'token' && FIELDS[field]?.token?.bind)) continue;
     const held =
-      field === 'constraints'
-        ? { ...(v as unknown as Constraints) }
-        : v.kind === 'token'
-          ? build.resolved.valueOf(v.path)?.value
-          : (v as { value: unknown }).value;
+      field === 'constraints' || field === 'grid'
+        ? { ...(v as unknown as Constraints | GridPlacement) }
+        : field === 'dashPattern'
+          ? dashesOf(build, v as unknown as Value[])
+          : v.kind === 'token'
+            ? build.resolved.valueOf(v.path)?.value
+            : (v as { value: unknown }).value;
     out.fields = { ...out.fields, [field]: held };
   }
   return out;
 }
 
-/** An instance's properties, by the names its component gives them: a token's variable bound, a swap by its component. */
-function instanceCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, only?: ReadonlySet<string>): void {
+/**
+ * An instance's properties, by the names its component gives them: a token's variable bound, a swap by its component.
+ * One `held` has bound goes on showing its variable, whatever value is written to it, until the variable is let go
+ * (measured 23 December 2026, 0.20.0 and 0.21.0).
+ */
+function instanceCommands(batch: Batch, build: Build, ref: Ref, layer: Layer, only?: ReadonlySet<string>, held?: FcNode): void {
   const entries = Object.entries((layer.fields.set as SetField | undefined) ?? {}).filter(([name]) => !only || only.has(`set ${name}`));
   if (layer.kind !== 'INSTANCE' || entries.length === 0) return;
   const properties: Record<string, unknown> = {};
   for (const [name, { value }] of entries) {
+    const field = `componentProperties/${name}`;
+    if (held?.boundVariables?.[field]) batch.add('variable.bind', { ids: [ref], field, variable: null });
     if (typeof value === 'object' && 'token' in value)
-      batch.add('variable.bind', { ids: [ref], field: `componentProperties/${name}`, variable: build.resolved.variable(value.token).id });
+      batch.add('variable.bind', { ids: [ref], field, variable: build.resolved.variable(value.token).id });
     else if (typeof value === 'string' && componentNamed(build, value)) properties[name] = Number(componentNamed(build, value));
     else properties[name] = value;
   }
@@ -606,14 +674,14 @@ function componentNamed(build: Build, name: string): string | undefined {
 }
 
 /** The component an instance layer shows: as the file names it, or a swap property's default. */
-function componentOf(build: Build, layer: Layer): string {
+function componentOf(build: Build, layer: Layer): ComponentNode {
   const value = layer.fields.component as Value | undefined;
-  if (value?.kind === 'plain' && typeof value.value === 'string') return build.resolved.component({ name: value.value }).id;
+  if (value?.kind === 'plain' && typeof value.value === 'string') return build.resolved.component({ name: value.value });
   if (value?.kind === 'property') {
     const declared = build.spec.properties.find((p) => p.type === 'INSTANCE_SWAP' && p.name === value.name) as
       | (Property & { default: ComponentRef })
       | undefined;
-    if (declared) return build.resolved.component(declared.default).id;
+    if (declared) return build.resolved.component(declared.default);
   }
   throw new Error(`INSTANCE "${layer.address}" names no component to make an instance of`);
 }
@@ -633,7 +701,7 @@ function createCommands(
     layer.kind === 'TEXT'
       ? batch.add('text.create', { text: '', x: 0, y: 0, ...at })
       : layer.kind === 'INSTANCE'
-        ? batch.add('instance.create', { component: Number(componentOf(build, layer)), ...at })
+        ? batch.add('instance.create', { component: Number(componentOf(build, layer).id), ...at })
         : layer.kind === 'LINE'
           ? batch.add('node.create', { type: 'line', ...at })
           : batch.add('frame.create', { ...at, ...(root ? {} : { name }) });
@@ -643,6 +711,7 @@ function createCommands(
   if (layer.kind === 'SLOT') build.slots.push({ ref, name: layer.address });
   // An instance's properties before its fields: a variant switch may resize it, and the size the file states comes after.
   instanceCommands(batch, build, ref, layer);
+  if (layer.kind === 'INSTANCE') letGo(batch, build, ref, layer);
   fieldCommands(batch, build, ref, layer, root);
   if (layer.kind === 'FRAME' || layer.kind === 'SLOT') for (const child of layer.children) createCommands(batch, build, child, ref, made);
   // What fills a new instance's slot goes in the instance's slot layer, which has an id only once the instance is made:
@@ -675,8 +744,15 @@ const preferredIds = (resolved: Resolved, property: Property): number[] =>
   preferredOf(property).map((value) => Number(resolved.preferred(value)!.id));
 
 /** The frames made into slots, each with its property, by the slot's name: FigCraft makes a slot only inside a main. */
-const slotsMade = (batch: Batch, build: Build): void => {
+const slotsMade = (batch: Batch, build: Build, held?: Set<string>): void => {
   for (const { ref, name } of build.slots.splice(0)) {
+    // In a set the first makes the property for every member, and FigCraft refuses to make it twice: each further frame,
+    // and one whose property the set `held` already, is given it (measured 23 December 2026, 0.20.0 and 0.21.0).
+    if (held?.has(name)) {
+      batch.add('component.bindProperty', { layer: ref, property: name, field: 'slot' });
+      continue;
+    }
+    held?.add(name);
     const property = build.spec.properties.find((p) => p.type === 'SLOT' && p.name === name);
     const preferred = property ? preferredIds(build.resolved, property) : [];
     batch.add('component.makeSlot', { id: ref, name, ...(preferred.length > 0 ? { preferred } : {}) });
@@ -702,12 +778,14 @@ function propertyCommands(batch: Batch, build: Build, set: Ref, property: Proper
 }
 
 const wireCommands = (batch: Batch, build: Build): void => {
-  slotsMade(batch, build);
   for (const { ref, field, property } of build.wires.splice(0)) batch.add('component.bindProperty', { layer: ref, property, field });
   for (const { ref, exposed } of build.exposes.splice(0)) batch.add('component.exposeInstance', { id: ref, exposed });
 };
 
-/** A slot property's description and settings, which FigCraft's slots do not hold, kept on the set beside its stamp. */
+/**
+ * A slot property's description and settings, kept on the set beside its stamp. FigCraft's slots hold no description;
+ * from 0.21.0 they hold the settings, which Toghen does not write there.
+ */
 function slotRecord(batch: Batch, set: Ref, spec: SetSpec): void {
   const slots: Unreported['slots'] = {};
   for (const property of spec.properties) {
@@ -721,11 +799,11 @@ function slotRecord(batch: Batch, set: Ref, spec: SetSpec): void {
     batch.add('node.set', { ids: [set], props: { pluginData: { [UNREPORTED_KEY]: JSON.stringify({ slots }) } } });
 }
 
-function buildOf(resolved: Resolved, spec: SetSpec, artboard = false): Build {
+function buildOf(resolved: Resolved, spec: SetSpec): Build {
   const defaults = new Map<string, string | boolean>();
   for (const property of spec.properties)
     if (property.type === 'BOOLEAN' || property.type === 'TEXT') defaults.set(property.name, property.default as string | boolean);
-  return { resolved, spec, defaults, wires: [], slots: [], exposes: [], later: [], ...(artboard ? { artboard: true as const } : {}) };
+  return { resolved, spec, defaults, wires: [], slots: [], exposes: [], later: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -759,16 +837,66 @@ const pageSelect = (batch: Batch, page: { id: string }): void => void batch.add(
 /**
  * What one field's write takes with it in FigCraft beyond Figma's resets: a value written to a corner or a side lets
  * the variables of all four go, so the corners (and `cornerRadius`) or the sides (and `strokeWeight`) the file declares
- * are written again.
+ * are written again, but those in `kept`, which a person changed. An instance that takes another component keeps its own
+ * layout grids and loses their variables (measured 23 December 2026, 0.20.0 and 0.21.0), so those are written again too.
+ * So is the place of a layer that is turned, which FigCraft does about its middle, and of a text, which grows from the
+ * side it is aligned to (measured the same day).
  */
-function figcraftResets(layer: Layer, fields: Set<string>): Set<string> {
-  for (const group of [
-    ['cornerRadius', ...CORNERS],
-    ['strokeWeight', 'strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'],
-  ]) {
-    if (group.some((name) => fields.has(name))) for (const name of group) if (name in layer.fields) fields.add(name);
+function figcraftResets(layer: Layer, fields: Set<string>, kept: readonly string[]): Set<string> {
+  for (const whole of WHOLES) {
+    if (whole.some((name) => fields.has(name))) for (const name of whole) if (name in layer.fields) fields.add(name);
   }
+  if (fields.has('component') && 'layoutGrids' in layer.fields) fields.add('layoutGrids');
+  if (fields.has('rotation') || layer.kind === 'TEXT') for (const name of ['x', 'y']) if (name in layer.fields) fields.add(name);
+  for (const name of kept) fields.delete(name);
   return fields;
+}
+
+/** A layer's sizes, and the sizing each has. */
+const AXES = { width: 'layoutSizingHorizontal', height: 'layoutSizingVertical' } as const;
+
+/**
+ * Writes back the fields a person changed (`kept`) that these commands take with them: a size written fixes its axis,
+ * and an instance's other variant brings its own of each field the two variants hold differently, and its size to an
+ * axis that is fixed (measured 23 December 2026, 0.20.0 and 0.21.0). Its place comes last, since a turn or a text's other
+ * words move a layer.
+ */
+function giveBack(
+  batch: Batch,
+  build: Build,
+  ref: Ref,
+  layer: Layer,
+  only: ReadonlySet<string>,
+  held: SceneNode,
+  kept: readonly string[],
+): void {
+  const read = held as unknown as Record<string, unknown>;
+  const write = (name: string): void => {
+    const variable = boundIdOf(read.boundVariables as Record<string, unknown>, name);
+    const [prop, to] = PLAIN[name] ?? [DIMENSION[name], (value: unknown) => value];
+    if (variable) batch.add('variable.bind', { ids: [ref], field: prop, variable });
+    else batch.add('node.set', { ids: [ref], props: { [prop]: to(read[name]) } });
+  };
+  for (const [size, axis] of Object.entries(AXES)) {
+    const sizing = only.has(axis) ? (layer.fields[axis] as { value: unknown }).value : read[axis];
+    if (sizing === 'FIXED' && (kept.includes(size) || kept.includes(axis))) write(size);
+    if (kept.includes(axis)) write(axis);
+  }
+  const wired = held.componentPropertyReferences?.visible !== undefined;
+  if (layer.kind === 'INSTANCE')
+    for (const name of kept)
+      if ((name in PLAIN || name in DIMENSION) && !Object.entries(AXES).flat().includes(name) && !(name === 'visible' && wired))
+        write(name);
+  // FigCraft takes a list as it reports it, and its variables after.
+  const { effects = [], grids = [], boundVariables = {} } = reportedBy(held);
+  const lists = layer.kind === 'INSTANCE' ? kept.filter((name) => name === 'effects' || name === 'layoutGrids') : [];
+  if (lists.length > 0) letGo(batch, build, ref, layer, undefined, new Set(lists));
+  for (const name of lists) {
+    batch.add('node.set', { ids: [ref], props: name === 'effects' ? { effects } : { grids } });
+    for (const [field, variable] of Object.entries(boundVariables))
+      if (field.startsWith(`${name}/`)) batch.add('variable.bind', { ids: [ref], field, variable });
+  }
+  for (const name of ['x', 'y']) if (kept.includes(name)) write(name);
 }
 
 export function figcraftWriter(to: Target) {
@@ -818,12 +946,16 @@ export function figcraftWriter(to: Target) {
       made.map(({ ref, layer, is }) => ({ id: idOf(results, ref), layer, is: is ?? {} })),
       'Toghen stamps',
     );
-    return { setId: String(setId), created: step.members.map((member) => member.name), warnings: [] };
+    return {
+      setId: String(setId),
+      created: step.members.map((member) => member.name),
+      warnings: plannedValueLines(step.component.name, resolved, [step]),
+    };
   }
 
   /** An artboard that does not exist yet: its frame and its layers, in one batch. */
   async function createArtboard(step: Extract<Step, { kind: 'CREATE_ARTBOARD' }>, resolved: Resolved): Promise<AppliedArtboard> {
-    const build = buildOf(resolved, { name: step.member.name, properties: [] }, true);
+    const build = buildOf(resolved, { name: step.member.name, properties: [] });
     const batch = new Batch();
     pageSelect(batch, resolved.page);
     const made: Array<{ ref: Ref; layer: Layer; is?: Identity }> = [];
@@ -848,7 +980,11 @@ export function figcraftWriter(to: Target) {
       wrote.push(...filled.map(({ ref, layer }) => ({ id: idOf(placed, ref), layer, is: {} })));
     }
     await stampAll(target, await target.scene(), wrote, 'Toghen stamps');
-    return { frameId: String(idOf(results, frame)), created: [...made, ...filled].map(({ layer }) => layer.address), warnings: [] };
+    return {
+      frameId: String(idOf(results, frame)),
+      created: [...made, ...filled].map(({ layer }) => layer.address),
+      warnings: plannedValueLines(step.member.name, resolved, [step]),
+    };
   }
 
   /**
@@ -856,9 +992,10 @@ export function figcraftWriter(to: Target) {
    * artboard; a set's members are found by their ids.
    */
   async function updateSteps(rootId: string, steps: Step[], desired: Desired, resolved: Resolved, artboard: boolean): Promise<Updated> {
-    const result: Updated = { created: [], updated: [], deleted: [], warnings: [] };
     const spec = desired.component;
-    const build = buildOf(resolved, spec, artboard);
+    // Said as a dry run says it: the values written where a token does not bind.
+    const result: Updated = { created: [], updated: [], deleted: [], warnings: plannedValueLines(spec.name, resolved, steps) };
+    const build = buildOf(resolved, spec);
     const wrote: Wrote[] = [];
     let scene = await target.scene();
     const root = scene.byId(rootId);
@@ -867,12 +1004,7 @@ export function figcraftWriter(to: Target) {
     // as the plugin's writer takes it (`applyArtboardUpdate`).
     const gone = new Set<string>();
     const goes = (id: string): void => {
-      const visit = (node: SceneNode): void => {
-        gone.add(node.id);
-        for (const child of 'children' in node ? node.children : []) visit(child);
-      };
-      const node = scene.byId(id);
-      if (node) visit(node);
+      for (const inside of idsIn(Number(id))) gone.add(String(inside));
     };
     const page = (() => {
       let up: BaseNode | null = root;
@@ -910,17 +1042,84 @@ export function figcraftWriter(to: Target) {
         if (copy) strip(copy);
       }
     };
-    /** Where a layer goes among its parent's children: after the layer before it in the file, or first. */
+    // Each parent's children as the run's steps have left them, since the scene is read before them.
+    const orders = new Map<number, number[]>();
+    const childrenOf = (parent: number): number[] => {
+      const node = scene.byId(String(parent)) as unknown as { children?: SceneNode[] } | undefined;
+      return orders.get(parent) ?? (node?.children ?? []).map((child) => Number(child.id));
+    };
+    const orderOf = (parent: number): number[] => {
+      const order = childrenOf(parent);
+      orders.set(parent, order);
+      return order;
+    };
+    /** A layer and what is inside it now: one a step moved out is not. */
+    const idsIn = (id: number): number[] => [id, ...childrenOf(id).flatMap(idsIn)];
+    const takeOut = (id: number): void => {
+      const parent = scene.byId(String(id))?.parent;
+      if (parent) orderOf(Number(parent.id));
+      for (const order of orders.values()) if (order.includes(id)) order.splice(order.indexOf(id), 1);
+    };
+    /**
+     * Where a layer goes among its parent's children: after the layer before it in the file, or first. FigCraft counts
+     * the place without the layer itself (measured 23 December 2026, 0.20.0 and 0.21.0), so one that moves is taken out first.
+     */
     const indexFor = (parent: number, after: number | undefined, named: boolean): number => {
-      const children = ((scene.byId(String(parent)) as unknown as { children?: SceneNode[] })?.children ?? []).map((child) =>
-        Number(child.id),
-      );
-      const at = after !== undefined ? children.indexOf(after) : -1;
-      return at >= 0 ? at + 1 : named ? children.length : 0;
+      const order = orderOf(parent);
+      const at = after !== undefined ? order.indexOf(after) : -1;
+      return at >= 0 ? at + 1 : named ? order.length : 0;
     };
 
+    /**
+     * Layers that exist go under another parent, each with the place and the turn it had in the old one. FigCraft keeps
+     * those it has on the canvas instead (measured 23 December 2026, 0.20.0 and 0.21.0).
+     */
+    const reparent = (batch: Batch, ids: number[], parent: Ref, index?: number): void => {
+      batch.add('node.reparent', { ids, parent, ...(index === undefined ? {} : { index }) });
+      for (const id of ids) {
+        const { x, y, rotation } = scene.byId(String(id)) as FrameNode;
+        batch.add('node.set', { ids: [id], props: { rotation, x, y } });
+      }
+    };
+
+    const plan = [...steps];
+    /**
+     * After an instance on an artboard took another component or variant: its slots are found again, and what filled one
+     * it no longer has went with it. The layers the file still wants are made again where the file has them, in place of
+     * what was left to do to them. Read again only where the instance holds something or is to.
+     */
+    const refill = async (step: Extract<Step, { kind: 'PATCH_LAYER' | 'SWAP_COMPONENT' }>, address: string): Promise<void> => {
+      const instance = scene.byId(step.nodeId);
+      const layer = layerAt(step.member, address);
+      if (!instance || !layer || (layer.children.length === 0 && !slotNodesOf(instance).some((slot) => slot.children.length > 0))) return;
+      const layers = await layersOf(step.memberId);
+      const held = idsIn(Number(instance.id)).map(String);
+      scene = await target.scene();
+      const went = new Set(held.filter((id) => !scene.byId(id)));
+      const lost = [...layers].filter(([, id]) => went.has(String(id))).map(([key]) => key);
+      for (const id of went) gone.add(id);
+      for (const key of lost) layers.delete(key);
+      for (const slot of slotNodesOf(scene.byId(step.nodeId)!)) layers.set(slotKey(address, slot.name), Number(slot.id));
+      const { member, memberId } = step;
+      const tree = desired.members.find((candidate) => candidate.name === member)!.tree;
+      const again = placed(tree)
+        .filter((entry) => lost.includes(entry.layer.address))
+        .map((entry): Step => ({ kind: 'CREATE_LAYER', member, memberId, ...entry, layer: bare(entry.layer) }));
+      const left = plan.splice(plan.indexOf(step) + 1);
+      plan.push(...again, ...left.filter((next) => next.kind === 'DELETE_LAYER' || !('nodeId' in next && went.has(next.nodeId))));
+    };
+
+    // The slots whose property the set holds, as the steps leave them.
+    const held = new Set(
+      artboard
+        ? []
+        : Object.entries((root as unknown as ComponentSetNode).componentPropertyDefinitions)
+            .filter(([, { type }]) => type === 'SLOT')
+            .map(([name]) => name),
+    );
     let createdMembers = false;
-    for (const step of steps) {
+    const foreign = artboard ? [] : foreignIn(root as unknown as ComponentSetNode);
+    const write = async (step: Step): Promise<void> => {
       const batch = new Batch();
       pageSelect(batch, page);
       switch (step.kind) {
@@ -941,12 +1140,25 @@ export function figcraftWriter(to: Target) {
           if (Object.keys(edit).length > 0) batch.add('component.editProperty', { id: Number(rootId), name: property.name, ...edit });
           if (property.type === 'SLOT' && (step.changes.includes('description') || step.changes.includes('slotSettings')))
             slotRecord(batch, Number(rootId), spec);
+          // The layers that follow it change at once: a text grows from the side it is aligned to, and gets its place back; an
+          // instance that takes the new component loses the variables of its own layout grids.
+          if (edit.default !== undefined && property.type !== 'BOOLEAN')
+            for (const child of (root as unknown as ComponentSetNode).children)
+              for (const [address, id] of await layersOf(child.id)) {
+                const { propertyReferences, boundVariables = {}, x, y } = reportedBy(scene.byId(String(id))!);
+                if (propertyReferences?.characters === property.name) batch.add('node.set', { ids: [id], props: { x, y } });
+                if (propertyReferences?.mainComponent !== property.name) continue;
+                if (!layerAt(stampOn(child)?.is.member ?? '', address)?.fields.layoutGrids) continue;
+                for (const [field, variable] of Object.entries(boundVariables))
+                  if (field.startsWith('layoutGrids/')) batch.add('variable.bind', { ids: [id], field, variable });
+              }
           await send(`Edit property ${property.name}`, batch);
           break;
         }
         case 'DELETE_PROPERTY':
           batch.add('component.deleteProperty', { id: Number(rootId), name: step.name });
           await send(`Delete property ${step.name}`, batch);
+          held.delete(step.name);
           break;
         case 'RENAME_AXIS': {
           batch.add('component.editProperty', { id: Number(rootId), name: step.from, newName: step.to });
@@ -997,24 +1209,38 @@ export function figcraftWriter(to: Target) {
           const layers = await layersOf(step.memberId);
           const parent = layers.get(step.parent);
           if (parent === undefined)
-            throw new Error(`"${step.member}": the parent "${step.parent}" of "${step.layer.address}" does not exist`);
+            throw new Error(`"${step.member}": the parent "${keyName(step.parent)}" of "${step.layer.address}" does not exist`);
           const made: Array<{ ref: Ref; layer: Layer }> = [];
           const ref = createCommands(batch, build, step.layer, parent, made);
           if (step.layer.kind === 'SLOT' && !artboard) slotRecord(batch, Number(rootId), spec);
-          batch.add('node.reorder', {
-            id: ref,
-            index: indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined),
-          });
+          const index = indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined);
+          batch.add('node.reorder', { id: ref, index });
+          // What was inside the old layer comes along where the new kind holds it; else what the file still wants of it
+          // waits beside the new layer, unless a step has moved it out already.
+          const old = step.kind === 'REPLACE_LAYER' ? scene.byId(step.nodeId) : undefined;
+          const holds = old !== undefined && keepsChildren(step.layer, old);
+          let stays: number[] = [];
           if (step.kind === 'REPLACE_LAYER') {
+            const inside = new Set(idsIn(Number(step.nodeId)));
+            stays = holds ? [...childrenOf(Number(step.nodeId))] : (step.rescue ?? []).map(Number).filter((id) => inside.has(id));
+            if (stays.length > 0) reparent(batch, stays, holds ? ref : parent);
+            for (const id of stays) takeOut(id);
             batch.add('edit.delete', { ids: [Number(step.nodeId)] });
             goes(step.nodeId);
           }
+          slotsMade(batch, build, held);
           wireCommands(batch, build);
           const results = await send(`${step.kind === 'CREATE_LAYER' ? 'Add' : 'Replace'} ${step.layer.address}`, batch);
           if (step.kind === 'REPLACE_LAYER') stripAll(step.strip);
           for (const { ref: made_, layer } of made) {
             wrote.push({ id: idOf(results, made_), layer, is: {} });
             layers.set(layer.address, idOf(results, made_));
+          }
+          orderOf(parent).splice(index, 0, idOf(results, ref));
+          if (step.kind === 'REPLACE_LAYER') {
+            takeOut(Number(step.nodeId));
+            if (holds) orders.set(idOf(results, ref), stays);
+            else orderOf(parent).push(...stays);
           }
           // What fills a new instance's slot comes in steps of its own, with the slot as their parent, which has an id
           // only once the instance is made: the plugin's run registers it the same way (`registerSlots`).
@@ -1033,11 +1259,10 @@ export function figcraftWriter(to: Target) {
           const layers = await layersOf(step.memberId);
           const parent = layers.get(step.parent);
           if (parent === undefined) throw new Error(`"${step.member}": cannot move "${step.address}"`);
-          batch.add('node.reparent', {
-            ids: [Number(step.nodeId)],
-            parent,
-            index: indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined),
-          });
+          takeOut(Number(step.nodeId));
+          const index = indexFor(parent, step.after !== undefined ? layers.get(step.after) : undefined, step.after !== undefined);
+          reparent(batch, [Number(step.nodeId)], parent, index);
+          orderOf(parent).splice(index, 0, Number(step.nodeId));
           await send(`Move ${step.address}`, batch);
           if (!artboard && !result.updated.includes(step.member)) result.updated.push(step.member);
           break;
@@ -1050,17 +1275,32 @@ export function figcraftWriter(to: Target) {
               `"${step.member}": the layer "${step.kind === 'PATCH_LAYER' ? step.layer.address : step.address}" is no longer in the file`,
             );
           const isRoot = step.nodeId === step.memberId;
-          const only = step.kind === 'PATCH_LAYER' ? figcraftResets(layer, withResets(layer, step.fields)) : new Set(['component']);
+          const setsProperty =
+            step.kind === 'PATCH_LAYER' && layer.kind === 'INSTANCE' && step.fields.some((field) => field.startsWith('set '));
+          const held = scene.byId(step.nodeId)!;
+          const kept = step.kept ?? [];
+          const fields =
+            step.kind === 'PATCH_LAYER'
+              ? step.fields
+              : ['component', ...Object.keys((layer.fields.set as SetField | undefined) ?? {}).map((name) => `set ${name}`)];
+          const only = figcraftResets(layer, withResets(layer, fields, kept), kept);
           const id = Number(step.nodeId);
-          if (step.kind === 'SWAP_COMPONENT') batch.add('instance.swap', { ids: [id], component: Number(componentOf(build, layer)) });
-          // Its properties, then its fields: the sizing a variant switch may undo is among them (`withResets`).
-          instanceCommands(batch, build, id, layer, only);
-          fieldCommands(batch, build, id, layer, isRoot, only);
+          unwire(batch, id, layer, reportedBy(held), only);
+          if (step.kind === 'SWAP_COMPONENT') {
+            const variant = await variantFor(componentOf(build, layer), held as InstanceNode, layer, [...only]);
+            batch.add('instance.swap', { ids: [id], component: Number(variant.id) });
+          }
+          // Its properties, then its fields: those a variant switch may undo are among them (`withResets`).
+          instanceCommands(batch, build, id, layer, only, reportedBy(held));
+          letGo(batch, build, id, layer, reportedBy(held), only);
+          fieldCommands(batch, build, id, layer, isRoot, only, held, kept);
+          if (kept.length > 0) giveBack(batch, build, id, layer, only, held, kept);
           // A layer a person renamed is found by its stamp, and gets the file's name back.
           batch.add('node.set', { ids: [id], props: { name: isRoot && !artboard ? step.member : (layer.name ?? layer.address) } });
           wireCommands(batch, build);
           await send(`${step.kind === 'PATCH_LAYER' ? 'Update' : 'Swap'} ${layer.address}`, batch);
-          wrote.push({ id, layer, fields: step.kind === 'PATCH_LAYER' ? [...only, ...(step.restamp ?? [])] : ['component'] });
+          if (artboard && (step.kind === 'SWAP_COMPONENT' || setsProperty)) await refill(step, layer.address);
+          wrote.push({ id, layer, fields: [...only, ...(step.kind === 'PATCH_LAYER' ? (step.restamp ?? []) : [])] });
           const name = artboard ? layer.address : step.member;
           if (!result.updated.includes(name)) result.updated.push(name);
           break;
@@ -1078,23 +1318,33 @@ export function figcraftWriter(to: Target) {
         default:
           break;
       }
-    }
+    };
 
-    // Last: the layout, the set's receipt and every layer's, from what FigCraft reports once every write is in.
-    await target.flush('Toghen stamps');
-    scene = await target.scene();
-    const now = scene.byId(rootId);
-    if (!artboard && now) {
-      const set = now as unknown as ComponentSetNode;
-      if (steps.some((step) => step.kind === 'RELAYOUT'))
-        placeMembers(set, desired.members as Member[], spec, new Set((await membersOf(set)).copies.map(({ copy }) => copy)));
-      stampSet(set, spec);
-    }
-    await stampAll(target, scene, wrote, 'Toghen stamps');
+    // Last: the layout, the set's receipt and every layer's, from what FigCraft reports once every write is in, or once one has failed.
+    const stamp = async (done: boolean): Promise<void> => {
+      await target.flush('Toghen stamps');
+      scene = await target.scene();
+      const now = scene.byId(rootId);
+      if (!artboard && now) {
+        const set = now as unknown as ComponentSetNode;
+        if (done && steps.some((step) => step.kind === 'RELAYOUT'))
+          placeMembers(set, desired.members as Member[], spec, new Set((await membersOf(set)).copies.map(({ copy }) => copy)));
+        stampSet(set, spec, foreign);
+      }
+      await stampAll(target, scene, wrote, 'Toghen stamps');
+    };
+    await orStampWhatItWrote(
+      async () => {
+        for (const step of plan) await write(step);
+      },
+      () => stamp(false),
+    );
+    await stamp(true);
     return result;
   }
 
   return {
+    bindsAlpha: true,
     createSet,
     createArtboard,
     update: (setId: string, steps: Step[], desired: Desired, resolved: Resolved) => updateSteps(setId, steps, desired, resolved, false),

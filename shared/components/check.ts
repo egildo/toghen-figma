@@ -1,7 +1,7 @@
 /**
  * Toghen's own checks on the tree kdlet returns for one member.
  *
- * kdlet has checked what is its own: that every node is one of the four layer
+ * kdlet has checked what is its own: that every node is one of the five layer
  * kinds, that every reference and tag resolves, that every `when` names a guard.
  * What is left is Figma's: which fields a kind takes, and whether a field's value
  * has the form that field wants. A value arrives as kdlet keeps it: plain JSON, a
@@ -17,7 +17,7 @@
 
 import { parseReferencePath, referenceTarget } from '@toghen/lib';
 import type { Json, Loc, OutNode, Structure } from 'kdlet';
-import { FIELDS, GRID_ALIGNMENTS, GRID_FIELDS, GRID_PATTERNS, STYLE_TEXT_FIELDS, isStructured } from './fields.js';
+import { FIELDS, GRID_ALIGNMENTS, GRID_FIELDS, GRID_PATTERNS, STYLE_TEXT_FIELDS, isStructured, withArticle } from './fields.js';
 import type { FieldSpec } from './fields.js';
 import { SLOT_WORD, tagged } from './members.js';
 import type { Component, LayerKind, Problem } from './model.js';
@@ -165,9 +165,12 @@ function checkScalar(sink: Sink, name: string, spec: FieldSpec, json: Json, at: 
         sink.token(raw, name, at);
         return;
       }
-      if (tagName === 'literal' && typeof raw === 'number' && Number.isFinite(raw)) return;
+      const isSide = name === 'width' || name === 'height';
+      const isShare = name === 'opacity' || name === 'cornerSmoothing';
+      const [least, most] = isShare ? [0, 1] : [isSide ? 0 : -Infinity, Infinity];
+      if (tagName === 'literal' && typeof raw === 'number' && Number.isFinite(raw) && raw >= least && raw <= most) return;
       // `#null` clears a limit; a width or a height has nothing to clear to, and the layer sizes itself by its sizing.
-      const clears = spec.value === 'size' && name !== 'width' && name !== 'height';
+      const clears = spec.value === 'size' && !isSide;
       if (tagName === null && raw === null && clears) return;
       if (tagName === null && raw === null && spec.value === 'size') {
         sink.error(
@@ -176,7 +179,7 @@ function checkScalar(sink: Sink, name: string, spec: FieldSpec, json: Json, at: 
         );
         return;
       }
-      const expects = `a token reference or a (literal) number${clears ? ', or #null' : ''}`;
+      const expects = `a token reference or a (literal) number${isSide ? ' of at least 0' : isShare ? ' from 0 to 1' : ''}${clears ? ', or #null' : ''}`;
       if (tagName === null && typeof raw === 'number') {
         sink.error(
           `"${name}" takes ${expects}: a bare ${raw} would be a number nobody chose, write (literal)${raw} or a token reference`,
@@ -565,7 +568,7 @@ function checkNode(sink: Sink, node: OutNode): void {
       );
     else if (!spec.nodes.includes(kind)) {
       sink.error(
-        `"${name}" does not apply to a ${kind} layer, in ${what}${kind === 'LINE' && /[hH]eight$/.test(name) ? ': a line has a length, width, and no height' : ''}`,
+        `"${name}" does not apply to ${withArticle(kind)} layer, in ${what}${kind === 'LINE' && /[hH]eight$/.test(name) ? ': a line has a length, width, and no height' : ''}`,
         at,
       );
     } else if (isStructured(spec)) checkStructured(sink, name, spec, json, at);
@@ -604,7 +607,7 @@ function checkNode(sink: Sink, node: OutNode): void {
     }
     if (child.kind === 'element' && (kind === 'TEXT' || kind === 'INSTANCE' || kind === 'LINE')) {
       sink.error(
-        `${what} cannot hold ${child.name} "${String(child.args[0] ?? '')}": a ${kind} has no child layers${sink.artboard && kind === 'INSTANCE' ? `; put it in a slot, ${SLOT_WORD} <Name> { … }` : ''}`,
+        `${what} cannot hold ${child.name} "${String(child.args[0] ?? '')}": ${withArticle(kind)} has no child layers${sink.artboard && kind === 'INSTANCE' ? `; put it in a slot, ${SLOT_WORD} <Name> { … }` : ''}`,
         child.loc,
       );
     }
@@ -650,7 +653,7 @@ export function checkRoots(roots: OutNode[], component: string, at: Loc): Proble
   roots.forEach((root, index) => {
     if (index > 0) sink.error('a component has exactly one root FRAME; this is a second', root.loc);
     else if (root.kind === 'element' && root.name !== 'FRAME')
-      sink.error(`the component's root layer must be a FRAME, not a ${root.name}`, root.loc);
+      sink.error(`the component's root layer must be a FRAME, not ${withArticle(root.name)}`, root.loc);
     if (root.kind === 'element' && root.name === SLOT_WORD) return;
     checkNode(sink, root);
   });
@@ -697,7 +700,7 @@ export function checkArtboardRoots(roots: OutNode[], artboard: string, at: Loc):
   roots.forEach((root, index) => {
     if (index > 0) sink.error('an artboard has exactly one root FRAME; this is a second', root.loc);
     else if (root.kind === 'element' && root.name !== 'FRAME')
-      sink.error(`the artboard's root layer must be a FRAME, not a ${root.name}`, root.loc);
+      sink.error(`the artboard's root layer must be a FRAME, not ${withArticle(root.name)}`, root.loc);
     if (root.kind === 'element' && root.name === SLOT_WORD) return;
     checkNode(sink, root);
   });

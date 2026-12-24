@@ -5,7 +5,7 @@ import { VariableSyncEngine, type VariablePlan } from '../main/engines/variableS
 import { defaultTokenTypeMap } from '../shared/tokenTypeMap.js';
 import type { Operation } from '../shared/operations.js';
 import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from './support/figmaMock.js';
-import { stampAs, stampAsApplied, stampAsHeld, stampOf } from './support/stamps.js';
+import { copyStamp, stampAs, stampAsApplied, stampAsHeld, stampOf } from './support/stamps.js';
 import { runOperations } from '../main/engines/batchRunner.js';
 import { hashOf } from '../main/components/stamp.js';
 
@@ -858,7 +858,7 @@ describe('VariableSyncEngine — reconciliation', () => {
 
     const { operations } = await plan(themedDocument());
 
-    assert.ok(operations.some((op) => op.kind === 'WARNING' && op.path === 'Demo.color.primary' && /cannot change type/.test(op.message)));
+    assert.ok(operations.some((op) => op.kind === 'SKIP' && op.path === 'Demo.color.primary' && /cannot change type/.test(op.reason)));
     assert.ok(
       !operations.some((op) => op.kind === 'CREATE_VARIABLE' && op.path === 'color/primary'),
       'a create would be rejected by Figma for a name that already exists, losing the symbolic id',
@@ -884,6 +884,191 @@ describe('VariableSyncEngine — reconciliation', () => {
     const { operations } = await plan(themedDocument());
 
     assert.ok(operations.some((op) => op.kind === 'WARNING' && /default mode/.test(op.message) && /"dark"/.test(op.message)));
+  });
+});
+
+describe('VariableSyncEngine — a name another token’s variable holds', () => {
+  useFigmaMock();
+
+  const px = (value: number) => ({ $type: 'dimension', $value: { value, unit: 'px' } });
+  /** A document of base tokens, and of a `theme` when a second and third source are given. */
+  const documentOf = (tokens: Record<string, unknown>, light?: Record<string, unknown>, dark?: Record<string, unknown>) =>
+    new Resolver({
+      version: '2025-11-01',
+      name: COLLECTION,
+      sets: { base: { sources: [tokens] } },
+      ...(light && dark ? { modifiers: { theme: { default: 'light', contexts: { light: [light], dark: [dark] } } } } : {}),
+      resolutionOrder: [{ $ref: '#/sets/base' }, ...(light && dark ? [{ $ref: '#/modifiers/theme' }] : [])],
+    } as unknown as ResolverDocument);
+
+  /** Plans and runs, and says what failed. */
+  async function sync(resolver: Resolver): Promise<{ plan: VariablePlan; failures: Array<string | undefined> }> {
+    const built = await plan(resolver);
+    const summary = await runOperations(built.operations, { onProgress: () => {} });
+    return { plan: built, failures: summary.results.filter((result) => result.status === 'failed').map((result) => result.reason) };
+  }
+  const writesOf = (built: VariablePlan) => built.operations.filter((op) => op.kind !== 'SKIP' && op.kind !== 'NOTE').map((op) => op.kind);
+  const held = (mock: FigmaMockHandle) => mock.variables().map((variable) => [variable.name, stampOf(variable)?.is.token]);
+
+  it('renames the one a person renamed back, and makes the new token a variable of its own', async () => {
+    // Whichever comes first in the document, and with the owner an alias of the new token.
+    for (const tokens of [
+      { gap: px(4), pad: px(8) },
+      { pad: px(8), gap: px(4) },
+      { gap: { $type: 'dimension', $value: '{pad}' }, pad: px(8) },
+    ]) {
+      const mock = createFigmaMock().install();
+      assert.deepEqual((await sync(documentOf({ gap: px(4) }))).failures, []);
+      const variable = mock.variable(COLLECTION, 'gap')!;
+      variable.name = 'pad';
+
+      assert.deepEqual((await sync(documentOf(tokens))).failures, []);
+
+      assert.equal(variable.name, 'gap');
+      assert.deepEqual(held(mock), [
+        ['gap', 'Demo.gap'],
+        ['pad', 'Demo.pad'],
+      ]);
+      assert.deepEqual(writesOf(await plan(documentOf(tokens))), [], 'and the next plan has nothing to write');
+    }
+  });
+
+  it('names back what a person exchanged with no rename to a name still taken, and only the ones in the way step aside', async () => {
+    const mock = createFigmaMock().install();
+    const resolver = documentOf({ gap: px(4), pad: px(8), inset: px(12), edge: px(16) });
+    await sync(resolver);
+    const [gap, pad, inset] = mock.variables();
+    // Two exchanged, and one renamed to a name nobody asks for.
+    [gap.name, pad.name, inset.name] = ['pad', 'gap', 'margin'];
+
+    const { plan: built, failures } = await sync(resolver);
+
+    assert.deepEqual(failures, []);
+    assert.deepEqual(
+      built.operations.flatMap((op) => (op.kind === 'RENAME_VARIABLE' ? [[op.path, op.name]] : [])),
+      [
+        ['Demo.gap', 'gap (being renamed)'],
+        ['Demo.pad', 'pad (being renamed)'],
+        ['Demo.gap', 'gap'],
+        ['Demo.pad', 'pad'],
+        ['Demo.inset', 'inset'],
+      ],
+    );
+    assert.deepEqual(
+      mock.variables().map((variable) => variable.name),
+      ['gap', 'pad', 'inset', 'edge'],
+    );
+  });
+
+  it('refuses the new token while the variable’s own token is skipped, since nothing renames it back', async () => {
+    const color = (value: unknown) => ({ $type: 'color', $value: value });
+    const ink = color({ colorSpace: 'srgb', components: [0, 0, 0] });
+    const mock = createFigmaMock().install();
+    assert.deepEqual((await sync(documentOf({ ink, glow: ink }))).failures, []);
+    mock.variable(COLLECTION, 'glow')!.name = 'halo';
+    // The core refuses to compute the owner's value now, so the plan skips it whole.
+    const tokens = { ink, glow: color('color-mix(in srgb, currentColor 40%, {ink})'), halo: ink, ring: color('{halo}') };
+
+    const { plan: built, failures } = await sync(documentOf(tokens));
+
+    assert.deepEqual(failures, []);
+    const skipsOf = (path: string) => built.operations.flatMap((op) => (op.kind === 'SKIP' && op.path === path ? [op] : []));
+    assert.deepEqual(
+      skipsOf('Demo.glow').map((op) => op.cause),
+      ['cannot-write'],
+    );
+    assert.deepEqual(
+      skipsOf('Demo.halo').map((op) => [op.cause, op.reason]),
+      [['cannot-write', '"Demo.halo" is not written: its name is held by the variable of another token']],
+    );
+    assert.deepEqual(
+      warnings(built).flatMap((op) => (op.path === 'Demo.halo' ? [op.message] : [])),
+      [
+        '"Demo.halo" would be named "halo", the name the variable of "Demo.glow" was given in Figma. "Demo.glow" is skipped, ' +
+          'so its variable is not renamed back: rename it in Figma, or correct "Demo.glow".',
+      ],
+    );
+    assert.deepEqual(valueIn(built, 'Demo.ring', 'default'), rgb(0, 0, 0), 'a token that refers to it is written with the value');
+    assert.deepEqual(stampOf(mock.variable(COLLECTION, 'halo')!)?.is, { token: 'Demo.glow' });
+  });
+
+  it('gives one row to a token whose variable has another type, by its stamp or by its name alone (R14)', async () => {
+    const mock = createFigmaMock()
+      .withCollection(COLLECTION, ['default'])
+      .withVariable(COLLECTION, 'ink', 'FLOAT', { default: 1 })
+      .install();
+    assert.deepEqual((await sync(documentOf({ gap: px(4) }))).failures, []);
+    const black = { $type: 'color', $value: { colorSpace: 'srgb', components: [0, 0, 0] } };
+
+    const { operations } = await plan(documentOf({ gap: black, ink: black }));
+
+    const change = "Figma cannot change a variable's type — delete it to have it recreated.";
+    assert.deepEqual(
+      operations.filter((op) => op.kind !== 'NOTE'),
+      [
+        [
+          'Demo.gap',
+          '"Demo.gap" is COLOR in the document but the variable it is linked to is FLOAT. ' +
+            'A Figma variable cannot change type — delete "gap" in Figma to have it recreated.',
+        ],
+        ['Demo.ink', `"Demo.ink" is COLOR in the document but a FLOAT variable named "ink" already exists. ${change}`],
+      ].map(([path, reason]) => ({ kind: 'SKIP', reason, path, cause: 'type-conflict', reported: true })),
+    );
+    const summary = new VariableSyncEngine().summarizePlan(operations);
+    assert.deepEqual([summary.skips, summary.skipsByCause, summary.warnings], [2, { 'type-conflict': 2 }, 0]);
+    assert.equal(mock.variables().length, 2);
+  });
+
+  it('still adopts one whose token is gone, moved to another collection or has no variable, and a person’s copy', async () => {
+    const themed = (value: number) => ({ gap: px(value) });
+    const cases: Array<[string, Resolver]> = [
+      ['gone', documentOf({ pad: px(8) })],
+      ['moved', documentOf({ pad: px(8) }, themed(4), themed(6))],
+      ['no variable', documentOf({ gap: { $type: 'color', $value: 'currentColor' }, pad: px(8) })],
+    ];
+    for (const [name, resolver] of cases) {
+      const mock = createFigmaMock().install();
+      await sync(documentOf({ gap: px(4) }));
+      const variable = mock.variable(COLLECTION, 'gap')!;
+      variable.name = 'pad';
+      assert.deepEqual((await sync(resolver)).failures, [], name);
+      assert.deepEqual(stampOf(variable)?.is, { token: 'Demo.pad' }, name);
+    }
+
+    const mock = createFigmaMock().install();
+    await sync(documentOf({ gap: px(4) }));
+    const copy = figma.variables.createVariable('pad', mock.collection(COLLECTION)! as unknown as VariableCollection, 'FLOAT');
+    copyStamp(mock.variable(COLLECTION, 'gap')!, mock.variable(COLLECTION, 'pad')!);
+    assert.deepEqual((await sync(documentOf({ gap: px(4), pad: px(8) }))).failures, []);
+    assert.deepEqual(stampOf(mock.variables().find((variable) => variable.id === copy.id)!)?.is, { token: 'Demo.pad' });
+  });
+
+  it('refuses the second of two tokens that one name in a collection would hold, and names both', async () => {
+    createFigmaMock().install();
+    const tokens = { space: { 1: { 2: px(2) }, '1/2': px(4) }, inset: { $type: 'dimension', $value: '{space.1/2}' } };
+
+    const { plan: built, failures } = await sync(documentOf(tokens));
+
+    assert.deepEqual(failures, []);
+    assert.deepEqual(
+      creates(built).map((op) => [op.path, op.tokenPath]),
+      [
+        ['space/1/2', 'Demo.space.1.2'],
+        ['inset', 'Demo.inset'],
+      ],
+    );
+    assert.deepEqual(
+      built.operations.flatMap((op) => (op.kind === 'SKIP' && op.path === 'Demo.space.1/2' ? [op.reason] : [])),
+      [
+        '"Demo.space.1/2" and "Demo.space.1.2" are both "space/1/2" in the collection "Demo", which holds one variable of a name; ' +
+          '"Demo.space.1/2" is skipped. Rename one of them.',
+      ],
+    );
+    assert.equal(valueIn(built, 'Demo.inset', 'default'), 4);
+    assert.deepEqual(
+      writesOf(await plan(documentOf(tokens))).filter((kind) => kind !== 'WARNING'),
+      [],
+    );
   });
 });
 

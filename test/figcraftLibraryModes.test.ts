@@ -1,6 +1,6 @@
 /**
  * A `modes` pin on a collection a `--use` library holds, into FigCraft: found through the lock's variable ids, pinned
- * with `library.setVariableMode`, and compared on the next run from what the run recorded. Synthetic libraries with a
+ * with `library.setVariableMode`, and compared on the next run by the names of what FigCraft lists. Synthetic libraries with a
  * `tone` collection (modes `rest`, `error`) and a `ground` collection, in W3C structured colours.
  */
 
@@ -134,8 +134,7 @@ describe("a library collection's mode, into FigCraft", () => {
       const copied = fake.tabs[0].collections.find((collection) => collection.name === 'tone')!;
       assert.equal(copied.id, `${id}:VariableCollectionId:1`, "the library's collection, copied in");
       const frame = nodes(fake).find((node) => node.name === 'Stage')!;
-      assert.deepEqual(frame.hidden.modes, { [copied.id]: 'VariableCollectionId:1/mode2' }, 'pinned to "error"');
-      assert.deepEqual(JSON.parse(frame.pluginData['toghen.unreported']).modes, { 'library:tones/tone': 'error' });
+      assert.deepEqual(frame.variableModes, { [copied.id]: 'VariableCollectionId:1/mode2' }, 'pinned to "error"');
 
       const labels = fake.labels.length;
       const second = await run(fake, STAGE, stage('tone=error'), [tones]);
@@ -147,7 +146,42 @@ describe("a library collection's mode, into FigCraft", () => {
       const third = await run(fake, STAGE, stage('tone=rest'), [tones]);
       assert.equal(third.code, 0, third.stdout + third.stderr);
       assert.match(third.stdout, /Stage: 1 step · 0 created · 1 updated/);
-      assert.deepEqual(nodes(fake).find((node) => node.name === 'Stage')!.hidden.modes, { [copied.id]: 'VariableCollectionId:1/mode1' });
+      assert.deepEqual(nodes(fake).find((node) => node.name === 'Stage')!.variableModes, { [copied.id]: 'VariableCollectionId:1/mode1' });
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("leaves a library collection's mode a person changed, says so, and writes the file's over it when told", async () => {
+    const fake = await startFakeFigcraft(['app']);
+    try {
+      const tones = library(fake, 'tones', { tone: ['rest', 'error'], ground: ['plain'] });
+      assert.equal((await run(fake, STAGE, stage('tone=error'), [tones])).code, 0);
+      const frame = nodes(fake).find((node) => node.name === 'Stage')!;
+      const [collection] = Object.keys(frame.variableModes);
+      frame.variableModes = { [collection]: 'VariableCollectionId:1/mode1' };
+      const kept = await run(fake, STAGE, stage('tone=error'), [tones]);
+      assert.equal(kept.code, 0, kept.stdout + kept.stderr);
+      assert.match(kept.stdout, /layer "Stage": "modes" was changed in Figma since Toghen wrote it, and was left as it is/);
+      assert.equal((await run(fake, STAGE, stage('tone=error'), [tones], ['--overwrite-drift'])).code, 0);
+      assert.deepEqual(frame.variableModes, { [collection]: 'VariableCollectionId:1/mode2' });
+      assert.doesNotMatch((await run(fake, STAGE, stage('tone=error'), [tones])).stdout, /changed in Figma/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('lets the mode of a collection the file no longer pins go, when the file pins another', async () => {
+    const fake = await startFakeFigcraft(['app']);
+    try {
+      const tones = library(fake, 'tones', { tone: ['rest', 'error'], ground: ['plain'] });
+      assert.equal((await run(fake, STAGE, stage('tone=error'), [tones])).code, 0);
+      const moved = await run(fake, STAGE, stage('ground=plain'), [tones]);
+      assert.equal(moved.code, 0, moved.stdout + moved.stderr);
+      const ground = fake.tabs[0].collections.find((collection) => collection.name === 'ground')!;
+      const frame = nodes(fake).find((node) => node.name === 'Stage')!;
+      assert.deepEqual(frame.variableModes, { [ground.id]: ground.modes[0].id });
+      assert.match((await run(fake, STAGE, stage('ground=plain'), [tones])).stdout, /Stage: 0 steps/);
     } finally {
       await fake.close();
     }
@@ -161,7 +195,7 @@ describe("a library collection's mode, into FigCraft", () => {
       assert.equal(first.code, 0, first.stdout + first.stderr);
       const id = libraryId(fake, 'tones');
       const dot = nodes(fake).find((node) => node.name === 'Dot')!;
-      assert.deepEqual(dot.hidden.modes, { [`${id}:VariableCollectionId:1`]: 'VariableCollectionId:1/mode2' });
+      assert.deepEqual(dot.variableModes, { [`${id}:VariableCollectionId:1`]: 'VariableCollectionId:1/mode2' });
 
       const second = await run(fake, CHIP, chip, [tones]);
       assert.equal(second.code, 0, second.stdout + second.stderr);

@@ -2,8 +2,9 @@
  * Serves the preview page: the built plugin screen in an iframe, with switches
  * for theme and window size and buttons that post fixture messages into it.
  *
- * The page and its fixtures are how the screen is checked; there is no test
- * runner for the UI. Nothing here ships. It listens on this machine only. Build first (`pnpm build`), then:
+ * The page and its fixtures are how the screen's look is checked; what needs no
+ * eye is tested in `test/screen.test.ts`. Nothing here ships. It listens on this
+ * machine only. Build first (`pnpm build`), then:
  *
  *   node scripts/preview.mjs            # http://127.0.0.1:4174
  *   PORT=5000 node scripts/preview.mjs

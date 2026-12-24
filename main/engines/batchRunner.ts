@@ -1,5 +1,5 @@
 import type { Operation, OperationResult, OperationSummary } from '../../shared/operations.js';
-import { executeOperation, labelForOperation } from './operationExecutor.js';
+import { executeOperation, labelForOperation, stampWrites } from './operationExecutor.js';
 import { SymbolicIdRegistry } from '../utils/symbolicIdRegistry.js';
 import type { SimpleAbortSignal } from '../utils/abortController.js';
 import { dependenciesOf, producedSymbols } from '../utils/planSymbols.js';
@@ -148,14 +148,13 @@ export async function runOperations(ops: Operation[], options: BatchRunOptions):
     const opStart = Date.now();
     try {
       const figmaId = await executeOperation(resolvedOperation);
+      await registerSymbolicOutputs(operation, figmaId, registry);
       results.push({
         operation: resolvedOperation,
         status: 'applied',
         figmaId,
         durationMs: Date.now() - opStart,
       });
-
-      await registerSymbolicOutputs(operation, figmaId, registry);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       results.push({
@@ -167,6 +166,8 @@ export async function runOperations(ops: Operation[], options: BatchRunOptions):
       recordFailedSymbol(operation, failedSymbols);
     }
   }
+
+  await stampWrites(results);
 
   return {
     total: ops.length,

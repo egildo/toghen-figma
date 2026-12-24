@@ -254,4 +254,19 @@ describe('runOperations — aliases', () => {
     assert.equal(alias?.status, 'skipped');
     assert.equal(alias?.reason, 'prerequisite failed: $var:Demo/color/brand');
   });
+
+  it('says one thing of an operation whose result cannot be read back', async () => {
+    figma.variables.getVariableCollectionByIdAsync = async () => {
+      throw new Error('no such collection');
+    };
+    const summary = await runOperations([{ kind: 'CREATE_COLLECTION', symbolicId: '$col:Demo', name: 'Demo', modes: ['light'] }], {
+      onProgress: () => {},
+    });
+
+    assert.deepEqual(
+      summary.results.map(({ status, reason }) => [status, reason]),
+      [['failed', 'no such collection']],
+    );
+    assert.deepEqual([summary.applied, summary.failed], [0, 1]);
+  });
 });

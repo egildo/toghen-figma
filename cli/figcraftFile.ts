@@ -26,7 +26,7 @@ export interface FcVariable {
   id: string;
   name: string;
   collection: string;
-  resolvedType: 'color' | 'number' | 'string' | 'boolean';
+  resolvedType: 'color' | 'number' | 'string' | 'boolean' | 'easing';
   values: Record<string, { type: string; value: unknown }>;
   scopes?: string[];
   codeSyntax?: { WEB?: string };
@@ -89,7 +89,7 @@ export interface FcListing {
   styles: FcStyle[];
 }
 
-const FIGMA_TYPE = { color: 'COLOR', number: 'FLOAT', string: 'STRING', boolean: 'BOOLEAN' } as const;
+const FIGMA_TYPE = { color: 'COLOR', number: 'FLOAT', string: 'STRING', boolean: 'BOOLEAN', easing: 'EASING' } as const;
 const FC_TYPE: Partial<Record<VariableResolvedDataType, FcVariable['resolvedType']>> = {
   COLOR: 'color',
   FLOAT: 'number',
@@ -116,9 +116,10 @@ export interface FigmaView {
 /**
  * A library's copy, which `variable.list` and `style.list` list beside the file's own once a layer uses a library's
  * variable or style: its id carries the library's id (`294b4f2d88c18a6e:VariableID:1`, `294b4f2d88c18a6e:S:1`), a
- * copied collection's mode ids do not (measured 23 October 2026).
+ * copied collection's mode ids do not (measured 23 October 2026). The library FigCraft carries itself, its UI kit, has a
+ * word for an id (`figcraft-ui-kit:S:2`, 0.21.0), so a copy is known by the asset's id behind the library's.
  */
-export const fromLibrary = (id: string): boolean => /^[0-9a-f]{16}:/.test(id);
+export const fromLibrary = (id: string): boolean => /^[^:]+:(VariableID|VariableCollectionId|S):/.test(id);
 
 /**
  * The file as the plans read it: its own collections, variables and styles, as Figma's `getLocal…` lists them, never a
@@ -428,17 +429,20 @@ export function translate(op: Operation, held?: FcStyle): Translation {
         steps: [{ command: 'variable.update', params: { variable: op.variableId, codeSyntax: { [op.platform]: op.value } } }],
         idOf: fixed(op.variableId),
       };
-    case 'CREATE_STYLE':
+    case 'CREATE_STYLE': {
+      const freed = op.frees ? [{ command: 'style.update', params: { style: op.frees.styleId, name: op.frees.name } }] : [];
       return {
         steps: [
+          ...freed,
           {
             command: 'style.create',
             params: { type: op.styleType.toLowerCase(), name: op.name, value: styleValue(op.styleType, op.props) },
           },
-          ...binds({ $step: 0 }, op.styleType, op.bindings),
+          ...binds({ $step: freed.length }, op.styleType, op.bindings),
         ],
-        idOf: idAt(0),
+        idOf: idAt(freed.length),
       };
+    }
     case 'UPDATE_STYLE': {
       if (!held) throw new Error(`Style not found: ${op.styleId}`);
       const styleType = held.type.toUpperCase() as 'TEXT' | 'EFFECT' | 'PAINT';

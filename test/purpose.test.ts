@@ -144,6 +144,20 @@ describe('VariableSyncEngine — a declaration wins', () => {
     assert.deepEqual(scopesOf(p, 'surface/edge'), ['EFFECT_COLOR', 'STROKE_COLOR']);
   });
 
+  it('offers a number to text content when it says so, and not by its type', async () => {
+    createFigmaMock().install();
+    const doc = document({ count: { $type: 'number', $value: 24, ...scopes('TEXT_CONTENT') }, plain: { $type: 'number', $value: 3 } });
+    const plan = await planOf(doc);
+    assert.deepEqual(skipsOf(plan, 'Demo.count'), []);
+    assert.deepEqual(scopesOf(plan, 'count'), ['TEXT_CONTENT']);
+    assert.ok(!scopesOf(plan, 'plain').includes('TEXT_CONTENT'));
+
+    const summary = await runOperations(plan.operations, { onProgress: () => {} });
+    assert.equal(summary.failed, 0);
+    const held = (await figma.variables.getLocalVariablesAsync()).find((variable) => variable.name === 'count');
+    assert.deepEqual(held?.scopes, ['TEXT_CONTENT']);
+  });
+
   it('reads the nearest holder: the token, then each group above it, up to the root', async () => {
     createFigmaMock().install();
     const doc = document({

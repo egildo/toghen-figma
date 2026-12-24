@@ -11,7 +11,7 @@
 
 import { findInEveryPage } from '../utils/pageRoots.js';
 import { viaAxes } from '../../shared/components/axes.js';
-import { FIELDS, PIXELS_ONLY_FIELDS, SHADOW_FIELDS } from '../../shared/components/fields.js';
+import { FIELDS, PIXELS_ONLY_FIELDS, SHADOW_FIELDS, withArticle } from '../../shared/components/fields.js';
 import { scopesOfField } from '../../shared/components/groups.js';
 import type {
   ComponentRef,
@@ -29,13 +29,14 @@ import { getState } from '../runtimeState.js';
 import { readToken, resolveSumModes, type MultiModeResolution } from '../utils/resolverModes.js';
 import { fontStack, toFigmaValue } from '../utils/figmaTokenAdapter.js';
 import { toEffectStyleProps, toFigmaLetterSpacing, toFigmaLineHeight, toPaintStyleProps } from '../utils/figmaStyleAdapter.js';
-import { normalizeDimensionToPx, type DimensionValue } from '@toghen/lib';
+import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@toghen/lib';
 import { buildSum, type Sum } from '../utils/sum.js';
 import { keyIn, loadLock } from '../utils/lockStore.js';
 import type { Lock, LockedLibrary, Overrides } from '../../shared/protocol.js';
 import { styleTargetOf } from '../utils/styleTarget.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import { ComponentRunError } from './errors.js';
+import { bindsAlpha } from './fieldWriter.js';
 import { getStamp, isOwn } from './stamp.js';
 
 export interface Resolved {
@@ -209,21 +210,28 @@ function references(layer: Layer, into: References, member?: Member): void {
         const key = `${collection}=${mode}`;
         into.modes.set(key, into.modes.get(key) ?? { loc: at });
       }
+    } else if (spec.value === 'set') {
+      // An instance's property: only the built component says its type, and so the variable's (`checkInstances`).
+      for (const { value: set, loc } of Object.values(value as SetField))
+        if (typeof set === 'object' && 'token' in set && !into.set.has(set.token)) into.set.set(set.token, { loc: loc ?? at });
     }
   }
   for (const child of layer.children) references(child, into, member);
 }
 
-/** The tokens and text styles the members name, each with where the file first wrote it: what a repository can check without Figma. */
+/** The tokens and text styles the members and the properties name, each with where the file first wrote it: what a repository can check without Figma. */
 export function namedTokens(
   members: Member[],
-): Pick<References, 'floats' | 'colors' | 'textStyles' | 'effectStyles' | 'effects'> & { others: Map<string, Wanted> } {
-  const into = emptyReferences();
-  for (const member of members) references(member.tree, into, member);
-  // The tokens of the text fields, `visible` and `characters`, once each.
-  const others = new Map<string, Wanted>();
-  for (const entry of [...into.typed.values(), ...into.metrics.values()]) if (!others.has(entry.path)) others.set(entry.path, entry);
-  return { ...into, others };
+  properties: readonly Property[] = [],
+): Pick<References, 'floats' | 'colors' | 'textStyles' | 'effectStyles' | 'effects' | 'values'> & {
+  others: Map<string, Wanted & { field?: string }>;
+} {
+  const wanted = wantedOf(members, properties);
+  // The tokens of the text fields, `visible` and `characters`, of a property's default and of what an instance sets, once each.
+  // `field` is the line height or the letter spacing a token is on, which may be written as its value (`metricOf`).
+  const others = new Map<string, Wanted & { field?: string }>(wanted.set);
+  for (const entry of [...wanted.typed.values(), ...wanted.metrics.values()]) if (!others.has(entry.path)) others.set(entry.path, entry);
+  return { ...wanted, others };
 }
 
 const emptyReferences = (): References => ({
@@ -238,6 +246,7 @@ const emptyReferences = (): References => ({
   typed: new Map(),
   metrics: new Map(),
   effects: new Map(),
+  set: new Map(),
 });
 
 /** A token whose variable of this type is bound, once per type: a path wanted as two types is refused by the second lookup. */
@@ -274,6 +283,8 @@ export interface References {
   metrics: Map<string, Wanted & { field: string; path: string }>;
   /** Each token on `effects`: a shadow or a blur, as the design system says (unit 4). */
   effects: Map<string, Wanted>;
+  /** Each token an instance's `set` gives a property. */
+  set: Map<string, Wanted>;
 }
 
 /** What a failed import says. An unpublished key fails as an unknown one does (measured), so the error cannot tell which. */
@@ -331,10 +342,10 @@ export function variableSlots(
 }
 
 /** What a file names, as `resolve` looks it up. */
-function wantedOf(desired: Desired): References {
+function wantedOf(members: readonly Member[], properties: readonly Property[]): References {
   const wanted = emptyReferences();
-  for (const member of desired.members) references(member.tree, wanted, member);
-  for (const property of desired.component.properties) {
+  for (const member of members) references(member.tree, wanted, member);
+  for (const property of properties) {
     if (property.type === 'INSTANCE_SWAP') addComponent(wanted, property.default, property.loc);
     // A preferred value by name is found as an instance swap's default is; one by key is the target's to take.
     for (const value of preferredOf(property)) if ('name' in value) addComponent(wanted, { name: value.name }, value.loc ?? property.loc);
@@ -358,7 +369,7 @@ function wantedOf(desired: Desired): References {
 // ponytail: a component named only as an instance's `set` value of an INSTANCE_SWAP is left out, since which `set`
 // values name components is known only from the built component; add it if a run is found misordered by one.
 export const namedComponents = (desired: Desired): string[] =>
-  [...wantedOf(desired).components.values()]
+  [...wantedOf(desired.members, desired.component.properties).components.values()]
     .map(({ ref }) => ('name' in ref ? ref.name : undefined))
     .filter((name): name is string => name !== undefined);
 
@@ -376,7 +387,7 @@ export const namedComponents = (desired: Desired): string[] =>
  * library stops the build. See `specs.md`, *The lock*.
  */
 export async function resolve(desired: Desired, options: RunOptions): Promise<Resolved> {
-  const wanted = wantedOf(desired);
+  const wanted = wantedOf(desired.members, desired.component.properties);
 
   const problems: string[] = [];
   const pending: string[] = [];
@@ -445,6 +456,10 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   const textStyles = new Map<string, TextStyle>();
   const effectStyles = new Map<string, EffectStyle>();
 
+  // An object an earlier step of a dry run would name back is looked for by that name, the last where it is given two.
+  const renamed = new Map((options.pending?.renamed ?? []).map(({ id, name }) => [id, name]));
+  const nameOf = (object: Variable | BaseStyle): string => renamed.get(object.id) ?? object.name;
+
   // A variable an earlier step of a dry run would remove, because its token moves to another collection, is not counted.
   const removing = options.pending?.removed ?? [];
   const variableMatches = (path: string): { collection: VariableCollection; variable: Variable }[] => {
@@ -453,10 +468,20 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     for (const collection of collections) {
       if (removing.some((gone) => gone.collection === collection.name && gone.name === name)) continue;
       for (const variable of variables) {
-        if (variable.variableCollectionId === collection.id && variable.name === name) found.push({ collection, variable });
+        if (variable.variableCollectionId === collection.id && nameOf(variable) === name) found.push({ collection, variable });
       }
     }
     return found;
+  };
+
+  // Two tokens can have one name in Figma (`s.a.b` and `s."a/b"`), and the sync writes only the first: what the name finds
+  // is then the other token's object, and its stamp says so.
+  const madeForAnother = (label: string, path: string, object: Variable | BaseStyle): string | undefined => {
+    const token = getStamp(object)?.is.token;
+    const other = token === undefined ? path : referencePath(token);
+    return other !== path && tokenPathToVariableName(other) === tokenPathToVariableName(path)
+      ? `${label} is not what its name finds: "${object.name}" was made for ${pathKey(other)}, and Figma holds one of a name. Rename one of the two tokens`
+      : undefined;
   };
 
   // Among the variables of one token's name, the one the sync stamped for it in the collection it lives in, and one
@@ -566,7 +591,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     }
     // A pending name that is already in the file is the variable in the file, not a second one.
     const coming = pendingVariables(path).filter(
-      (entry) => !matches.some((m) => m.collection.name === entry.collection && m.variable.name === entry.name),
+      (entry) => !matches.some((m) => m.collection.name === entry.collection && nameOf(m.variable) === entry.name),
     );
     if (matches.length === 0 && coming.length === 1 && coming[0].type === type) {
       pending.push(`${label}: the variable sync would create "${coming[0].name}"`);
@@ -589,7 +614,9 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     } else if (matches[0].variable.resolvedType !== type) {
       problems.push(`${label} is a ${matches[0].variable.resolvedType} variable, but ${what} needs a ${type} one`);
     } else {
-      into.set(written, matches[0].variable);
+      const another = madeForAnother(label, path, matches[0].variable);
+      if (another) problems.push(another);
+      else into.set(written, matches[0].variable);
     }
   };
   // Gradients and effects (unit 4). A paint token the design system says is a gradient, and every token on `effects`, is
@@ -709,7 +736,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     }
     let figmaValue: LineHeight | LetterSpacing;
     try {
-      figmaValue = field === 'lineHeight' ? toFigmaLineHeight(token.value) : toFigmaLetterSpacing(token.value);
+      figmaValue = metricOf(field, token.value);
     } catch (error) {
       problems.push(`token ${pathKey(path)}${at(where)} on "${field}": ${(error as Error).message}`);
       continue;
@@ -754,7 +781,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   }
 
   // What Figma cannot bind is written as the token's value at the declared defaults, which only the core answers. A
-  // colour's alpha is such a part: a paint's opacity does not bind. Without the core it cannot be known, so a colour
+  // colour's alpha is such a part: a paint's opacity does not bind (FigCraft's bound colour brings its own, `bindAlpha`). Without the core it cannot be known, so a colour
   // whose variable holds an alpha below 1 stops the run, as does any token on a field with no binding.
   const values = new Map<string, { value: VariableValue | number[]; context: string }>();
   const valueAt = (path: string, where: Wanted, what: string): void => {
@@ -778,7 +805,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       !!variable && Object.values(variable.valuesByMode).some((value) => typeof value === 'object' && 'a' in value && value.a < 1);
     const value = core?.valueOf(path)?.value;
     if (value !== undefined) values.set(path, { value, context: core!.context });
-    else if (translucent) valueAt(path, where, "has an alpha, written as the paint's opacity, which Figma cannot bind");
+    else if (translucent && !bindsAlpha()) valueAt(path, where, "has an alpha, written as the paint's opacity, which Figma cannot bind");
   }
 
   // A style is named as a variable is, and no collection comes into it. A name the sync would create is found by the same rule.
@@ -800,7 +827,8 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         from,
         async () => {
           const style = await figma.importStyleByKeyAsync(key);
-          if (style.type !== styleType) problems.push(`${label} is a ${style.type.toLowerCase()} style, not a ${what}`);
+          if (style.type !== styleType)
+            problems.push(`${label} is ${withArticle(style.type.toLowerCase())} style, not ${withArticle(what)}`);
           else into.set(path, style as S);
         },
         async () => {
@@ -820,7 +848,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       }
       const target = targetOf(written, styleType);
       const name = tokenPathToVariableName(target);
-      const matches = local.filter((style) => style.name === name);
+      const matches = local.filter((style) => nameOf(style) === name);
       const fromLibrary = inLibraries((library) => (library.styles[target]?.kind === styleType ? library.styles[target] : undefined));
       if (fromLibrary.length > 0) {
         if (matches.length > 0) problems.push(both(label, `"${name}"`, fromLibrary));
@@ -835,7 +863,11 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         problems.push(
           `${label} is ambiguous, it matches ${[...matches.map((m) => `"${m.name}"`), ...coming.map((c) => `"${c}" (the sync would create it)`)].join(', ')}`,
         );
-      } else into.set(path, matches[0]);
+      } else {
+        const another = madeForAnother(label, target, matches[0]);
+        if (another) problems.push(another);
+        else into.set(path, matches[0]);
+      }
     }
   };
   await lookStyle('text style', 'TEXT', wanted.textStyles, await figma.getLocalTextStylesAsync(), options.pending?.textStyles, textStyles);
@@ -907,6 +939,8 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   // Components: by name, exactly one, in this file or in a declared library's lock entry; or by published key.
   const components = new Map<string, ComponentNode>();
   const sources = new Map<string, { name: string; key?: string; library?: string }>();
+  /** The sets in this file that a file earlier in the same dry run would change, by component key. */
+  const changing = new Set<string>();
   // A key names a component or a set; `set` says which when the lock knows.
   const importComponent = async (ref: ComponentRef, key: string, set?: boolean): Promise<void> => {
     if (set !== true) {
@@ -972,6 +1006,13 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         sources.set(key, { name: located.name });
         const node = located.node as ComponentNode | ComponentSetNode;
         components.set(key, node.type === 'COMPONENT_SET' ? node.defaultVariant : node);
+        if (options.dryRun && options.pending?.components?.includes(located.name)) {
+          // Said whether or not what its instances set matches it now: a value it has may be one the change removes.
+          changing.add(key);
+          pending.push(
+            `${label}: a file earlier in this run would change it; the properties and slots of instances of "${located.name}" are checked when it is built`,
+          );
+        }
       }
     } else if (options.dryRun) {
       // Importing writes to the file, and a dry run writes nothing: a key is not checked.
@@ -1005,7 +1046,10 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
 
   // Every instance is held against the component it is an instance of: the properties `set` names, and the slots it fills.
   // A component file's members share their layers, so a problem found in several is said once.
-  for (const member of desired.members) await checkInstances(member.tree, components, lookupComponent, lookTyped, problems);
+  const swaps = new Map<string, ComponentRef>();
+  for (const property of desired.component.properties) if (property.type === 'INSTANCE_SWAP') swaps.set(property.name, property.default);
+  for (const member of desired.members)
+    await checkInstances(member.tree, components, changing, swaps, lookupComponent, lookTyped, problems);
   problems.splice(0, problems.length, ...new Set(problems));
 
   if (problems.length > 0 || !page) {
@@ -1058,11 +1102,15 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   };
 }
 
+/** A line height's or a letter spacing's value as Figma holds it: bound to its variable in pixels, written in any other unit. */
+export const metricOf = (field: string, value: unknown): LineHeight | LetterSpacing =>
+  field === 'lineHeight' ? toFigmaLineHeight(value) : toFigmaLetterSpacing(value);
+
 /**
  * The loaded document's tokens at the declared defaults: the core's default mode, the same in every member. `valueOf`
  * is undefined for a path the document does not have; its `value` is undefined when Figma cannot take it.
  */
-export function coreAtDefaults():
+export function coreAtDefaults(resolver = getState().resolver):
   | {
       context: string;
       valueOf(path: string): { type: string; value?: VariableValue | number[] } | undefined;
@@ -1072,7 +1120,6 @@ export function coreAtDefaults():
       references(path: string): Record<string, string>;
     }
   | undefined {
-  const { resolver } = getState();
   if (!resolver) return undefined;
   let sum: MultiModeResolution;
   try {
@@ -1140,14 +1187,19 @@ const describeValue = (value: SetField[string]['value']): string =>
  * of a kind that takes the value, and what `slot` fills must be a slot it has. Every problem is collected, with the line.
  *
  * The properties live on the set when the component is a variant of one (a variant member cannot be asked), and the
- * names are the display names, so a name that two properties share is ambiguous and refused.
+ * names are the display names, so a name that two properties share is ambiguous and refused. An instance of an
+ * `INSTANCE_SWAP` property's component is one of the property's default, which `swaps` gives.
+ *
+ * A set in `changing` is not what it will be, so what does not match it is no problem yet: the run that builds it checks.
  */
 async function checkInstances(
   layer: Layer,
   components: Map<string, ComponentNode>,
+  changing: ReadonlySet<string>,
+  swaps: Map<string, ComponentRef>,
   lookupComponent: (ref: ComponentRef, entry: Wanted) => Promise<void>,
   lookTyped: (path: string, where: Wanted, type: VariableResolvedDataType) => Promise<void>,
-  problems: string[],
+  found: string[],
 ): Promise<void> {
   const value = layer.fields.component as Value | undefined;
   const ref: ComponentRef | undefined =
@@ -1155,9 +1207,12 @@ async function checkInstances(
       ? { key: value.key }
       : value?.kind === 'plain' && typeof value.value === 'string'
         ? { name: value.value }
-        : undefined;
+        : value?.kind === 'property'
+          ? swaps.get(value.name)
+          : undefined;
   const node = ref ? components.get(componentKey(ref)) : undefined;
   if (layer.kind === 'INSTANCE' && node) {
+    const problems = changing.has(componentKey(ref!)) ? [] : found;
     const host = node.parent?.type === 'COMPONENT_SET' ? node.parent : node;
     const definitions: Definitions = host.componentPropertyDefinitions;
     const of = `INSTANCE "${layer.address}"`;
@@ -1184,7 +1239,7 @@ async function checkInstances(
       const given = entry.value;
       const wrong = (takes: string): void =>
         void problems.push(
-          `${of}${where}: ${component} property "${name}" is a ${definition.type} and takes ${takes}, not ${describeValue(given)}`,
+          `${of}${where}: ${component} property "${name}" is ${withArticle(definition.type)} and takes ${takes}, not ${describeValue(given)}`,
         );
       // A token binds its variable to a BOOLEAN or a TEXT property: a `boolean` token's, or a `string` token's.
       const token = typeof given === 'object' && 'token' in given ? given.token : undefined;
@@ -1223,7 +1278,7 @@ async function checkInstances(
       const have = properties.filter(([, definition]) => definition.type === 'SLOT').map(([key]) => `"${displayName(key)}"`);
       if (slotted.length === 0) {
         problems.push(
-          `${of}${at({ loc })}: ${component} has no slot "${name}"${matches.length > 0 ? ` ("${name}" is a ${matches[0][1].type} property)` : ''}${have.length > 0 ? ` (its slots are ${have.join(', ')})` : ' (it has no slots)'}`,
+          `${of}${at({ loc })}: ${component} has no slot "${name}"${matches.length > 0 ? ` ("${name}" is ${withArticle(matches[0][1].type)} property)` : ''}${have.length > 0 ? ` (its slots are ${have.join(', ')})` : ' (it has no slots)'}`,
         );
       } else if (matches.length > 1) {
         problems.push(
@@ -1232,5 +1287,5 @@ async function checkInstances(
       }
     }
   }
-  for (const child of layer.children) await checkInstances(child, components, lookupComponent, lookTyped, problems);
+  for (const child of layer.children) await checkInstances(child, components, changing, swaps, lookupComponent, lookTyped, found);
 }

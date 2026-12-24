@@ -3,7 +3,7 @@
  * they combine.
  *
  * Two states, and they look different (R8). With nothing loaded there is one
- * way in: files or a folder, dropped or chosen, or a design system loaded
+ * way in: files, dropped or chosen, a folder, chosen, or a design system loaded
  * before; the command line's connection stays because it is how a document may
  * also arrive. With a document loaded the pane is a standing picture of the load
  * (R15): its form and entry, the files it read, the overrides map, and the

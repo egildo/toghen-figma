@@ -4,13 +4,14 @@ import { beginRun, findOrphans, findStrays, finishRun, notePruning, orphanLine, 
 import { checkComponents, runComponentFile } from '../components/file.js';
 import { brokenSetProblems } from '../components/snapshot.js';
 import { getState } from '../runtimeState.js';
+import { loadLock } from '../utils/lockStore.js';
 
 type RunComponentCommand = Extract<Command, { type: 'RUN_COMPONENT' }>;
 type CheckComponentsCommand = Extract<Command, { type: 'CHECK_COMPONENTS' }>;
 type FinishComponentsCommand = Extract<Command, { type: 'FINISH_COMPONENTS' }>;
 
 /**
- * Runs one component file, given as text and a name: the entry the Templates pane's build uses too (`components/file.ts`).
+ * Runs one component file, given as text and a name: the entry the Build pane uses too (`components/file.ts`).
  *
  * The engine stops with a `ComponentRunError` before its first write for everything it can foresee
  * (a file that does not read, a name that does not resolve, a set that is not ours, a step that breaks
@@ -34,7 +35,7 @@ export async function RUN_COMPONENT(payload: RunComponentCommand['payload']): Pr
 export async function CHECK_COMPONENTS(payload: CheckComponentsCommand['payload']): Promise<void> {
   const { errors, components, artboards } = checkComponents(
     payload.files,
-    { names: payload.names === true, ...(payload.inputs ? { inputs: payload.inputs } : {}) },
+    { names: payload.names === true, ...(payload.inputs ? { inputs: payload.inputs } : {}), overrides: loadLock().overrides },
     getState().resolver,
   );
   const problems = [...errors, ...(await brokenSetProblems(components))];
