@@ -1728,3 +1728,69 @@ describe("a set's description in FigCraft", () => {
     }
   });
 });
+
+describe('a layer its constraints place in FigCraft', () => {
+  // Beside each: what the file gives it, and what its parent's growth would leave it.
+  const PLACED = `
+        FRAME Wide x=(literal)10 width=(literal)80 height=(literal)10 { constraints horizontal=STRETCH vertical=MIN; }
+        FRAME Part x=(literal)10 width=(literal)40 height=(literal)10 { constraints horizontal=SCALE vertical=MIN; }
+        FRAME Last x=(literal)20 width=(literal)30 height=(literal)10 { constraints horizontal=MAX vertical=MIN; }
+        FRAME Mid x=(literal)35 width=(literal)30 height=(literal)10 { constraints horizontal=CENTER vertical=MIN; }`;
+  const file = (target: 'set' | 'artboard', holder: string, placed = PLACED): Record<string, string> => ({
+    [`card.${target === 'set' ? 'component' : 'artboard'}.kdl`]: `${target === 'set' ? 'component' : 'artboard'} Card\nFRAME Card layoutMode=VERTICAL {\n    FRAME Box ${holder} {${placed}\n    }\n}\n`,
+  });
+  const still = (width: number) => `width=(literal)${width} height=(literal)50`;
+  const absolute = PLACED.replaceAll(' x=', ' layoutPositioning=ABSOLUTE x=');
+  const hugs = (padding: number) => `layoutMode=HORIZONTAL layoutSizingHorizontal=HUG paddingLeft=(literal)${padding}`;
+  const boxes = (fake: FakeFigcraft) => named(fake, 'FRAME', 'Box').children!.map(({ x, width }) => [x, width]);
+  const GIVEN = [
+    [10, 80],
+    [10, 40],
+    [20, 30],
+    [35, 30],
+  ];
+
+  for (const target of ['set', 'artboard'] as const) {
+    for (const [what, before, after] of [
+      ['a parent with no layout grows', file(target, still(100)), file(target, still(150))],
+      ['a parent it is absolute in hugs more', file(target, hugs(8), absolute), file(target, hugs(30), absolute)],
+    ] as const)
+      it(`has the file's size and place when ${what}, and is no hand edit to the run after: ${target}`, async () => {
+        const fake = await startFakeFigcraft();
+        try {
+          await sendFiles(fake, before);
+          assert.deepEqual(boxes(fake), GIVEN);
+          await sendFiles(fake, after);
+          assert.deepEqual(boxes(fake), GIVEN);
+          assert.match(await sendFiles(fake, after), /Card: 0 steps/);
+        } finally {
+          await fake.close();
+        }
+      });
+
+    it(`has them in a build too, whatever a later layer makes of the frame it is in: ${target}`, async () => {
+      const fake = await startFakeFigcraft();
+      const files = file(target, hugs(8), `${absolute}\n        FRAME Row width=(literal)150 height=(literal)10`);
+      try {
+        await sendFiles(fake, files);
+        assert.deepEqual(boxes(fake).slice(0, 4), GIVEN);
+        assert.match(await sendFiles(fake, files), /Card: 0 steps/);
+      } finally {
+        await fake.close();
+      }
+    });
+
+    it(`keeps the size a person gave it, and says so: ${target}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        await sendFiles(fake, file(target, hugs(8), absolute));
+        named(fake, 'FRAME', 'Wide').width = 66;
+        assert.match(await sendFiles(fake, file(target, hugs(30), absolute)), /layer "Wide": "width" was changed in Figma/);
+        assert.equal(named(fake, 'FRAME', 'Wide').width, 66);
+        assert.deepEqual(boxes(fake).slice(1), GIVEN.slice(1));
+      } finally {
+        await fake.close();
+      }
+    });
+  }
+});

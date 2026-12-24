@@ -11,7 +11,7 @@
  * write, a dry run included.
  */
 
-import { bare, keyName, placed, renameAxis, slotKey } from '../shared/components/diff.js';
+import { bare, constrained, keyName, placed, renameAxis, slotKey } from '../shared/components/diff.js';
 import { FIELDS } from '../shared/components/fields.js';
 import type {
   ComponentRef,
@@ -731,12 +731,26 @@ function createCommands(
 const forgetMains = (batch: Batch, ref: Ref): void =>
   void batch.add('node.set', { ids: [ref], props: { pluginData: { 'toghen.stamp': '', [UNREPORTED_KEY]: '' } } });
 
+/**
+ * The size and the place of each new layer its constraints place, again, once everything around it is made: a frame that
+ * hugs grows with each layer put in it, and moves those (measured 24 December 2026, 0.20.0 and 0.21.0).
+ */
+function placeAgain(batch: Batch, build: Build, parent: Layer, made: Array<{ ref: Ref; layer: Layer }>): void {
+  for (const layer of parent.children) {
+    const fields = constrained(layer, parent);
+    const ref = fields.length > 0 ? made.find((one) => one.layer === layer)?.ref : undefined;
+    if (ref !== undefined) fieldCommands(batch, build, ref, layer, false, new Set(fields));
+    placeAgain(batch, build, layer, made);
+  }
+}
+
 /** A member: its root frame, named for its combination, its layers, then made a component. */
 function memberCommands(batch: Batch, build: Build, member: Member, made: Array<{ ref: Ref; layer: Layer; is?: Identity }>): Ref {
   const ref = batch.add('frame.create', { name: member.name });
   made.push({ ref, layer: member.tree, is: { member: member.name } });
   fieldCommands(batch, build, ref, member.tree, true);
   for (const child of member.tree.children) createCommands(batch, build, child, ref, made);
+  placeAgain(batch, build, member.tree, made);
   batch.add('component.create', { ids: [ref] });
   slotsMade(batch, build);
   return ref;
@@ -969,6 +983,7 @@ export function figcraftWriter(to: Target) {
     made.push({ ref: frame, layer: step.member.tree, is: { artboard: step.member.name } });
     fieldCommands(batch, build, frame, step.member.tree, true);
     for (const child of step.member.tree.children) createCommands(batch, build, child, frame, made);
+    placeAgain(batch, build, step.member.tree, made);
     const results = await target.batch(`Build ${step.member.name}`, batch.commands);
     const wrote = made.map(({ ref, layer, is }) => ({ id: idOf(results, ref), layer, is: is ?? {} }));
     // Then what fills the new instances' slots, in their slot layers, now that those have ids.

@@ -696,6 +696,34 @@ function setProps(node: Layer, props: Record<string, any>): void {
   }
 }
 
+/**
+ * A layer's size after a write, from what it was: a frame that hugs grows by its padding, and a child its layout does not
+ * place, the frame having none or the child being absolute, follows its constraints (measured 24 December 2026, 0.20.0
+ * and 0.21.0).
+ */
+function resized(node: Layer, was: Layer): void {
+  const padding = (of: Layer, at: number): number => (of.layout?.padding?.[at] ?? 0) + (of.layout?.padding?.[at + 2] ?? 0);
+  if (node.sizing?.horizontal === 'hug') node.width += padding(node, 1) - padding(was, 1);
+  if (node.sizing?.vertical === 'hug') node.height += padding(node, 0) - padding(was, 0);
+  for (const child of node.children ?? []) {
+    if (node.layout?.mode && !child.absolute) continue;
+    const before = { ...child };
+    for (const [axis, place, size] of [
+      ['horizontal', 'x', 'width'],
+      ['vertical', 'y', 'height'],
+    ] as const) {
+      const more = node[size] - was[size];
+      const how = child.constraints?.[axis];
+      if (!more || !how) continue;
+      if (how === 'right' || how === 'bottom') child[place] += more;
+      else if (how === 'center') child[place] += more / 2;
+      else if (how === 'leftRight' || how === 'topBottom') child[size] += more;
+      else if (how === 'scale') for (const field of [place, size]) child[field] *= node[size] / was[size];
+    }
+    resized(child, { ...before, layout: child.layout });
+  }
+}
+
 export async function startFakeFigcraft(
   names: string[] = ['Untitled'],
   fonts: Record<string, string[]> = { Inter: ['Regular', 'Bold'] },
@@ -958,7 +986,16 @@ export async function startFakeFigcraft(
           else if (!page) {
             const node = layer(f, id);
             const stay = unmoved(f, node, params.props);
+            const was = structuredClone({ ...node, children: [] }) as Layer;
             setProps(node, params.props);
+            resized(node, was);
+            // A frame that hugs a row or a column grows along it with a layer in it.
+            const into = ancestorsOf(f, id)[0];
+            const along = into?.layout?.mode === 'vertical' ? 'height' : 'width';
+            if (!into?.layout?.mode || node.absolute || into.sizing?.[along === 'width' ? 'horizontal' : 'vertical'] !== 'hug') continue;
+            const before = structuredClone({ ...into, children: [] }) as Layer;
+            into[along] += node[along] - was[along];
+            resized(into, before);
             if (Object.keys(stay).length > 0) node.boundVariables = { ...node.boundVariables, ...stay };
             // A visibility written to a layer wired to a property is the property's: its default, and every other layer
             // wired to it. Characters and an instance's component stay the layer's own (measured 23 December 2026, 0.20.0
