@@ -1,17 +1,17 @@
 /**
  * A size the file says two things about.
  *
- * `#null` clears a size limit, and a width or a height has nothing to clear to. A width or a height bound to a token is a
- * fixed size, so beside a sizing that lets the layer size itself (`HUG`, `FILL`, a text's `textAutoResize`) the file
- * contradicts itself, whether it wrote the binding or `tokens=` inferred it. The check every run and `toghen-figma check`
- * share refuses both. Synthetic tokens in the W3C structured shapes, read through the `designSourceOf` the plugin uses.
+ * `#null` clears a size limit, and a width or a height has nothing to clear to. A width or a height is a fixed size, so
+ * beside a sizing that lets the layer size itself (`HUG`, `FILL`, a text's `textAutoResize`) the file contradicts itself,
+ * whether it wrote a literal or a binding, or `tokens=` inferred it. So does `FILL` on a layer placed by hand, and a size
+ * outside its own limits. The check every run and `toghen-figma check` share refuses them all. Synthetic tokens in the W3C structured shapes, read through the `designSourceOf` the plugin uses.
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Resolver, type ResolverDocument } from '@toghen/lib';
 import { designSourceOf } from '../../main/utils/designSource.js';
-import { readComponentFile } from '../../shared/components/index.js';
+import { readArtboardFile, readComponentFile } from '../../shared/components/index.js';
 
 const DOCUMENT = {
   version: '2025-11-01',
@@ -109,9 +109,143 @@ describe('a frame that hugs an axis its children only fill', () => {
     assert.deepEqual(errors(frame('layoutSizingHorizontal=HUG', `${fixed}\nFRAME Face layoutSizingHorizontal=FILL`)), []);
     assert.deepEqual(errors(frame('layoutSizingHorizontal=FIXED width=(literal)200', 'FRAME Face layoutSizingHorizontal=FILL')), []);
     assert.deepEqual(errors(frame('layoutSizingHorizontal=HUG', 'FRAME Face layoutSizingVertical=FILL')), []);
+    assert.deepEqual(errors(frame('layoutSizingHorizontal=HUG', `${fixed}\nFRAME Badge layoutPositioning=ABSOLUTE width=(literal)20`)), []);
+  });
+});
+
+/** The errors of a file with this one layer under a frame that fills nothing, as `line: message`. */
+const inside = (line: string, properties = ''): string[] =>
+  readComponentFile(
+    `component Chip\n${properties}FRAME Chip layoutMode=HORIZONTAL {\n    ${line}\n}\n`,
+    designSourceOf(new Resolver(DOCUMENT)),
+  )
+    .problems.filter((problem) => problem.severity === 'error')
+    .map((problem) => `${problem.line}: ${problem.message}`);
+
+describe('a literal size beside a sizing that lets the layer size itself', () => {
+  const says = (what: string, size: string, value: number, auto: string): string[] => [
+    `3: ${what}: "${size}" is (literal)${value} while ${auto}: a given ${size} is a fixed size; drop one of the two`,
+  ];
+
+  it('is refused on a frame and on a line, on either axis, at the line of the size', () => {
     assert.deepEqual(
-      errors(frame('layoutSizingHorizontal=HUG', `${fixed}\nFRAME Badge layoutPositioning=ABSOLUTE layoutSizingHorizontal=FILL`)),
-      [],
+      inside('FRAME Box width=(literal)200 layoutSizingHorizontal=FILL'),
+      says('FRAME "Box"', 'width', 200, 'layoutSizingHorizontal=FILL'),
     );
+    assert.deepEqual(
+      inside('FRAME Box layoutMode=VERTICAL height=(literal)40 layoutSizingVertical=HUG'),
+      says('FRAME "Box"', 'height', 40, 'layoutSizingVertical=HUG'),
+    );
+    assert.deepEqual(
+      inside('LINE Rule width=(literal)200 layoutSizingHorizontal=FILL'),
+      says('LINE "Rule"', 'width', 200, 'layoutSizingHorizontal=FILL'),
+    );
+  });
+
+  it('is refused on a text that sizes itself, by its sizing or by textAutoResize', () => {
+    const text = (fields: string) => inside(`TEXT Label characters="Go" ${fields}`);
+    assert.deepEqual(
+      text('width=(literal)200 layoutSizingHorizontal=HUG'),
+      says('TEXT "Label"', 'width', 200, 'layoutSizingHorizontal=HUG'),
+    );
+    assert.deepEqual(
+      text('width=(literal)200 textAutoResize=WIDTH_AND_HEIGHT'),
+      says('TEXT "Label"', 'width', 200, 'textAutoResize=WIDTH_AND_HEIGHT'),
+    );
+    assert.deepEqual(text('height=(literal)20 textAutoResize=HEIGHT'), says('TEXT "Label"', 'height', 20, 'textAutoResize=HEIGHT'));
+    assert.deepEqual(text('width=(literal)200 textAutoResize=HEIGHT'), []);
+  });
+
+  it('is refused as a height on a text that hugs its width, since it then hugs its height too', () => {
+    const text = (fields: string) => inside(`TEXT Label characters="Go" layoutSizingHorizontal=HUG ${fields}`);
+    for (const fixed of ['', ' layoutSizingVertical=FIXED'])
+      assert.deepEqual(text(`height=(literal)80${fixed}`), [
+        '3: TEXT "Label": "height" is (literal)80 while layoutSizingHorizontal=HUG: a text that hugs its width hugs its height too; drop one of the two',
+      ]);
+    assert.deepEqual(text('height="{chip.height}"'), [
+      '3: TEXT "Label": "height" is bound to {chip.height} while layoutSizingHorizontal=HUG: a text that hugs its width hugs its height too; write layoutSizingHorizontal=HUG and drop the height token, or keep the token and drop HUG',
+    ]);
+    assert.deepEqual(inside('FRAME Box layoutMode=VERTICAL layoutSizingHorizontal=HUG height=(literal)80'), []);
+  });
+
+  it('is refused on an instance of an artboard', () => {
+    const file = readArtboardFile(
+      'artboard Board\nFRAME Board layoutMode=HORIZONTAL {\n    INSTANCE Stage component=Panel width=(literal)200 layoutSizingHorizontal=FILL\n}\n',
+    );
+    assert.deepEqual(
+      file.problems.map((problem) => `${problem.line}: ${problem.message}`),
+      says('INSTANCE "Stage"', 'width', 200, 'layoutSizingHorizontal=FILL'),
+    );
+  });
+
+  it('is refused in the member whose when turns the sizing on, and there only', () => {
+    const file = readComponentFile(
+      `component Chip
+properties {
+    VARIANT Size fixed free
+}
+guard free { is (input)Size free }
+FRAME Chip layoutMode=HORIZONTAL {
+    FRAME Box width=(literal)200 {
+        when free layoutSizingHorizontal=FILL
+    }
+}
+`,
+    );
+    assert.deepEqual(
+      file.problems.map((problem) => [problem.line, problem.member]),
+      [[7, 'Size=free']],
+    );
+  });
+});
+
+describe('FILL on a layer placed by hand', () => {
+  it('is refused on either axis, in a flow and in a grid, naming both fields', () => {
+    for (const sizing of ['layoutSizingHorizontal', 'layoutSizingVertical'])
+      assert.deepEqual(inside(`FRAME Box layoutPositioning=ABSOLUTE ${sizing}=FILL`), [
+        `3: FRAME "Box" has ${sizing}=FILL and layoutPositioning=ABSOLUTE: a layer placed by hand fills nothing; drop one of the two`,
+      ]);
+    const grid = `component Chip
+FRAME Chip layoutMode=GRID {
+    gridRowSizes { FLEX; }
+    gridColumnSizes { FLEX; }
+    TEXT Label characters="Go" layoutPositioning=ABSOLUTE layoutSizingHorizontal=FILL {
+        grid row=0 column=0
+    }
+}
+`;
+    assert.deepEqual(errors(grid), [
+      'TEXT "Label" has layoutSizingHorizontal=FILL and layoutPositioning=ABSOLUTE: a layer placed by hand fills nothing; drop one of the two',
+    ]);
+  });
+
+  it('is accepted in the flow, and a layer placed by hand has a size of its own', () => {
+    assert.deepEqual(inside('FRAME Box layoutPositioning=AUTO layoutSizingHorizontal=FILL'), []);
+    assert.deepEqual(inside('FRAME Box layoutPositioning=ABSOLUTE width=(literal)20 layoutSizingHorizontal=FIXED'), []);
+  });
+});
+
+describe('a size outside its own limits', () => {
+  it('is refused under its minimum and over its maximum, at the size', () => {
+    assert.deepEqual(inside('FRAME Box width=(literal)50 minWidth=(literal)100'), [
+      '3: FRAME "Box": "width" is (literal)50 and "minWidth" is (literal)100: a width is not under its own minimum; change one of the two',
+    ]);
+    assert.deepEqual(inside('TEXT Label characters="Go" textAutoResize=NONE height=(literal)50 maxHeight=(literal)40'), [
+      '3: TEXT "Label": "height" is (literal)50 and "maxHeight" is (literal)40: a height is not over its own maximum; change one of the two',
+    ]);
+  });
+
+  it('is refused where the minimum is over the maximum, at the minimum', () => {
+    assert.deepEqual(inside('FRAME Box minHeight=(literal)100 maxHeight=(literal)40'), [
+      '3: FRAME "Box": "minHeight" is (literal)100 and "maxHeight" is (literal)40: a minimum is not over its maximum; change one of the two',
+    ]);
+  });
+
+  it('is accepted at a limit, beside a token, which has a value for each mode, and beside a cleared limit', () => {
+    assert.deepEqual(inside('FRAME Box width=(literal)50 minWidth=(literal)50 maxWidth=(literal)50'), []);
+    assert.deepEqual(inside('FRAME Box height=(literal)50 minHeight="{chip.height}" maxHeight="{chip.height}"'), []);
+    assert.deepEqual(inside('FRAME Box height="{chip.height}" minHeight=(literal)100'), []);
+    assert.deepEqual(inside('FRAME Box width=(literal)50 minWidth=#null maxWidth=#null'), []);
+    assert.deepEqual(inside('FRAME Box layoutSizingHorizontal=FILL minWidth=(literal)10 maxWidth=(literal)90'), []);
   });
 });

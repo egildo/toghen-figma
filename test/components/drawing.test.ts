@@ -72,7 +72,7 @@ describe('a LINE layer: the reader', () => {
   });
 
   it('keeps the layer fields a line shares with the others, and refuses the ones that need a box', () => {
-    assert.deepEqual(errors(readComponentFile(line('width=(literal)10 opacity=(literal)0.5 layoutSizingHorizontal=FILL')).problems), []);
+    assert.deepEqual(errors(readComponentFile(line('width=(literal)10 opacity=(literal)0.5 layoutSizingHorizontal=FIXED')).problems), []);
     assert.deepEqual(errors(readComponentFile(line('cornerRadius="{radius.md}"')).problems), [
       '"cornerRadius" does not apply to a LINE layer, in LINE "Tick"',
     ]);

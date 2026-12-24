@@ -332,7 +332,7 @@ FRAME Probe layoutMode=VERTICAL {
   });
 
   const PATCHES: Array<[what: string, before: string, after: string, hand?: (box: Node) => void]> = [
-    ['a side is given its first weight', '', 'width=(literal)80 opacity=(literal)0.5 strokeBottomWeight=(literal)2'],
+    ['a side is given its first weight', '', 'height=(literal)80 opacity=(literal)0.5 strokeBottomWeight=(literal)2'],
     ['a corner is given its own radius', 'cornerRadius=(literal)8', 'cornerRadius=(literal)8 topLeftRadius=(literal)2'],
     ['a height changes beside a width that hugs', 'height=(literal)40', 'height=(literal)50 opacity=(literal)0.5'],
     [

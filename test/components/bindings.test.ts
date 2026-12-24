@@ -98,15 +98,22 @@ describe('the table: which fields a CSS key fills', () => {
     [
       'padding',
       ['FRAME', 'SLOT'],
-      ['NONE'],
+      FLOW,
       { paddingTop: 'g.padding', paddingRight: 'g.padding', paddingBottom: 'g.padding', paddingLeft: 'g.padding' },
     ],
-    ['paddingBlock', ['FRAME', 'SLOT'], ['NONE'], { paddingTop: 'g.paddingBlock', paddingBottom: 'g.paddingBlock' }],
-    ['paddingInline', ['FRAME', 'SLOT'], ['NONE'], { paddingLeft: 'g.paddingInline', paddingRight: 'g.paddingInline' }],
-    ['paddingTop', ['FRAME', 'SLOT'], ['NONE'], { paddingTop: 'g.paddingTop' }],
-    ['paddingRight', ['FRAME', 'SLOT'], ['NONE'], { paddingRight: 'g.paddingRight' }],
-    ['paddingBottom', ['FRAME', 'SLOT'], ['NONE'], { paddingBottom: 'g.paddingBottom' }],
-    ['paddingLeft', ['FRAME', 'SLOT'], ['NONE'], { paddingLeft: 'g.paddingLeft' }],
+    ['paddingBlock', ['FRAME', 'SLOT'], FLOW, { paddingTop: 'g.paddingBlock', paddingBottom: 'g.paddingBlock' }],
+    ['paddingInline', ['FRAME', 'SLOT'], FLOW, { paddingLeft: 'g.paddingInline', paddingRight: 'g.paddingInline' }],
+    ['paddingTop', ['FRAME', 'SLOT'], FLOW, { paddingTop: 'g.paddingTop' }],
+    ['paddingRight', ['FRAME', 'SLOT'], FLOW, { paddingRight: 'g.paddingRight' }],
+    ['paddingBottom', ['FRAME', 'SLOT'], FLOW, { paddingBottom: 'g.paddingBottom' }],
+    ['paddingLeft', ['FRAME', 'SLOT'], FLOW, { paddingLeft: 'g.paddingLeft' }],
+    [
+      'padding',
+      ['FRAME'],
+      ['GRID'],
+      { paddingTop: 'g.padding', paddingRight: 'g.padding', paddingBottom: 'g.padding', paddingLeft: 'g.padding' },
+    ],
+    ['paddingInline', ['FRAME'], ['GRID'], { paddingLeft: 'g.paddingInline', paddingRight: 'g.paddingInline' }],
     ['gap', ['FRAME', 'SLOT'], FLOW, { itemSpacing: 'g.gap' }],
     ['gap', ['FRAME'], ['GRID'], { gridRowGap: 'g.gap', gridColumnGap: 'g.gap' }],
     ['rowGap', ['FRAME'], ['GRID'], { gridRowGap: 'g.rowGap' }],
@@ -179,6 +186,21 @@ describe('the table: which fields a CSS key fills', () => {
     assert.equal(grid.file.component?.notes, undefined);
   });
 
+  it('skips a padding on a layer with no layout, and says so for each key', () => {
+    const keys = ['padding', 'paddingInline', 'paddingLeft', 'opacity'];
+    for (const kind of ['FRAME', 'SLOT'] as const) {
+      const none = infer(kind, 'NONE', keys);
+      assert.deepEqual(none.fields, bound({ opacity: 'g.opacity' }));
+      assert.deepEqual(
+        none.file.component?.notes,
+        ['padding', 'paddingInline', 'paddingLeft'].map(
+          (key) =>
+            `${kind} "${kind === 'SLOT' ? 'Body' : 'Layer'}" tokens="{g}": "${key}" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped`,
+        ),
+      );
+    }
+  });
+
   it('reads the layout from the evaluated layer: a when that changes it changes where the gap goes, member by member', () => {
     const file = readComponentFile(
       `component Thing
@@ -234,7 +256,7 @@ FRAME Root layoutMode=VERTICAL tokens="{g}"
 });
 
 describe('what wins when two writers want one field', () => {
-  const key = (keys: string[], extra = '', borders?: GroupInfo['borders']) => infer('FRAME', 'NONE', keys, borders, extra).layer.fields;
+  const key = (keys: string[], extra = '', borders?: GroupInfo['borders']) => infer('FRAME', 'VERTICAL', keys, borders, extra).layer.fields;
 
   it('a field the file writes on the layer wins over the group', () => {
     const fields = key(['borderRadius', 'padding'], 'cornerRadius=(literal)3 paddingTop=(literal)1');

@@ -143,6 +143,8 @@ const STROKE_CAPS = [
 /** The corners `cornerRadius` sets, and the sides `strokeWeight` sets: Figma reports either's binding on these. */
 const CORNERS = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
 const SIDES = ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'];
+/** The fields that pad what a frame holds: only on a frame with a layout, a grid among them. */
+export const PADDING_FIELDS = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const;
 
 /** A field bound with `setBoundVariable` to a FLOAT variable under its own name. */
 const float = (field: string, scope: VariableScope, types: readonly string[] = ['dimension'], parts?: readonly string[]): FieldToken => ({
@@ -257,7 +259,7 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
     options: ['MIN', 'MAX', 'CENTER', 'SPACE_BETWEEN', 'SPACE_EVENLY', 'SPACE_AROUND'],
   },
   counterAxisAlignItems: { nodes: CONTAINER, value: 'enum', options: ['MIN', 'MAX', 'CENTER', 'BASELINE'] },
-  ...dimensions(['itemSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'gridRowGap', 'gridColumnGap'], 'GAP'),
+  ...dimensions(['itemSpacing', ...PADDING_FIELDS, 'gridRowGap', 'gridColumnGap'], 'GAP'),
   ...dimensions(SIDES, 'STROKE_FLOAT'),
   cornerRadius: { nodes: CONTAINER, value: 'dimension', token: float('cornerRadius', 'CORNER_RADIUS', ['dimension'], CORNERS) },
   ...dimensions(CORNERS, 'CORNER_RADIUS'),
@@ -365,7 +367,7 @@ export const isStructured = (spec: FieldSpec): boolean =>
   spec.value === 'effects' ||
   spec.value === 'grids';
 
-/** The fields that only make sense in a grid, and those that only make sense outside one. */
+/** The fields that only make sense in a grid, and those that only make sense in a flow. */
 export const GRID_ONLY_FIELDS = ['gridRowSizes', 'gridColumnSizes', 'gridRowGap', 'gridColumnGap'] as const;
 export const NOT_IN_GRID_FIELDS = ['primaryAxisAlignItems', 'counterAxisAlignItems', 'itemSpacing'] as const;
 /** The fields of a wrapping flow: only on a frame whose layoutMode is HORIZONTAL or VERTICAL (measured: WRAP throws on any other). */
