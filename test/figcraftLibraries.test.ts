@@ -389,6 +389,21 @@ FRAME Gallery layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertica
     }
   });
 
+  it('says, where a name is not found in a dry run, that the lock holds nothing yet for a library the run declares', async () => {
+    const fake = await startFakeFigcraft(['app']);
+    try {
+      const dry = await use(fake, ['--dry-run']);
+      assert.equal(dry.code, 1);
+      const [headline, ...reasons] = dry.stderr.trim().split('\n');
+      assert.match(headline, /cannot build "Gallery": \d+ things the file names could not be resolved/);
+      const named = Number(headline.match(/(\d+) things/)![1]);
+      assert.equal(reasons.length, named + 1, 'it is not counted among the names');
+      assert.match(reasons.at(-1)!, /^ {2}- library "kit" is declared, and the lock holds nothing for it: /);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('refuses at the start, in a dry run too, a library whose file is not there, whatever the lock holds for it', async () => {
     const fake = await startFakeFigcraft(['app']);
     const gone = join(folder, 'gone.figcraft');

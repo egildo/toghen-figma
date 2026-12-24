@@ -492,7 +492,7 @@ With no document loaded, discovery is an `ERROR` with `NO_RESOLVER`.
 | When | Where | Text |
 |---|---|---|
 | the map replaced a name | notes | `<what> is read as "<name>"` or `as (key)"…"`, `, as the overrides map says` |
-| a declared library the lock has no entry for | notes | `library "<name>" is declared, and the lock holds nothing for it: …` |
+| a declared library the lock has no entry for | notes; where a name could not be resolved, after the problems, and not counted among them | `library "<name>" is declared, and the lock holds nothing for it: …` |
 | a name in this file and in a declared library | problems | `<what> is in this file (<what is here>) and in library "<library>": a name found in both stops the build; rename one, or name the one to use in the overrides map` |
 | a name in two declared libraries | problems | `<what> is in libraries "<a>" and "<b>": name the one to use in the overrides map, as (key)"…"` |
 | a dry run | pending | `<what>: would import "<collection>/<name>" from library "<library>"` (a style by its name; a component as `the component` or `the component set "<name>"`) |

@@ -398,12 +398,13 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   const lock = loadLock();
   const overrides = lock.overrides ?? {};
   const libraries = declaredLibraries(options.libraries ?? [], overrides);
-  for (const name of libraries) {
-    if (!lock.libraries[name])
-      notes.push(
+  const unlocked = libraries
+    .filter((name) => !lock.libraries[name])
+    .map(
+      (name) =>
         `library "${name}" is declared, and the lock holds nothing for it: discover its variables, or pick its components, in the Build pane`,
-      );
-  }
+    );
+  notes.push(...unlocked);
   const replaced = (name: string, label: string): string => {
     const to = overrides[name];
     if (to === undefined) return name;
@@ -1056,7 +1057,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   if (problems.length > 0 || !page) {
     throw new ComponentRunError(
       `cannot build "${desired.component.name}": ${problems.length} thing${problems.length === 1 ? '' : 's'} the file names could not be resolved, and nothing was written`,
-      problems,
+      [...problems, ...unlocked],
     );
   }
 
