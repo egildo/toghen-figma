@@ -1372,7 +1372,16 @@ class Impl {
     const main = unwrap(component, 'swapComponent');
     this.env.record('node.swapComponent', this.id, main.id);
     if (main.type !== 'COMPONENT') throw new Error('in swapComponent: expected a component');
+    const own = Object.entries(this._main ? this.componentProperties : {}).filter(([key]) => this.overrides.has(key));
     this._main = main;
+    // Documented: `swapComponent` keeps overrides, by heuristics Figma does not give. unmeasured: that a property's value
+    // goes to the new component's of one name and type, as in FigCraft.
+    for (const [key, { type, value }] of own) {
+      const same = Object.entries(this.componentProperties).find(
+        ([other, held]) => other.split('#')[0] === key.split('#')[0] && held.type === type,
+      );
+      if (same) this.overrides.set(same[0], value);
+    }
   }
   async getMainComponentAsync(): Promise<ComponentNode | null> {
     return (this._main?.proxy as unknown as ComponentNode | undefined) ?? null;

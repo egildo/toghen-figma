@@ -36,7 +36,8 @@ const LAYERS: Record<string, Fields> = {
   'FRAME Box': {
     width: ['(literal)100', '(literal)120', 0],
     height: ['(literal)40', '(literal)50', 0],
-    layoutSizingHorizontal: ['FIXED', 'FILL', 'FILL'],
+    // The file can say nothing else beside a width.
+    layoutSizingHorizontal: ['FIXED', 'FIXED', 'FILL'],
     cornerRadius: ['"{space.md}"', '(literal)10', 20],
     opacity: ['(literal)0.5', '(literal)0.25', 0.75],
   },
@@ -519,4 +520,150 @@ describe('a property a person added to a set', () => {
         await fake.close();
       }
     });
+});
+
+describe('a layout a person took off or changed', () => {
+  useFigmaMock();
+
+  const card = (target: 'set' | 'artboard', holder: string, inside: string, after = ''): string =>
+    `${target === 'set' ? 'component Card\nproperties {\n    VARIANT Size s l\n}' : 'artboard Card'}
+FRAME Card layoutMode=VERTICAL {
+    FRAME Box ${holder} {
+        ${inside}
+        FRAME A width=(literal)10${after}
+    }
+}
+`;
+  const GRID = 'layoutMode=GRID';
+  const tracks = (rows: number) => `gridRowSizes { ${'FLEX; '.repeat(rows)}}\n        gridColumnSizes { FLEX; }`;
+  const cell = (row: number) => ` { grid row=${row} column=0; }`;
+  const grid = (target: 'set' | 'artboard', more = '') => card(target, GRID, `${tracks(2)}${more}`, cell(0));
+  const newCell = `\n        FRAME B width=(literal)10${cell(1)}`;
+  const flow = (target: 'set' | 'artboard', fields = '', more = '') => card(target, `layoutMode=HORIZONTAL${fields}`, more);
+  const filled = 'FRAME B layoutSizingHorizontal=FILL';
+
+  for (const target of ['set', 'artboard'] as const) {
+    const file = `card.${target === 'set' ? 'component' : 'artboard'}.kdl`;
+    const at = target === 'set' ? 'member "Size=s"' : 'artboard "Card"';
+    const cases: Array<[what: string, before: string, after: string, hand: (box: Node, held?: Held) => void, line: string | undefined]> = [
+      [
+        'the grid is off, and the file adds a layer in a cell',
+        grid(target),
+        grid(target, newCell),
+        (box) => (box.layoutMode = 'NONE'),
+        'and the file puts "B" in its grid',
+      ],
+      [
+        'the flow is off, and the file adds a layer that fills it',
+        flow(target),
+        flow(target, '', filled),
+        (box) => (box.layoutMode = 'NONE'),
+        'and the file gives "B" layoutSizingHorizontal=FILL',
+      ],
+      [
+        'the flow is off, and the file gives the frame a padding',
+        flow(target),
+        flow(target, ' paddingLeft=(literal)4'),
+        (box) => (box.layoutMode = 'NONE'),
+        'and the file gives it paddingLeft',
+      ],
+      [
+        'the flow goes the other way, and the file adds a layer that fills it',
+        flow(target),
+        flow(target, '', filled),
+        (box) => (box.layoutMode = 'VERTICAL'),
+        undefined,
+      ],
+      [
+        'a row is gone, and the file puts a layer in it',
+        grid(target),
+        grid(target, newCell),
+        (box) => (box.gridRowCount = 1),
+        'and the file puts "B" in its grid',
+      ],
+      [
+        'a layout is on, and the file adds a layer with a place of its own',
+        card(target, 'layoutMode=NONE', ''),
+        card(target, 'layoutMode=NONE', 'FRAME B x=(literal)30 width=(literal)10'),
+        (box) => (box.layoutMode = 'HORIZONTAL'),
+        'and the file gives "B" x',
+      ],
+      [
+        'a layout is on, and the file changes a layer that stands where the file puts it',
+        card(target, 'layoutMode=NONE', '', ' x=(literal)0 y=(literal)0 { constraints horizontal=MAX vertical=MIN; }'),
+        card(target, 'layoutMode=NONE', '', ' opacity=(literal)0.5 x=(literal)0 y=(literal)0 { constraints horizontal=MAX vertical=MIN; }'),
+        (box) => (box.layoutMode = 'HORIZONTAL'),
+        undefined,
+      ],
+      [
+        'the grid is off, and the file changes a width',
+        grid(target),
+        grid(target).replace(')10', ')12'),
+        (box) => (box.layoutMode = 'NONE'),
+        undefined,
+      ],
+    ];
+    for (const [what, before, after, hand, line] of cases)
+      it(`${line ? 'stops the run before it writes' : 'is kept, and the run goes on'}: ${what}, ${target}`, async () => {
+        const mock = createFigmaMock().install();
+        const { setId } = await runFile(mock, before, {}, file);
+        const root = target === 'set' ? (mock.node(setId!) as Node).children[0] : (mock.node(setId!) as Node);
+        const box = byAddress(root).get('Box')!;
+        hand(box);
+        const mode = box.layoutMode;
+        const writes = mock.writes().length;
+        const dry = await runFile(mock, after, { dryRun: true }, file);
+        const refusals = dry.warnings.filter((warning) => /pass --overwrite-drift to write the file's layout/.test(warning));
+        assert.equal(refusals.length, line ? 1 : 0, refusals.join('\n'));
+        if (!line) {
+          await runFile(mock, after, {}, file);
+          assert.equal(box.layoutMode, mode);
+          assert.deepEqual(planned(await runFile(mock, after, {}, file)), []);
+          return;
+        }
+        assert.ok(refusals[0].startsWith(`${at}, layer "Box": its `) && refusals[0].includes(line), refusals[0]);
+        await assert.rejects(runFile(mock, after, {}, file), (error: Error) => error.message.includes(refusals[0]));
+        assert.equal(mock.writes().length, writes);
+
+        await runFile(mock, after, { overwriteDrift: true }, file);
+        assert.deepEqual(planned(await runFile(mock, after, {}, file)), []);
+      });
+  }
+
+  it('is kept, and an instance in it that takes another value stays where the layout has it', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (label: string) => ({
+      'badge.component.kdl':
+        'component Badge\nproperties {\n    TEXT Label default=One\n}\nFRAME Badge {\n    TEXT Text characters=(property)Label\n}\n',
+      'card.component.kdl': `component Card\nFRAME Card layoutMode=NONE {\n    INSTANCE A component=Badge x=(literal)0 y=(literal)0 {\n        set Label=${label}\n    }\n}\n`,
+    });
+    try {
+      await sendFiles(fake, files('Two'));
+      fake.tabs[0].pages[0].children!.find((node) => node.name === 'Card')!.children![0].layout = { mode: 'horizontal' };
+      assert.match(await sendFiles(fake, files('Three')), /Card: 2 steps · 0 created · 1 updated · 0 deleted · 1 drifted/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('stops the run in FigCraft, which would leave the layer in no cell and write it again each time', async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      await sendFiles(fake, { 'card.component.kdl': grid('set') });
+      const box = fake.tabs[0].pages[0].children![0].children![0].children![0];
+      box.layout!.mode = undefined;
+      const after = { 'card.component.kdl': grid('set', newCell) };
+      const labels = fake.labels.length;
+      await assert.rejects(sendFiles(fake, after), /its layoutMode was changed by hand and is kept, and the file puts "B" in its grid/);
+      assert.deepEqual(
+        fake.labels.slice(labels).filter((label) => label !== 'Read'),
+        [],
+      );
+      await sendFiles(fake, after, '--overwrite-drift');
+      assert.equal(box.layout!.mode, 'grid');
+      assert.match(await sendFiles(fake, after), /Card: 0 steps/);
+    } finally {
+      await fake.close();
+    }
+  });
 });

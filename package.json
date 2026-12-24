@@ -1,6 +1,6 @@
 {
   "name": "@toghen/figma",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "bin": {
     "toghen-figma": "cli/bin.mjs"
@@ -25,7 +25,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@figma/plugin-typings": "^1.143.0",
-    "@toghen/ui": "^0.2.1",
+    "@toghen/ui": "^0.3.0",
     "@types/node": "^24.1.0",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.21.0",
@@ -34,13 +34,13 @@
   },
   "dependencies": {
     "@bgotink/kdl": "^0.4.0",
-    "@toghen/lib": "^0.3.0",
+    "@toghen/lib": "^0.4.0",
     "kdlet": "^0.1.0",
     "kdlet-guards": "^0.1.0",
     "tsx": "^4.20.3",
     "ws": "^8.23.0"
   },
-  "license": "MIT",
+  "license": "MIT AND OFL-1.1",
   "author": "Egildo Tagliareni <egildo@tagliareni.it>",
   "repository": {
     "type": "git",

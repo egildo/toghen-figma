@@ -68,7 +68,10 @@ export interface RunArguments extends LoadArguments {
   overwriteDrift?: boolean;
   /** Leave unread each set and artboard whose stamp holds the fingerprint of what the run would write for it. */
   skipUnchanged?: boolean;
-  /** The files are the whole system: list, and with `allowBreaking` remove, each set and artboard Toghen made that none declares. */
+  /**
+   * The files are the whole system: list, and with `allowBreaking` remove, each set and artboard Toghen made that none
+   * declares, and, where the entry is synced, each variable and style the document's sync wrote that no token has any more.
+   */
   prune?: boolean;
   /** List every skip, the quiet ones too, and every patch of a component set with its fields. */
   verbose?: boolean;
@@ -399,6 +402,15 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
         return 1;
       }
 
+  // `lock` reads a library a person published: there is nothing to make at its path.
+  if ((args.figcraft !== undefined || args.figcraftFile !== undefined) && args.library !== undefined && !builds) {
+    const path = resolve(io.cwd, args.library);
+    if (!existsSync(path)) {
+      io.stderr(`lock ${args.library}: there is no file ${path}; nothing was written\n`);
+      return 1;
+    }
+  }
+
   // 2. Wait for the plugin, or both with a library, or reach FigCraft, which needs no plugin.
   let bridge: Bridge;
   let target: Bridge | undefined;
@@ -455,6 +467,9 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
     }
   } catch (error) {
     io.stderr(`${(error as Error).message}\n`);
+    if (figcraft && !args.dryRun)
+      io.stderr(`${builds ? 'The library was not published and the' : 'The'} lock in the target was not written.\n`);
+    if (save && !args.dryRun) io.stderr(`${args.figcraftFile} was not saved: the run did not complete.\n`);
     await figcraft?.target.close();
     return 1;
   }
@@ -540,6 +555,14 @@ async function finishFigcraftLibrary(
   }
   io.stdout(`The lock in "${target.pin.tab.name}" holds "${name}" (${given}), written by the ${by}: ${counted(entry)}.\n`);
   return 0;
+}
+
+/** What was refused, one line a reason: a file that went away fails every operation left with the same one. */
+function describeFailures(results: ReadonlyArray<{ status: string; reason?: string }>, io: Io): void {
+  const reasons = new Map<string, number>();
+  for (const { status, reason = 'no reason given' } of results)
+    if (status === 'failed') reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+  for (const [reason, times] of reasons) io.stderr(`  failed: ${reason}${times > 1 ? ` (${plural(times, 'operation')})` : ''}\n`);
 }
 
 async function runSteps(
@@ -640,6 +663,14 @@ async function runSteps(
     }
   }
 
+  const collection = args.collection !== undefined ? { collectionName: args.collection } : {};
+  /** With --prune: the rows and the removals of what no token has any more, of one kind, and nothing else of the plan. */
+  const leftOver = async (type: 'PLAN_VARIABLE_SYNC' | 'PLAN_STYLE_SYNC'): Promise<Operation[]> => {
+    if (!args.prune || !source || args.entry === undefined) return [];
+    const response = await ask({ type, payload: { ...collection, prune: 'remove' } }, 'PLAN_READY');
+    return response.type === 'PLAN_READY' ? response.payload.operations : [];
+  };
+
   const planned: Operation[] = [];
   // A dry run writes nothing, so what the plans before a step would have made is told to it: the style plan, then each
   // component run. The file's collections are read once, for the names of those the plans do not create.
@@ -655,7 +686,10 @@ async function runSteps(
   if (source && args.entry !== undefined) {
     // 4. The variables.
     // Both plans are given the same collection name: the style plan binds a style's members to the variables the variable plan put there.
-    const collection = args.collection !== undefined ? { collectionName: args.collection } : {};
+    const prune = args.prune ? { prune: 'list' as const } : {};
+    // The styles' plan is asked for once the variables are written: what of it would stop the run is asked for before.
+    const styleRows =
+      args.dryRun || args.allowBreaking ? [] : (await leftOver('PLAN_STYLE_SYNC')).filter((operation) => operation.kind === 'BREAKING');
     const steps: { label: string; plan: Command; execute: Command }[] = [
       {
         label: 'Variable',
@@ -665,6 +699,7 @@ async function runSteps(
             ...collection,
             ...(args.allowBreaking ? { allowBreaking: true } : {}),
             ...(args.overwriteDrift ? { overwriteDrift: true } : {}),
+            ...prune,
           },
         },
         execute: { type: 'EXECUTE_VARIABLE_SYNC', payload: {} },
@@ -672,7 +707,7 @@ async function runSteps(
       // 5. The styles, since a component's text names a text style.
       {
         label: 'Style',
-        plan: { type: 'PLAN_STYLE_SYNC', payload: { ...collection, ...(args.overwriteDrift ? { overwriteDrift: true } : {}) } },
+        plan: { type: 'PLAN_STYLE_SYNC', payload: { ...collection, ...(args.overwriteDrift ? { overwriteDrift: true } : {}), ...prune } },
         execute: { type: 'EXECUTE_STYLE_SYNC', payload: {} },
       },
     ];
@@ -693,10 +728,11 @@ async function runSteps(
         return 1;
       }
       // Breaking steps are advisory in a dry run and a gate in a real one, as a component's are: nothing is written before someone who read them says so.
-      const breaking = response.payload.operations.filter((operation) => operation.kind === 'BREAKING').length;
+      describeRows(step.label === 'Variable' ? styleRows : [], io);
+      const breaking = response.payload.operations.filter((operation) => operation.kind === 'BREAKING').length + styleRows.length;
       if (breaking > 0 && !args.dryRun && !args.allowBreaking) {
         io.stderr(
-          `${step.label} sync will not run: ${plural(breaking, 'step')} would lose something in Figma, and nothing was written; pass --allow-breaking to take ${breaking === 1 ? 'it' : 'them'}\n`,
+          `${styleRows.length > 0 ? 'The' : step.label} sync will not run: ${plural(breaking, 'step')} would lose something in Figma, and nothing was written; pass --allow-breaking to take ${breaking === 1 ? 'it' : 'them'}\n`,
         );
         return 1;
       }
@@ -712,11 +748,7 @@ async function runSteps(
           io.stdout(`  skipped: ${result.reason}\n`);
       }
       if (failed > 0) {
-        // One line a reason: a file that went away fails every operation left with the same one.
-        const reasons = new Map<string, number>();
-        for (const { status, reason = 'no reason given' } of done.payload.results)
-          if (status === 'failed') reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
-        for (const [reason, times] of reasons) io.stderr(`  failed: ${reason}${times > 1 ? ` (${plural(times, 'operation')})` : ''}\n`);
+        describeFailures(done.payload.results, io);
         io.stderr(`${step.label} sync did not complete, so no component was run.\n`);
         return 1;
       }
@@ -828,7 +860,43 @@ async function runSteps(
     );
     exit = 1;
   }
-  // 7. Exit. The plugin stays open, and finds the next run by itself.
+  // 7. With --prune, the variables and the styles no token has any more, last: a component of this run may have let go of
+  // one a moment ago. A style goes before the variables it may still be bound to.
+  if (args.prune && (args.dryRun || exit !== 0)) {
+    const counts = [
+      ['variable', (await leftOver('PLAN_VARIABLE_SYNC')).filter(({ kind }) => kind === 'DELETE_VARIABLE').length],
+      ['style', (await leftOver('PLAN_STYLE_SYNC')).filter(({ kind }) => kind === 'DELETE_STYLE').length],
+    ] as const;
+    const left = counts.reduce((sum, [, n]) => sum + n, 0);
+    const said = counts.flatMap(([noun, n]) => (n === 0 ? [] : [n === 1 ? `one ${noun}` : plural(n, noun)])).join(' and ');
+    if (left > 0)
+      io.stderr(
+        args.dryRun
+          ? `${said} ${left === 1 ? 'has' : 'have'} no token; a run with --prune and --allow-breaking removes ${left === 1 ? 'it' : 'them'}.\n`
+          : `${said} with no token ${left === 1 ? 'was' : 'were'} not removed: the run did not complete.\n`,
+      );
+    if (left > 0) exit = 1;
+  } else if (args.prune && args.allowBreaking) {
+    for (const [plan, execute] of [
+      ['PLAN_STYLE_SYNC', 'EXECUTE_STYLE_SYNC'],
+      ['PLAN_VARIABLE_SYNC', 'EXECUTE_VARIABLE_SYNC'],
+    ] as const) {
+      if ((await leftOver(plan)).length === 0) continue;
+      const done = await ask({ type: execute, payload: {} }, 'OPERATION_COMPLETE');
+      if (done.type !== 'OPERATION_COMPLETE') continue;
+      for (const { status, operation } of done.payload.results) {
+        if (status !== 'applied') continue;
+        if (operation.kind === 'DELETE_STYLE') io.stdout(`removed the style "${operation.styleName}"\n`);
+        if (operation.kind === 'DELETE_VARIABLE')
+          io.stdout(`removed the variable "${operation.variableName}" of "${operation.collectionName}"\n`);
+      }
+      if (done.payload.failed > 0) {
+        describeFailures(done.payload.results, io);
+        exit = 1;
+      }
+    }
+  }
+  // 8. Exit. The plugin stays open, and finds the next run by itself.
   return exit;
 }
 

@@ -1,21 +1,26 @@
 import type { Resolver } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
-import { countSkipsByCause, type Operation, type SkipCounts, type SyncPlan } from '../../shared/operations.js';
-import { indexFigmaCollections, type FigmaCollectionIndex } from '../utils/figmaCollectionIndex.js';
+import { countSkipsByCause, type Operation, type SkipCause, type SkipCounts, type SyncPlan } from '../../shared/operations.js';
+import { indexFigmaCollections, type FigmaCollectionIndex, type IndexedVariable } from '../utils/figmaCollectionIndex.js';
 import { flatMap } from '../utils/lists.js';
 import {
   compareToken,
   describeRouting,
   driftedModes as driftedModesOf,
   staleModes as staleModesOf,
+  tokenOfKey,
   unwritableCells,
+  unwritten,
 } from '../utils/correspondence.js';
 import { builtEarlier, closedBecause, standingOf, type CollectionStanding } from '../utils/standing.js';
 import { MAX_MODES } from '../utils/resolverModes.js';
 import { layoutSaid } from '../utils/folds.js';
+import { hasScopes } from '../utils/purpose.js';
 import { movesOf } from '../utils/moves.js';
 import { keepsNoStamp } from '../components/stamp.js';
+import { StyleSyncEngine } from './styleSyncEngine.js';
 import { buildSum, type Sum, type SumCollection } from '../utils/sum.js';
+import { leftOverNote, looksLikeBase, takenFromOthers } from '../utils/syncState.js';
 
 export interface PlanSummary {
   [key: string]: number | SkipCounts;
@@ -41,6 +46,11 @@ export interface PlanOptions {
   allowBreaking?: boolean;
   /** Whether a mode Figma holds another value for than the sync wrote is written with the document's, or left alone. */
   overwriteDrift?: boolean;
+  /**
+   * The variables no token has any more (`leftOver`) are counted in a note. `list` adds a `BREAKING` row for each.
+   * `remove` answers with those rows and their removals and nothing else: a plan of its own, run last.
+   */
+  prune?: 'list' | 'remove';
 }
 
 /** @see SyncPlan — shared with style sync, which has the same contract. */
@@ -100,6 +110,36 @@ function codeSyntaxOperation(variableId: string, value: string, path: string): O
 }
 
 /**
+ * The variables this document's sync wrote that no token has any more: stamped with a key nothing in the sum has. That
+ * is one whose token was deleted or became a style, and also one of a part that is now a mode, of a chain's link the
+ * chain lost, and of a token only a context Figma does not get defines: nothing writes them any more.
+ *
+ * Not one of a token that is in the document and refused or skipped, which keeps what it has (`unwritten`, and
+ * `unbuilt`, the tokens the style plan skips); nor one another token takes by its name (`adopted`); nor one in a
+ * collection nothing may be written to; nor a person's copy, which the index leaves out.
+ */
+async function leftOver(
+  sum: Sum,
+  standing: ReadonlyMap<string, CollectionStanding>,
+  figmaIndex: FigmaCollectionIndex,
+  adopted: ReadonlySet<string>,
+  unbuilt: () => Promise<ReadonlySet<string>>,
+): Promise<IndexedVariable[]> {
+  const kept = unwritten({ sum, standing, figmaIndex });
+  const closed = ({ variableCollectionId }: IndexedVariable): boolean => {
+    const home = standing.get(figmaIndex.byId[variableCollectionId]?.name);
+    return home !== undefined && closedBecause(home) !== undefined;
+  };
+  const left = Object.entries(figmaIndex.variablesByToken).filter(
+    ([key]) => key.startsWith(`${sum.dsName}.`) && !sum.variableByKey.has(key) && !kept(key),
+  );
+  const skipped = left.some(([key]) => tokenOfKey(sum, key)?.routing.kind === 'style') ? await unbuilt() : new Set<string>();
+  return flatMap(left, ([key, stamped]) =>
+    skipped.has(tokenOfKey(sum, key)?.path ?? '') ? [] : stamped.filter((variable) => !adopted.has(variable.id) && !closed(variable)),
+  );
+}
+
+/**
  * The collection names the target refuses, though no collection of the file's own has them. FigCraft keeps one collection
  * of a name, a library's copy included; Figma refuses none.
  */
@@ -126,7 +166,8 @@ export class VariableSyncEngine {
    *
    * A mode a modifier's collection holds and the modifier no longer has is a
    * breaking step: it is always listed (`BREAKING`), and the plan carries the
-   * deletion (`DELETE_MODE`, after every value is written) only with `allowBreaking`.
+   * deletion (`DELETE_MODE`) only with `allowBreaking`: after every value is written, or, where the collection would
+   * hold more modes than Figma allows until it goes, before the new modes are added.
    */
   async buildPlan(
     resolver: Resolver,
@@ -185,8 +226,8 @@ export class VariableSyncEngine {
       return stopped((closedBecause(base) as { message: string }).message);
     }
 
-    const taken = await takenNames();
-    const refused = sum.collections.filter(({ name }) => !standing.get(name)?.existing && taken.includes(name));
+    const reserved = await takenNames();
+    const refused = sum.collections.filter(({ name }) => !standing.get(name)?.existing && reserved.includes(name));
     if (refused.length > 0) {
       const names = refused.map(({ name }) => `"${name}"`).join(', ');
       return stopped(
@@ -218,22 +259,26 @@ export class VariableSyncEngine {
     }
 
     // A collection holding variables stamped for this document's tokens, which no collection of the sum is named for
-    // any more: its modifier, or the last part of its axis, is gone. Removing a whole collection is not designed, so it is left alone.
+    // any more: its modifier, or the last part of its axis, is gone; or it was the base, one mode named `default`, before
+    // `--collection` changed. Removing a whole collection is not designed, so it is left alone.
     const named = new Set(sum.collections.map((collection) => collection.name));
-    const vanished = new Set<string>();
+    const vanished = new Map<string, { wasBase: boolean }>();
     for (const [token, stamped] of Object.entries(figmaIndex.variablesByToken)) {
       if (!token.startsWith(`${sum.dsName}.`)) continue;
       for (const variable of stamped) {
         const collection = figmaIndex.byId[variable.variableCollectionId];
-        if (collection && !named.has(collection.name)) vanished.add(collection.name);
+        if (collection && !named.has(collection.name)) vanished.set(collection.name, { wasBase: looksLikeBase(collection) });
       }
     }
-    for (const name of vanished) {
+    for (const [name, { wasBase }] of vanished) {
       operations.push({
         kind: 'WARNING',
         message:
-          `Collection "${name}" holds variables this document wrote, but nothing in the document is named ` +
-          `"${name}" any more (a modifier or a folded part axis of that name is gone). It is left alone.`,
+          `Collection "${name}" holds variables this document wrote, ` +
+          (wasBase
+            ? `and this run writes the document's base collection as "${collectionName}" (--collection changed). ` +
+              `It is left alone: delete it in Figma once nothing uses it.`
+            : `but nothing in the document is named "${name}" any more (a modifier or a folded part axis of that name is gone). It is left alone.`),
       });
     }
 
@@ -270,6 +315,34 @@ export class VariableSyncEngine {
     for (const { variables } of tokens) {
       for (const { link } of variables) if (link.action === 'use' && link.adopted) adopted.add(link.variableId);
     }
+
+    const left = await leftOver(sum, standing, figmaIndex, adopted, async () => {
+      const { operations: ofStyles } = await new StyleSyncEngine().buildPlan(resolver, conversionMap, collectionName);
+      const causes: (SkipCause | undefined)[] = ['cannot-build', 'no-font', 'refused-routing'];
+      return new Set(flatMap(ofStyles, (op) => (op.kind === 'SKIP' && causes.includes(op.cause) ? [op.path] : [])));
+    });
+    const removals = flatMap(left, (variable): Operation[] => {
+      const copies = figmaIndex.copies.filter(({ of }) => of.id === variable.id).map(({ copy }) => copy);
+      const from = figmaIndex.byId[variable.variableCollectionId]?.name ?? '';
+      return [
+        {
+          kind: 'BREAKING',
+          message: `"${variable.name}" in "${from}" has no token any more; it is removed at the end of the run${copies.length > 0 ? `; ${keepsNoStamp(copies)}` : ''}.`,
+        },
+        {
+          kind: 'DELETE_VARIABLE',
+          variableId: variable.id,
+          variableName: variable.name,
+          collectionName: from,
+          ...(copies.length > 0 ? { strip: copies.map((copy) => copy.id) } : {}),
+        },
+      ];
+    });
+    if (options.prune === 'remove') return { operations: removals };
+
+    const copied = new Set(figmaIndex.copies.map(({ copy }) => copy.id));
+    /** What the plan takes by its name and writes, by the token its stamp names until then. */
+    const taken: { token: string; collection: string }[] = [];
 
     for (const [at, compared] of tokens.entries()) {
       const { routing, variables } = compared;
@@ -350,6 +423,11 @@ export class VariableSyncEngine {
       }
 
       const stale = variables.map((variable) => staleModesOf(variable, options.overwriteDrift));
+      variables.forEach(({ link, collection }, index) => {
+        if (link.action !== 'use' || !link.adopted || stale[index].length === 0 || copied.has(link.variableId)) return;
+        const token = figmaIndex.variableById[link.variableId].stamp?.is.token;
+        if (token !== undefined) taken.push({ token, collection });
+      });
       // Taken on purpose, drift is written and not reported.
       const drifted = options.overwriteDrift ? [] : [...new Set(flatMap(variables, (variable) => driftedModesOf(variable)))];
       // Scopes follow the drift rule too: a list a designer changed is kept, and said.
@@ -479,7 +557,7 @@ export class VariableSyncEngine {
             path: variable.name,
             variableType: routing.variableType,
             // A variable is made for what it is for, never with Figma's default of every field.
-            scopes: variable.scopes.planned,
+            ...(hasScopes(routing.variableType) ? { scopes: variable.scopes.planned } : {}),
             tokenPath: variable.key,
           });
           operations.push(codeSyntaxOperation(variableId, variable.codeSyntax, variable.key));
@@ -508,9 +586,19 @@ export class VariableSyncEngine {
       });
     }
 
+    operations.push(...takenFromOthers('variable', taken, sum.dsName));
+    operations.push(...leftOverNote('variable', left.length, options.prune === 'list'));
+    if (options.prune === 'list') operations.push(...removals.filter((op) => op.kind === 'BREAKING'));
+
     // What stays offered to every field is said once, so that it is a choice and not an oversight.
     const everywhere = sum.tokens
-      .filter((token) => token.routing.kind === 'variable' && token.purpose?.source === 'type' && token.purpose.scopes[0] === 'ALL_SCOPES')
+      .filter(
+        ({ routing, purpose }) =>
+          routing.kind === 'variable' &&
+          hasScopes(routing.variableType) &&
+          purpose?.source === 'type' &&
+          purpose.scopes[0] === 'ALL_SCOPES',
+      )
       .map((token) => token.path);
     if (everywhere.length > 0) {
       const many = everywhere.length > 1;
@@ -527,7 +615,10 @@ export class VariableSyncEngine {
    * Adds the modes the modifier has and the collection lacks, lists the modes the collection holds and the
    * modifier no longer has as breaking, and reports the one mode problem that cannot be fixed.
    *
-   * The deletions come back apart: they run last, after every value of the remaining modes is written.
+   * The deletions come back apart: they run last, after every value of the remaining modes is written. Only where the
+   * new modes would not fit beside the old ones do they come first, among the operations. They fit then: what stays
+   * and what is added are the modifier's modes, and those were counted. A run that stops in between has lost the old
+   * mode's values, and the next one adds what is missing.
    * A collection whose Figma default mode is gone from the modifier is closed and never gets here.
    * The default mode is the first of `modes`, and that is a context the modifier still has, so no mode
    * listed for deletion is ever the default one.
@@ -541,16 +632,8 @@ export class VariableSyncEngine {
     const operations: Operation[] = [];
     const deletions: Operation[] = [];
 
-    for (const modeName of spec.modes) {
-      if (!collection.modes.some((mode) => mode.name === modeName)) {
-        operations.push({
-          kind: 'ADD_MODE',
-          collectionId: collection.id,
-          collectionName: collection.name,
-          modeName,
-        });
-      }
-    }
+    const added = spec.modes.filter((modeName) => !collection.modes.some((mode) => mode.name === modeName));
+    const makesRoom = added.length > 0 && collection.modes.length + added.length > MAX_MODES;
 
     const figmaDefault = collection.modes[0]?.name;
     for (const gone of existing.goneModes) {
@@ -558,10 +641,13 @@ export class VariableSyncEngine {
         kind: 'BREAKING',
         message:
           `the mode "${gone.name}" of collection "${collection.name}" is gone: values in it are lost, ` +
-          `and a frame or variant pinned to it falls back to "${figmaDefault}"`,
+          `and a frame or variant pinned to it falls back to "${figmaDefault}"` +
+          (makesRoom
+            ? `; it is deleted before ${added.map((name) => `"${name}"`).join(', ')} ${added.length === 1 ? 'is' : 'are'} added, since Figma allows ${MAX_MODES} modes`
+            : ''),
       });
       if (allowBreaking) {
-        deletions.push({
+        (makesRoom ? operations : deletions).push({
           kind: 'DELETE_MODE',
           collectionId: collection.id,
           collectionName: collection.name,
@@ -569,6 +655,10 @@ export class VariableSyncEngine {
           modeName: gone.name,
         });
       }
+    }
+
+    for (const modeName of added) {
+      operations.push({ kind: 'ADD_MODE', collectionId: collection.id, collectionName: collection.name, modeName });
     }
 
     // Figma's default mode is modes[0] and cannot be reassigned or reordered;

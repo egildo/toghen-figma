@@ -2234,3 +2234,252 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 - **An instance that follows a property and is swapped by hand in one member of a set** is not seen in FigCraft: the property's default stays, and the receipt holds the property. `--overwrite-drift` leaves it too. Nor is one that an earlier run left on the last component after a new default.
 - **The line for a library the lock holds nothing for** sends its reader to the Build pane, which a run into FigCraft has not: there a run without `--dry-run` writes the entry.
+
+## Ruled and built: a component file says one thing about a size, and spaces only what has a layout (24 December 2026)
+
+**Status:** done, not released.
+
+**Where it comes from.** Rulings 31a and 32a of the review of December 2026, both Egildo's, 24 December 2026.
+
+**Built, 31a.** The check refuses, with the line and both fields:
+
+- **a literal size beside a sizing that lets the layer size itself**, `HUG`, `FILL` or a text's `textAutoResize`, as it refused a token there;
+- **a height, literal or token, on a text whose width is `HUG`**: such a text hugs its height too;
+- **`FILL` beside `layoutPositioning=ABSOLUTE`**;
+- **a size under its own minimum or over its own maximum, and a minimum over its maximum**, on each axis.
+
+**Built, 32a.** The check refuses `itemSpacing`, the two alignments and the four paddings on a `FRAME` or a `SLOT` with no `layoutMode`, or with `NONE`. A padding that `tokens="{group}"` gives such a layer is not written, and a note says so, as for a gap: the author did not write it there.
+
+**What breaks.** A file that says one of these stops. A `tokens=` group no longer pads a frame with no layout. Apply reads the same table, so a group applied to a layer with no layout skips its paddings, with a row for each key; a padding field picked by name is still written.
+
+**Decided in the build.** Limits are compared where both are `(literal)`. A token has a value for each mode, and the check of a layout holds no values.
+
+**Measured,** headless, with `figcraft-cli` 0.20.0 and 0.21.0, files built by 0.2.1 and run three times:
+
+- A `width` of 50 beside `FILL` is 300 wide, the parent's; 50 with a minimum of 100 is 100; a text of width 200 that hugs is 17 wide; an absolute layer that fills is fixed. Each is patched on every run. A minimum of 100 with a maximum of 40 is patched on the second run and reads as a hand edit on the third, and so does a height of 80 on a text whose width hugs. That height as a token is patched on every run.
+- A literal gap, padding or alignment on a frame with no layout turns a horizontal one on.
+- A padding bound to a variable there turns none on. In a file 0.2.1 built so, the next run says that the file no longer declares the four paddings and leaves their bindings, and the run after plans nothing. A new file has no such bindings, and its second run plans nothing.
+
+**Not measured:** Figma itself.
+
+**Closes** the line noted before, *A plain width beside HUG or FILL on the same axis*. *A text that hugs its width and is fixed in height* is closed where the file gives the height. A text with `layoutSizingHorizontal=HUG` and `layoutSizingVertical=FIXED` and no height still passes the check and is patched on every run.
+
+## Built: a component run settles, and stops before what cannot hold (24 December 2026)
+
+**Status:** ruled by the maintainer and built, 24 December 2026.
+
+**Where it comes from.** The rulings 18a, 19a, 21a, 30c, 33a, 34b and 39a on what the review of December 2026 left open in component and artboard runs, and a fault met on the way: an instance in FigCraft that kept a default its component no longer had.
+
+**Built:**
+
+- **A set's description that is not the file's is written over, and the run says so (18a).** It was written over with nothing said. No receipt is kept of it, so the line is the same when the file is what changed. The update of a set in FigCraft now writes it too: only a new set got it.
+- **A layer placed by its constraints is written again after a change to its member (19a).** A run that changed a frame's size moved or stretched what its constraints hold, and the next run called that a hand edit. The last steps on a member now give each such layer the size and the place the file declares, less what a person changed. A new set and a new artboard in FigCraft do the same at the end of the build.
+- **A slot's limits go into FigCraft (21a).** They were only kept beside the stamp. FigCraft 0.21.0 takes them; one that does not know them is asked once in a run, and there the record is trusted as before. A set built by an earlier version gets them on its next run. A change by hand is then seen and written over.
+- **A full slot can change what it holds (21a).** In an artboard a layer that leaves a slot is deleted before the new one is made, and a replaced one before its replacement, where nothing in it is kept.
+- **`maxLines` without `textTruncation=ENDING` is refused for Figma (30c)**, before anything is written, since Figma drops it with no error. FigCraft holds it, and nothing changes there.
+- **A change that does not fit a layout a person changed stops the run before it writes (33a)**, in both targets, in a set and in an artboard. The line names the layer, what was changed, what the file asks, and `--overwrite-drift`.
+- **An instance that changes component takes the new one's defaults (34b)** for each property of one name and type that showed the old one's, in both targets. A value of its own stays.
+- **A new default reaches the instances in FigCraft**, on every page, as it does by itself in Figma. FigCraft writes every value on the instance, so they kept the old one. A property whose new default is another component does the same for the instances that follow it.
+- **A `set` value of a `TEXT` property that is also a component's name is written as text in FigCraft.** It went in as the component's number.
+
+**Ruled, 24 December 2026, 39a:** an opacity a person sets beside a bound colour is drift in FigCraft. The entry before this one had it as decided in the build. It narrows ruling 8a (24 October 2026) to Figma, where a bound paint is still compared by its variable alone. Nothing in the code changed.
+
+**What breaks for a user:**
+
+- With FigCraft 0.21.0 an artboard that puts more in a slot than its limit, or a layer that is no instance of a preferred component where only those go, was built and now stops, with FigCraft's own line. Designers meet the limits too.
+- A file whose text has `maxLines` and no `textTruncation=ENDING` was built in Figma and is now refused.
+- A run that asked a changed layout for what it cannot hold failed part way in Figma, and in FigCraft wrote without effect. Both now stop at the start.
+- A description someone wrote by hand in FigCraft on a set whose file has one is lost at the next run, as it was in Figma.
+- Instances that showed an old default change what they show.
+
+**What the build found:**
+
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0. Files with constraints, with new defaults and swaps, and with slots were built, edited and run again: the second run after each step planned nothing, on both. A file built on 0.20.0 took its limits at the first run on 0.21.0.
+- 0.21.0 lists only the limits that are not the default, refuses a minimum above the maximum, and keeps what a slot holds already when a limit comes in under it. Moving a layer inside its own full slot is taken. 0.20.0 refuses the whole batch that names a limit.
+- 0.20.0 does not report a set's description, so there it is written on each run and nothing is said.
+- Not measured: anything in Figma itself, where `swapComponent` keeping a property's value is what the typings say and the mock does; the live FigCraft app, and how it answers about limits.
+
+**Closes:** the *Noticed, not fixed* line of the entry of 23 December 2026 on a hand change of a frame's `layoutMode`.
+
+**Noticed, not fixed:**
+
+- **A frame resized before the component step**, by a new value of a variable its size is bound to, or by a nested component an earlier file changed, still makes the layers its constraints place read as changed by hand. The run cannot tell the two apart; `--overwrite-drift` settles it.
+- **A layer placed by constraints that is new in a member**, whose frame then grows by another new layer, is put in its place by the run after.
+- **A chosen value that is the old default** is taken for the default, at a swap and at a new default.
+- **Instances an earlier version left on an old default**, those with no stamp and those in a file that uses a library keep it.
+- **A layer the file moves out of a full slot** in the run that puts another in: FigCraft refuses the new one, since it is made first.
+- **A `set` text that is also a component's name** is still written on every run.
+- **A set with slot limits, in FigCraft 0.20.0**, costs each run one refused batch and a second reading of the file.
+
+## Ruled and built: a renamed style, a full collection, a second document, and what no token has (24 December 2026)
+
+**Status:** done, not released.
+
+**Where it comes from.** The review of 0.2.1 left open questions, and Egildo ruled on them the same day, by number: 36a, 15a, 16a, 17a and 30f. Three faults of the same review are fixed with them.
+
+**Ruled and built:**
+
+- **A style gets its name back, as a variable does** (36a). A `RENAME_STYLE` puts back the name of its token, first in the plan, with a warning that says which name went. `frees` on `CREATE_STYLE` is gone: it was the same step for one case. A name chosen by hand is lost.
+- **A full collection gives up the old mode first** (15a). One context replaced by another in a modifier of ten made Figma refuse the eleventh mode, after everything before it was written. With `--allow-breaking`, and only where the collection would pass ten, the old mode is now deleted before the new one is added. If the run stops in between, the next finishes. The screen never deletes a mode, so it refuses such a plan before its first write and names the mode.
+- **A sync that takes what another document wrote says so** (16a): one warning for each other document, with its name, the count and the collections. Nothing else changes: the two can still take the same variables from each other on every run, in plain sight.
+- **`--prune` covers variables and styles** (17a). Every sync says how many no token has any more. `--prune` lists them, and with `--allow-breaking` removes them at the end of the run, after the components.
+- **The lock entry of `--use` stays when the check stops the run** (30f), and the documents say so. No code changed.
+
+**Breaks:**
+
+- A style renamed by hand in Figma loses that name on the next sync.
+- `sync --prune` used to look at sets and artboards alone. It now lists variables and styles too: a dry run that passed may exit 1, a real run without `--allow-breaking` may stop, and one with it removes them.
+- `variables` takes `--prune`.
+
+**Fixed:**
+
+- **`lock` refuses a FigCraft library whose file is not there**, in a dry run too, before it reaches FigCraft, as `--use` does.
+- **The base collection of another `--collection` name is said to be that.** The plan said that a modifier of that name was gone. A component file that found a token in both was told that the wrong one of the two was the older: it is now told that both were written for the token, and to delete the one no longer synced into.
+- **A run that stops while it opens its files says what was not written**: a target that is the library itself gave the error alone, with nothing of the lock, the library or the file.
+
+**Decided in the build:**
+
+- A token that is in the document and that the plan skips keeps its variable or style, however wrong its value is. So does a style whose token only a context other than the default defines. So does what is in a collection the plan may not write to.
+- A document with no token removes nothing: more often a wrong path than a wish.
+- The rows of a removal say *at the end of the run*, and the removal is a plan of its own. *Not chosen:* to delete within the two plans, which would take a variable from a component the same run is about to bind to another.
+- A real run without `--allow-breaking` asks for the styles' rows before it writes the variables. The style plan comes after them, and its gate would have stopped a run half done.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, on synthetic files, the same in both: two documents taking a variable and a style from each other; a deleted token and a deleted style listed, refused, removed after the component let go of them, and a second run with nothing to say; a style renamed by hand, named back; one mode of ten replaced; a second `--collection` name; `lock` with no file; a target that is its own library.
+
+**Not measured:** Figma itself. There, a style given a name another style holds, a mode deleted and one added at the limit of ten, and what a layer shows when its style or variable is removed, rest on the typings and on the tests' stand-in. Nor was the running FigCraft app.
+
+**Closes**, in the entry *Fixed: the engines, the lock and a sync into FigCraft* of 23 December 2026: under *Noticed, not fixed*, the lines on a style renamed in Figma and on two hand renames in a chain; and its rejection of a `RENAME_STYLE` operation.
+
+**Noticed, not fixed:**
+
+- **A document given another name** leaves its old base collection, and no run mentions it: its stamps carry the old name, as another document's would.
+- **A folded token that is itself refused** leaves the old variables of its parts counted as left over.
+
+## Built: the screen follows its rulebook, and its words can be read (24 December 2026)
+
+**Status:** built. Rulings 22a, 23a and 24a of [the rulings of 23 December 2026](https://codeberg.org/Toghen/house), the screen's part. The colours of 24a are `@toghen/ui`'s.
+
+**22a. The code follows the rulebook.**
+
+- **A drifted token counts once (R14).** Its row counted under *skip* and under *drifted*. It now counts under *drifted* alone, and still reads `SKIP`. The engines' summary and the command line's line are as they were: there `drifted` is a part of `skips`, printed once as such.
+- **The picture of the tokens survives a run (R15).** `OPERATION_COMPLETE` cleared it. It now stays, and the Tokens pane looks again only when it is in front. Its time is said in the two places that drew its dots without one, Sync's label row and Apply's counts, and in the drift popover. The layer counts and an open popover are still cleared: a count carries no time (R11).
+- **A load still clears it.** The picture compares one document with the file. So a sync from the command line, which loads the document first, still loses it.
+
+**23a. Three sign-offs in the rulebook.** The status bar's two controls are signed off. The checkbox that allows breaking steps is an exception of its own, under the rows it permits. *Selection* is *Apply* in R8's spot and in *Not exceptions, checked*. No code changed. This closes *Not changed, needing sign-off* in *Built: the Apply pane (22 October 2026)*.
+
+**24a. Contrast, the screen's two rules.** No faint grey reaches 4.5 on a tint in dark and stays apart from the labels' grey. So a problem row's short reason takes the labels' grey, and a token's detail in its row takes the sunken ground it has as a panel.
+
+- **Decided in the build:** the detail's ground reaches the row's edges, over the row's padding. With the padding of the plan alone it was a box inside the tinted row, its words against the box's left edge.
+
+**Two rows for what a style sync will do.** `RENAME_STYLE` and `DELETE_STYLE` are drawn as a variable's rename and removal are.
+
+**What changes for a user.** The *skip* count is lower where something drifted. After a run the dots may be older than the file, and say so.
+
+**Measured** in the preview page with headless Chromium, at 460 × 720, 320 × 600 and 980 × 620, light and dark: the fixture's plan went from `22 skip · 2 drifted` to `20 skip · 2 drifted`; after a run behind another pane the three times are drawn, and no pane runs sideways. **Not measured:** the look in Figma's own window; the contrast with `@toghen/ui`'s new colours, which these two rules do not need but the rest of the screen does.
+
+## Ruled and built: a value in every mode, and every kind of value Figma holds (24 December 2026)
+
+**Status:** done, not released.
+
+**Where it comes from.** Rulings 20b, 38a, 30d and 30e of [the rulings of 23 December 2026](https://codeberg.org/Toghen/house); lib's 1a, 3c, 5a and 8a of the same round, as this package meets them; and what the round's earlier entries left open.
+
+**Ruled and built:**
+
+- **A computed value has a mode for each context that changes it** (38a). `color-mix()` over a colour that `theme=dark` changes was written with the value at the defaults, and a warning. Where the contexts of exactly one modifier change it, the variable now lives in that modifier's collection, with each value. Two modifiers or more would need the product, so there it stays as it was, with the warning.
+- **Durations and easings are variables** (20b): `TIMING`, in seconds, and `EASING`. FigCraft holds a duration as a number, in milliseconds, and an easing from 0.21.0; an older one skips it.
+- **`COLOR_OPACITY` can be declared** (20b), alone or with `OPACITY`, and makes the token an opacity, in percent. FigCraft has no such scope, so a run into it refuses the list.
+- **What lib reads anew is held by tests** (1a, 3c, 5a, 8a). A dot in the document's name stays in the collection's, and is a hyphen in the stamps. An inherited token and a `$ref` are aliases. A context named `default` is a mode like any other. A context that gives a whole value over a partial one is an ordinary step.
+- **The published documents link to each other by full address** (30d), and **the licence names the fonts** (30e): `MIT AND OFL-1.1`.
+
+**Breaks:**
+
+- A computed variable that moves needs one run with `--allow-breaking`. The old variable is removed, so what a person bound to it by hand is lost, and a library's key for it changes: publish, and run `lock` again.
+- A document with durations or easings gains variables. A `figma.scopes` list with a scope in it, on a group above them, was read by nothing and now refuses them in Figma.
+- A FigCraft file that gains an easing can no longer be opened by 0.20.0.
+- A text `FIXED` on an axis it sizes itself on is an error in a component file.
+- A tool that allows only the exact licence `MIT` will ask about the package.
+
+**Fixed:**
+
+- **`--prune` keeps what a refused or skipped token holds**, the old variables of its parts included.
+- **An inherited token whose source has a hole is refused as its source is.** One that inherits it in turn got an alias to a variable that is never made, and the run failed there.
+- **The scopes of a group's own token** (`$root`) come from the group's name. They came from `$root`, which says nothing.
+- **A text with `layoutSizingHorizontal=HUG`, `layoutSizingVertical=FIXED` and no height** is refused, as is `FIXED` beside a `textAutoResize` that sizes the same axis. FigCraft settles on one of the two, so every run wrote the text again, or called it changed by hand.
+
+**Decided in the build:**
+
+- The check of a component file still asks what Figma holds. So a field bound to a duration passes the check and is refused by the run's plan, as a colour on a number's field is. In FigCraft, where a duration is a number, nothing refuses it.
+- An easing whose first or third number is outside 0 to 1 is skipped: it is no cubic Bézier curve in CSS.
+- An `EASING` that holds a spring or one of Figma's named curves never agrees with a token: a token is four numbers.
+
+**Measured** headless with `figcraft-cli` 0.21.0 and 0.20.0, on synthetic files, each run twice and the second with nothing to write: a computed colour in two modes, durations, easings, opacities, `$root`, `$extends`, `$ref`, a document named `Kit 2.0` and a component bound to them; and a file built by the version before, whose computed variable moves with `--allow-breaking` and takes the component's binding along. That 0.20.0 cannot open a file with an easing, that both refuse `COLOR_OPACITY`, and that both patch the text above on every run.
+
+**Not measured:** Figma itself. The unit of `TIMING` and of `COLOR_OPACITY`, and that the two new types take no scopes, are read in its documentation; how it gives a curve back is read in the typings. Nor was the running FigCraft app: that it lists its commands as the headless one does, which is how the run learns that it has easings, is assumed.
+
+**Closes:** the two open lines on `COLOR_OPACITY` as far as the refusal goes (its unit is still to be read in the desktop app, the first line of *Measurements only the desktop app can give*); the folded token that is itself refused, in the entry on the renamed style, above; and the text that hugs its width and is fixed in height, in the entries of 23 and 24 December 2026.
+
+### Found in review: durations by name, by check, and `$root` in Apply (24 December 2026)
+
+- **A duration takes no purpose from its name.** In FigCraft, where it is a number, one named `opacity` was refused as an opacity, and one named `width` or `gap` was offered to that field.
+- **The check refuses a token whose variable is of another type than the field binds**, as Figma's run does, and a run into FigCraft refuses a duration on a number's field. This replaces the first line of *Decided in the build* above.
+- **Apply reads a group's own token (`$root`) by the group's name.** It looked for a field named `$root`.
+
+## Found in review: a turned layer, a layout turned on by hand, a text named like a component (24 December 2026)
+
+**Status:** fixed, not released. Found by running the component engine of this round on random files and random hand edits.
+
+- **A place in a layout a person turned on stops the run (33a).** With a flow set by hand on a frame the file has without layout, a new layer with an `x` was written on every run, to no effect. A layer that already stands where the file puts it asks nothing, and the run goes on.
+- **A turned layer is put back whole (19a).** Where a layer has a `rotation`, a constraint on one axis moves the other too, and the next run read that as a hand edit. Both axes are now written again.
+- **A `set` text that is also a component's name is no longer written on every run.** The property's type is read from the component the instance shows. An instance that follows an `INSTANCE_SWAP` property is still written each time. This closes the line noted in the entry on component runs.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0: after each of the first two, the second run plans nothing.
+
+**Not measured:** Figma itself.
+
+## Found in review: the plugin's screen (24 December 2026)
+
+**Fixed: what a plan removes is one row (R14).** A plan that may break holds a `BREAKING` row and the step that removes, and the screen drew both: one style with no token read `2 breaking` after `sync --prune --dry-run`, and a removed mode or a moved variable did the same with `--allow-breaking`. The plan's rows now leave out `DELETE_MODE`, `DELETE_VARIABLE` and `DELETE_STYLE`. The sentence beside each says it, and one that failed still has its own row. The plans and the command line are as they were.
+
+## Found in review: folded parts, inherited styles, and a renamed document (24 December 2026)
+
+**Status:** fixed, not released. Found where rulings 3, 16, 17 and 38 of the same day meet.
+
+- **A reference to a folded part follows it.** `small.hover.bg = {button.hover.bg}`, which `$extends` now writes for every inherited part, got the default context's value in every context, because the part it names has no variable. It is now an alias of the token that part ends at, or that part's value. So are a plain token's reference and a shadow's colour, in a style and on a layer.
+- **A part that refers to another component's rest gets that rest**, not the part that rest shows in the same mode.
+- **A style given by a whole reference has its source's bindings**, an inherited one too. It had none, and stayed at the default context.
+- **A reference written as a value says where it is wrong**: the warning names the contexts that give another value, or one that cannot be computed.
+- **A skip gives lib's reason in the document's names.** It showed the ones lib uses inside, `resolved.…` and mode `default`.
+- **A component file stopped by a name in two collections says the way out** where another document wrote one of the two in a base collection: `--collection "<old name>"`, if it is the same document renamed. *Not chosen:* to take the old collection over without being asked. A second document that shares token names looks the same, and that is a question for Egildo.
+
+**Breaks:** the first sync rewrites the values above, and binds the styles. It needs no `--allow-breaking`. A tool that matches the text of these warnings and skips must be changed.
+
+**Measured** headless with `figcraft-cli` 0.21.0 and 0.20.0: nine synthetic documents, each built by 0.2.1 and by the version before this fix, synced once with this one, and again. The first run needed no flag and called nothing changed by hand; the second planned nothing. In the five whose variables were held against lib, every value was right in every context, bar the parts of the `variant` axis, which that script does not read. A renamed document with a component went through the message and `--collection` to a run with nothing to do. On the tests' stand-in, 1465 random documents were held against lib: 465 wrong values with no warning before, 30 now.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Noticed, not fixed:**
+
+- **A rest reached through a token that is only a reference to it** still shows its parts: `room.hover.bg = {link.bg}`, `link.bg = {button.bg}` shows the button's `hover`, with no warning. The 30 are these.
+- **A component with no `hover` part whose rest refers to the button's** shows the button's `hover` in that mode.
+- **A shadow layer in a list that is itself a whole reference** (`["{a}", …]`) was not looked at.
+
+**Closes:** the *Not covered* line of the parts fold on a rest that refers to one of its own parts; and, as far as the message goes, the *Noticed, not fixed* line on a document given another name, in the entry on a renamed style, above.
+
+## Found in a second review: more ways to a folded part (24 December 2026)
+
+**Status:** fixed, not released. A second reading of the entry above, held against lib on random documents with one to three modifiers, `$extends`, colours and sizes, and contexts that rewrite any token.
+
+- **A context named `default`** was read as the base collection's one mode, so a reference to a rest that such a modifier varies held that context's value in every one, with no warning.
+- **A part that a context rewrites** has a variable of its own, and its references still showed another component's part. They now go on to the rest, as a folded part's do.
+- **A rest reached through a token that is only a reference to it** is reached. Through a token that a modifier varies it cannot be, and a new warning names the part shown and the contexts. It is not given where the values are the same.
+- **A border that names a folded part, or inherits one that does,** stopped a component file with `names no variable`. For an inherited border the entry above had made that so: before, its members were left out with a warning. They now follow the part; a part that is a literal is left out and said. A border that a context makes a reference to another is left out and said, as before.
+- **Each shadow of a list that is a whole reference** has its bindings, in a style and on a layer.
+- **A style whose member is a folded part with a literal value** said to sync the variables first, which never helped. It says again that the part does not become a variable.
+
+**Breaks:** nothing more than the entry above.
+
+**Measured:** on the tests' stand-in, 1283 random documents: 448 wrong values with no warning before the entry above, 233 with it, none now; 8470 values repaired and 46 made wrong, all 46 with a warning, against the version before the entry above. No warning named a context where the value was right, and a second plan was empty for every document. In 3 further runs one value was named only by the warning of the token it ends at. 600 documents that use no part, inheritance or whole reference to a style: the same plans, but for one warning that now says where. Headless in `figcraft-cli` 0.21.0 and 0.20.0: six documents, new and built by 0.2.1 and by the version before, synced with `--prune` and again: every value right, the parts of `variant` too, but for the one the warning names, and nothing left to do.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Closes:** the first and the third *Noticed, not fixed* lines of the entry above.

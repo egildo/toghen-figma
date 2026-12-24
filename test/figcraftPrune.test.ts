@@ -1,0 +1,185 @@
+/**
+ * `--prune` for tokens, and a style renamed by hand, from the command line: `sync` and `variables` against the fake
+ * FigCraft. What no token has any more is listed first and removed last, after the components, and only when every
+ * step before it succeeded. A synthetic document in the W3C structured shapes.
+ */
+
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { main, type Io } from '../cli/main.js';
+import { startFakeFigcraft, type FakeFigcraft } from './support/fakeFigcraft.js';
+
+const color = (...components: number[]) => ({ $type: 'color', $value: { colorSpace: 'srgb', components } });
+const text = (fontSize: number) => ({
+  $type: 'typography',
+  $value: {
+    fontFamily: ['Inter', 'sans-serif'],
+    fontSize: { value: fontSize, unit: 'px' },
+    fontWeight: 400,
+    lineHeight: 1.5,
+    letterSpacing: { value: 0, unit: 'px' },
+  },
+});
+const document = (tokens: Record<string, unknown>) =>
+  JSON.stringify({
+    version: '2025-11-01',
+    name: 'Demo',
+    sets: { base: { sources: [tokens] } },
+    resolutionOrder: [{ $ref: '#/sets/base' }],
+  });
+const note = (style: string, more = '') =>
+  `component Note\nFRAME Note layoutMode=VERTICAL {\n    fills "{surface}"\n    TEXT Body characters=(literal)"Note" textStyle="{${style}}"\n${more}}\n`;
+
+const BEFORE = document({ surface: color(0.9, 0.9, 0.9), pad: color(0.1, 0.1, 0.1), body: text(16), lead: text(20) });
+const AFTER = document({ surface: color(0.9, 0.9, 0.9), body: text(16) });
+
+describe('--prune for tokens', () => {
+  let fake: FakeFigcraft;
+  beforeEach(async () => {
+    fake = await startFakeFigcraft();
+  });
+  afterEach(() => fake.close());
+
+  async function command(name: 'sync' | 'variables', tokens: string, component: string, ...flags: string[]) {
+    const from = fake.labels.length;
+    let stdout = '';
+    let stderr = '';
+    const io: Io = {
+      cwd: '/',
+      readFile: (path) => (path.endsWith('.json') ? tokens : component),
+      stdout: (line) => (stdout += line),
+      stderr: (line) => (stderr += line),
+      pairingFile: '/never-written',
+    };
+    const files = name === 'sync' ? ['note.component.kdl'] : [];
+    const code = await main([name, 'tokens.json', ...files, '--figcraft', String(fake.port), ...flags], io);
+    return { code, stdout, stderr, wrote: fake.labels.slice(from).filter((label) => label !== 'Read') };
+  }
+  const sync = (tokens: string, component: string, ...flags: string[]) => command('sync', tokens, component, ...flags);
+  const names = () => [...fake.tabs[0].variables, ...fake.tabs[0].styles].map((held) => held.name).sort();
+  const built = async () => {
+    const first = await sync(BEFORE, note('lead'));
+    assert.equal(first.code, 0, first.stdout + first.stderr);
+  };
+  const ROWS = [
+    '  breaking: "pad" in "Demo" has no token any more; it is removed at the end of the run.',
+    '  breaking: The text style "lead" has no token any more; it is removed at the end of the run.',
+  ];
+
+  it('says how many are left over without it, and removes nothing', async () => {
+    await built();
+    const plain = await sync(AFTER, note('body'), '--allow-breaking');
+    assert.equal(plain.code, 0, plain.stderr);
+    assert.match(plain.stdout, /note: 1 variable is left over: no token of the document has it any more; --prune lists it/);
+    assert.match(plain.stdout, /note: 1 style is left over/);
+    assert.deepEqual(names(), ['body', 'lead', 'pad', 'surface']);
+  });
+
+  it('lists each in a dry run, which exits 1 and writes nothing', async () => {
+    await built();
+    const dry = await sync(AFTER, note('body'), '--prune', '--dry-run');
+    assert.equal(dry.code, 1);
+    for (const row of ROWS) assert.ok(dry.stdout.includes(`${row}\n`), dry.stdout);
+    assert.match(dry.stderr, /one variable and one style have no token; a run with --prune and --allow-breaking removes them\.\n$/);
+    assert.deepEqual(dry.wrote, []);
+  });
+
+  it('lists each and writes nothing where breaking is not allowed, the styles too', async () => {
+    await built();
+    const refused = await sync(AFTER, note('body'), '--prune');
+    assert.equal(refused.code, 1);
+    for (const row of ROWS) assert.ok(refused.stdout.includes(`${row}\n`), refused.stdout);
+    assert.match(
+      refused.stderr,
+      /The sync will not run: 2 steps would lose something in Figma, and nothing was written; pass --allow-breaking/,
+    );
+    assert.deepEqual(refused.wrote, []);
+  });
+
+  it('writes nothing where only a style is left over', async () => {
+    await built();
+    const refused = await sync(
+      document({ surface: color(0.5, 0.5, 0.5), pad: color(0.1, 0.1, 0.1), body: text(16) }),
+      note('body'),
+      '--prune',
+    );
+    assert.equal(refused.code, 1);
+    assert.ok(refused.stdout.includes(`${ROWS[1]}\n`));
+    assert.deepEqual(refused.wrote, []);
+  });
+
+  it('removes them after the components, which have let go of them, and the next run has nothing to say', async () => {
+    await built();
+    const done = await sync(AFTER, note('body'), '--prune', '--allow-breaking');
+    assert.equal(done.code, 0, done.stdout + done.stderr);
+    assert.doesNotMatch(done.stdout, /changed in Figma|drifted/);
+    assert.ok(done.stdout.endsWith('removed the style "lead"\nremoved the variable "pad" of "Demo"\n'), done.stdout);
+    assert.ok(done.stdout.indexOf('Note: ') < done.stdout.indexOf('removed the style'));
+    assert.deepEqual(names(), ['body', 'surface']);
+    const record = fake.tabs[0].pages.find((page) => page.pluginData?.toghen)!.pluginData!.toghen;
+    assert.equal(Object.keys(JSON.parse(record).stamps).filter((id) => /^(S|VariableID):/.test(id)).length, 2);
+
+    const again = await sync(AFTER, note('body'), '--prune', '--allow-breaking');
+    assert.equal(again.code, 0, again.stderr);
+    assert.match(again.stdout, /Note: 0 steps/);
+    assert.doesNotMatch(again.stdout, /left over|no token|removed/);
+    assert.deepEqual(again.wrote, []);
+  });
+
+  it('leaves them all where a component failed, and says so', async () => {
+    await built();
+    fake.refuse = 'node.set';
+    const failed = await sync(AFTER, note('body', '    FRAME Extra {\n        fills "{surface}"\n    }\n'), '--prune', '--allow-breaking');
+    assert.equal(failed.code, 1, failed.stdout);
+    assert.match(failed.stderr, /one variable and one style with no token were not removed: the run did not complete\.\n$/);
+    assert.deepEqual(names(), ['body', 'lead', 'pad', 'surface']);
+  });
+
+  it('is taken by variables too, which syncs tokens alone', async () => {
+    assert.equal((await command('variables', BEFORE, '')).code, 0);
+    const done = await command('variables', AFTER, '', '--prune', '--allow-breaking');
+    assert.equal(done.code, 0, done.stderr);
+    assert.deepEqual(names(), ['body', 'surface']);
+  });
+
+  it('removes them from the library alone with --library, before it is published, and leaves the target its own', async () => {
+    // The target holds variables and styles of the same document, from a sync of its own.
+    assert.equal((await command('variables', BEFORE, '')).code, 0);
+    const library = ['--library', '/kit.figcraft'];
+    const kit = () => fake.tabs.find((tab) => tab.path === '/kit.figcraft')!;
+    const held = (tab: (typeof fake.tabs)[number]) => [...tab.variables, ...tab.styles].filter(({ id }) => /^(S|VariableID):/.test(id));
+    const namesIn = (tab: (typeof fake.tabs)[number]) => held(tab).map(({ name }) => name as string);
+    const first = await sync(BEFORE, note('lead'), ...library);
+    assert.equal(first.code, 0, first.stdout + first.stderr);
+    fake.active = 0;
+
+    const dry = await sync(AFTER, note('body'), '--prune', '--dry-run', ...library);
+    assert.equal(dry.code, 1);
+    assert.deepEqual(namesIn(kit()).sort(), ['body', 'lead', 'pad', 'surface'], 'a dry run removes nothing');
+    fake.active = 0;
+
+    const done = await sync(AFTER, note('body'), '--prune', '--allow-breaking', ...library);
+    assert.equal(done.code, 0, done.stdout + done.stderr);
+    assert.ok(done.stdout.indexOf('removed the variable "pad" of "Demo"') < done.stdout.indexOf('as version 2'), done.stdout);
+    assert.deepEqual(namesIn(kit()).sort(), ['body', 'surface']);
+    assert.deepEqual(namesIn(fake.tabs[0]).sort(), ['body', 'lead', 'pad', 'surface']);
+    assert.match(done.stdout, /The lock in "Untitled" holds "kit" .*: 1 component · 1 style · 1 variable\./);
+  });
+
+  it('finds a style renamed by hand for a component that names it, in a dry run and a real one', async () => {
+    await built();
+    const lead = fake.tabs[0].styles.find((style) => style.name === 'lead')!;
+    lead.name = 'Intro';
+
+    const dry = await sync(BEFORE, note('lead'), '--dry-run');
+    assert.equal(dry.code, 0, dry.stderr);
+    assert.match(dry.stdout, /Style plan: .* · 1 renames/);
+    assert.deepEqual([lead.name, dry.wrote], ['Intro', []]);
+
+    const real = await sync(BEFORE, note('lead'));
+    assert.equal(real.code, 0, real.stderr);
+    assert.match(real.stdout, /warning: Demo\.lead — The style of "Demo\.lead" was renamed "Intro" in Figma; it is named "lead" again\./);
+    assert.match(real.stdout, /Note: 0 steps/);
+    assert.equal(fake.tabs[0].styles.find((style) => style.id === lead.id)!.name, 'lead');
+  });
+});

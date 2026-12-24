@@ -32,6 +32,7 @@ import {
   placeInCells,
   registerSlots,
   removeTracks,
+  setInstanceProperties,
   shownDefault,
   stampNew,
   stampSet,
@@ -41,7 +42,7 @@ import {
   type Regrid,
 } from './apply.js';
 import type { Resolved } from './resolve.js';
-import { stampReceipts, type Written } from './receipt.js';
+import { definitionsOf, stampReceipts, type Written } from './receipt.js';
 import { stampOn, stripNodes, updateStamp } from './stamp.js';
 import { membersOf, stampedTree } from './snapshot.js';
 
@@ -334,12 +335,43 @@ export async function variantFor(
   )[0];
 }
 
+/**
+ * The properties an instance shows at a default that is no longer one, each with the new default: those of one name and
+ * type in both definitions, but the ones `given` by the file and the ones bound to a variable. A value a person chose
+ * that is the old default is not told from it (ruling 34b).
+ */
+export function staleDefaults(
+  instance: InstanceNode,
+  before: ComponentPropertyDefinitions,
+  after: ComponentPropertyDefinitions,
+  given: readonly string[],
+): Record<string, string | boolean | VariableAlias> {
+  const shown = instance.componentProperties;
+  const bound = (instance.boundVariables as { componentProperties?: Record<string, unknown> } | undefined)?.componentProperties ?? {};
+  const out: Record<string, string | boolean | VariableAlias> = {};
+  for (const [key, now] of Object.entries(after)) {
+    if (now.type === 'VARIANT' || now.type === 'SLOT' || given.includes(nameOf(key))) continue;
+    const was = before[findKey(before, now.type, nameOf(key)) ?? ''];
+    const held = Object.keys(shown).find((name) => shown[name].type === now.type && nameOf(name) === nameOf(key));
+    if (!was || held === undefined || bound[held] || was.defaultValue === now.defaultValue) continue;
+    if (shown[held].value === was.defaultValue) out[key] = now.boundVariables?.defaultValue ?? now.defaultValue;
+  }
+  return out;
+}
+
+/** The names of the properties the file gives an instance. */
+export const givenOn = (layer: Layer): string[] => Object.keys((layer.fields.set as SetField | undefined) ?? {});
+
 /** An instance whose component the locator now answers with another (the file named another, or the lock another key) is swapped to it. */
 async function swapComponent(build: Build, instance: InstanceNode, layer: Layer, writes: readonly string[]): Promise<void> {
   const main = componentOf(build, layer.fields.component as Value | undefined, layer.address);
   const wanted = await variantFor(main, instance, layer, writes);
   const current = await instance.getMainComponentAsync();
-  if (current?.id !== wanted.id) instance.swapComponent(wanted);
+  if (current?.id === wanted.id) return;
+  const before = definitionsOf(current);
+  instance.swapComponent(wanted);
+  const stale = staleDefaults(instance, before, definitionsOf(wanted), givenOn(layer));
+  if (Object.keys(stale).length > 0) await setInstanceProperties(instance, stale);
 }
 
 /**

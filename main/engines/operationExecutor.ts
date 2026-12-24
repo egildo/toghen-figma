@@ -391,11 +391,6 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
 
     case 'CREATE_STYLE': {
       const bound = await variablesFor(op.bindings);
-      if (op.frees) {
-        const holder = await figma.getStyleByIdAsync(op.frees.styleId);
-        if (!holder) throw new Error(`Style not found: ${op.frees.styleId}`);
-        holder.name = op.frees.name;
-      }
       const style = (() => {
         switch (op.styleType) {
           case 'TEXT':
@@ -412,6 +407,26 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
       style.name = op.name;
       writeStyle(style, op.props, bound, false);
       return style.id;
+    }
+
+    case 'RENAME_STYLE': {
+      const style = await figma.getStyleByIdAsync(op.styleId);
+      if (!style) {
+        throw new Error(`Style not found: ${op.styleId}`);
+      }
+
+      style.name = op.name;
+      return style.id;
+    }
+
+    case 'DELETE_STYLE': {
+      const style = await figma.getStyleByIdAsync(op.styleId);
+      if (!style) {
+        throw new Error(`Style not found: ${op.styleId}`);
+      }
+
+      style.remove();
+      return op.styleId;
     }
 
     case 'UPDATE_STYLE': {
@@ -455,6 +470,12 @@ async function stampAfter(op: Operation, id: string | undefined): Promise<void> 
     case 'DELETE_VARIABLE':
       for (const id of op.strip ?? []) {
         const copy = await figma.variables.getVariableByIdAsync(id);
+        if (copy) strip(copy);
+      }
+      return;
+    case 'DELETE_STYLE':
+      for (const id of op.strip ?? []) {
+        const copy = await figma.getStyleByIdAsync(id);
         if (copy) strip(copy);
       }
       return;
@@ -532,6 +553,10 @@ export function labelForOperation(op: Operation): string {
       return `Creating ${op.styleType} style "${op.name}"`;
     case 'UPDATE_STYLE':
       return `Updating style "${op.tokenPath}"`;
+    case 'RENAME_STYLE':
+      return `Renaming style to "${op.name}"`;
+    case 'DELETE_STYLE':
+      return `Deleting style "${op.styleName}"`;
     case 'SKIP':
       return `Skipping ${op.path}`;
     case 'WARNING':

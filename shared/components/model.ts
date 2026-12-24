@@ -230,7 +230,8 @@ export interface GroupPlan {
   box: Laid;
   /**
    * Laid over `box` by the layer's `layoutMode` (a layer with none is `NONE`), present only where the group has
-   * a gap: it is `itemSpacing` in a flow, the two grid gaps in a grid, and nothing otherwise.
+   * a gap or a padding. The gap is `itemSpacing` in a flow and the two grid gaps in a grid, a padding the sides it names
+   * in both; on a layer with no layout each is a note.
    */
   NONE?: Laid;
   HORIZONTAL?: Laid;

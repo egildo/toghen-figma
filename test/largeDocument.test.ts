@@ -340,7 +340,7 @@ describe('a value Figma cannot hold is a skip, not a stop', () => {
     createFigmaMock().install();
     const doc = awkwardDocument();
     // A type neither a variable nor a style holds, in its structured shape.
-    Object.assign(doc.sets!.base.sources[0], { motion: { quick: { $type: 'duration', $value: { value: 200, unit: 'ms' } } } });
+    Object.assign(doc.sets!.base.sources[0], { rule: { line: { $type: 'strokeStyle', $value: 'dashed' } } });
     const resolver = new Resolver(doc);
     const variables = new VariableSyncEngine();
     const styles = new StyleSyncEngine();
@@ -354,7 +354,7 @@ describe('a value Figma cannot hold is a skip, not a stop', () => {
     }
     // One count per cause, and `skips` is their sum: nothing is counted twice.
     const counted = variables.summarizePlan(plans.variables);
-    // The seven untyped `raw` tokens and the duration have no type a variable holds.
+    // The seven untyped `raw` tokens and the stroke style have no type a variable holds.
     assert.deepEqual(counted.skipsByCause, { 'cannot-write': 7, 'unsupported-type': 8 });
     assert.equal(counted.skips, 15);
     const built = styles.summarizePlan(plans.styles);

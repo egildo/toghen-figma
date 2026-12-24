@@ -101,7 +101,8 @@ describe('a component file that names a token with no variable', () => {
               em: { $value: { value: 0.1, unit: 'em' } },
               mixed: { $value: { value: 1, unit: 'px' } },
             },
-            pace: { $type: 'duration', $value: { value: 100, unit: 'ms' } },
+            pace: { $type: 'strokeStyle', $value: 'dashed' },
+            beat: { $type: 'duration', $value: { value: 200, unit: 'ms' } },
             soft: px(4),
             half: { $type: 'number', $value: '50%' },
             sum: { $type: 'number', $value: 'calc(1 + 2)' },
@@ -168,8 +169,27 @@ describe('a component file that names a token with no variable', () => {
     assert.match(check('strokes "{ink.led}"').join(), /token \{ink\.led\} is skipped by the sync: "Demo\.ink\.led" is currentColor/);
     assert.match(
       check('TEXT Label fontSize="{pace}"').join(),
-      /token \{pace\} is skipped by the sync: No Figma variable can hold a token of type "duration"\.$/,
+      /token \{pace\} is skipped by the sync: No Figma variable can hold a token of type "strokeStyle"\.$/,
     );
+  });
+
+  it('is refused on a field that needs a variable of another type, as a run refuses it', () => {
+    assert.deepEqual(check('FRAME Dot width="{beat}"'), [
+      'card.kdl:3:15 token {beat} is a TIMING variable, but a dimension or opacity needs a FLOAT one',
+    ]);
+    assert.deepEqual(check('FRAME Dot opacity="{ink.solid}"'), [
+      'card.kdl:3:15 token {ink.solid} is a COLOR variable, but a dimension or opacity needs a FLOAT one',
+    ]);
+    assert.deepEqual(check('fills "{soft}"'), ['card.kdl:3:5 token {soft} is a FLOAT variable, but a fill or stroke needs a COLOR one']);
+    assert.match(
+      check('TEXT Label characters="{soft}"').join(),
+      /token \{soft\} is a FLOAT variable, but a field bound to a STRING variable needs a STRING one/,
+    );
+    assert.match(
+      check('TEXT Label letterSpacing="{beat}"').join(),
+      /token \{beat\} is a TIMING variable, but a field bound to a FLOAT variable needs a FLOAT one/,
+    );
+    assert.deepEqual(check('FRAME Dot width="{soft}"'), []);
   });
 
   it("is refused with the sync's reason for a value Figma cannot hold: one computed from such a colour, and a number written as text", () => {

@@ -84,6 +84,8 @@ export interface FakeFigcraft {
   lists: number;
   /** A command the fake refuses, for a test of a run that fails partway. */
   refuse?: string;
+  /** Answers as 0.20.0 does, which does not report a set's description, takes no limits for a slot and has no easing variables; else as 0.21.0. */
+  old?: true;
   /** Called after every request, for a test that moves tabs between them. */
   afterRequest?: () => void;
   /** The files saved, by path, as `file.save` wrote them and `file.open` reads them. */
@@ -127,6 +129,7 @@ const PARAMETERS: Record<string, string[]> = {
   'variable.setMode': ['ids', 'collection', 'mode'],
   'style.create': ['type', 'name', 'from', 'description', 'value'],
   'style.update': ['style', 'name', 'description', 'value', 'from'],
+  'style.delete': ['style'],
   'style.bind': ['style', 'field', 'variable'],
   'style.apply': ['ids', 'style', 'target', 'start', 'end'],
   'page.list': [],
@@ -187,8 +190,9 @@ function nextId(taken: ReadonlyArray<Record<string, any>>, prefix: string): stri
   return `${prefix}${Math.max(0, ...taken.map((object) => Number(String(object.id).slice(prefix.length)))) + 1}`;
 }
 
-const KINDS: Record<string, string> = { color: 'color', number: 'number', string: 'string', boolean: 'boolean' };
-const DEFAULTS: Record<string, unknown> = { color: { r: 0, g: 0, b: 0, a: 1 }, number: 0, string: '', boolean: true };
+const KINDS = ['color', 'number', 'string', 'boolean'];
+/** What a new variable holds: an easing is `easeOut` (measured 24 December 2026, 0.21.0, as are the shapes one takes). */
+const DEFAULTS: Record<string, unknown> = { color: { r: 0, g: 0, b: 0, a: 1 }, number: 0, string: '', boolean: true, easing: 'easeOut' };
 
 function held(value: unknown, type: string): { type: string; value: unknown } {
   if (value && typeof value === 'object' && 'alias' in value) return { type: 'alias', value: (value as { alias: string }).alias };
@@ -335,6 +339,28 @@ const newId = (f: File): number => {
   return f.nextNode++;
 };
 
+/** What `component.editProperty` takes of a slot's limits (0.21.0). */
+const LIMITS = ['minItems', 'maxItems', 'preferredOnly', 'showEmpty', 'fillItems'];
+
+/**
+ * Refuses a layer that a slot of an instance does not hold, by the limits of its property (measured 24 December 2026,
+ * 0.21.0): the slot of a main takes any, and one that is over its limit already keeps what it has.
+ */
+function admits(f: File, slot: Layer, coming: Layer[]): void {
+  const holder = slot.slot === undefined ? undefined : ancestorsOf(f, slot.id).find((above) => above.type === 'INSTANCE');
+  const property = holder && layer(f, holder.mainComponent).componentPropertyDefinitions?.[slot.slot!];
+  const { maxItems, preferredOnly } = property?.settings ?? {};
+  const arriving = coming.filter((node) => !(slot.children ?? []).includes(node));
+  if (preferredOnly)
+    for (const { type, name, mainComponent } of arriving) {
+      const set = type === 'INSTANCE' ? ancestorsOf(f, mainComponent).at(-1)?.id : undefined;
+      if (type !== 'INSTANCE' || ![mainComponent, set].some((id) => property.preferred.includes(id)))
+        throw new Error(`"${name}" can't go into the slot "${slot.name}": it only takes instances of its preferred components`);
+    }
+  if (maxItems && arriving.length > 0 && (slot.children ?? []).length + arriving.length > maxItems)
+    throw new Error(`the slot "${slot.name}" holds at most ${maxItems} layer${maxItems === 1 ? '' : 's'}`);
+}
+
 /** Puts a new layer in its parent, or on the page shown. */
 function place(f: File, node: Layer, parent: number | undefined): void {
   if (parent === undefined) {
@@ -342,6 +368,7 @@ function place(f: File, node: Layer, parent: number | undefined): void {
     (page.children ??= []).push(node);
   } else {
     const into = layer(f, parent);
+    admits(f, into, [node]);
     (into.children ??= []).push(node);
     // A slot of an instance that holds something is one of its overrides (measured 23 December 2026).
     if (into.slot !== undefined && ancestorsOf(f, into.id).some((above) => above.type === 'INSTANCE')) into.overrides = ['slot'];
@@ -694,6 +721,34 @@ function setProps(node: Layer, props: Record<string, any>): void {
   }
 }
 
+/**
+ * A layer's size after a write, from what it was: a frame that hugs grows by its padding, and a child its layout does not
+ * place, the frame having none or the child being absolute, follows its constraints (measured 24 December 2026, 0.20.0
+ * and 0.21.0).
+ */
+function resized(node: Layer, was: Layer): void {
+  const padding = (of: Layer, at: number): number => (of.layout?.padding?.[at] ?? 0) + (of.layout?.padding?.[at + 2] ?? 0);
+  if (node.sizing?.horizontal === 'hug') node.width += padding(node, 1) - padding(was, 1);
+  if (node.sizing?.vertical === 'hug') node.height += padding(node, 0) - padding(was, 0);
+  for (const child of node.children ?? []) {
+    if (node.layout?.mode && !child.absolute) continue;
+    const before = { ...child };
+    for (const [axis, place, size] of [
+      ['horizontal', 'x', 'width'],
+      ['vertical', 'y', 'height'],
+    ] as const) {
+      const more = node[size] - was[size];
+      const how = child.constraints?.[axis];
+      if (!more || !how) continue;
+      if (how === 'right' || how === 'bottom') child[place] += more;
+      else if (how === 'center') child[place] += more / 2;
+      else if (how === 'leftRight' || how === 'topBottom') child[size] += more;
+      else if (how === 'scale') for (const field of [place, size]) child[field] *= node[size] / was[size];
+    }
+    resized(child, { ...before, layout: child.layout });
+  }
+}
+
 export async function startFakeFigcraft(
   names: string[] = ['Untitled'],
   fonts: Record<string, string[]> = { Inter: ['Regular', 'Bold'] },
@@ -713,6 +768,7 @@ export async function startFakeFigcraft(
     close: async () => {},
   };
   const tab = (): File => fake.tabs[fake.active];
+  const kinds = () => (fake.old ? KINDS : [...KINDS, 'easing']);
   const variable = (id: string) => {
     const found = tab().variables.find((candidate) => candidate.id === id || candidate.name === id);
     if (!found) throw new Error(`no such variable ${id}`);
@@ -737,12 +793,13 @@ export async function startFakeFigcraft(
   const run = (command: string, params: Record<string, any>): unknown => {
     const f = tab();
     if (command === fake.refuse) throw new Error(`refused ${command}`);
-    const takes = PARAMETERS[command];
-    if (!takes) throw new Error(`unknown command ${command}`);
-    const unknown = Object.keys(params).find((key) => key !== 'id' && key !== 'ids' && !takes.includes(key));
-    if (unknown)
+    const known = PARAMETERS[command];
+    if (!known) throw new Error(`unknown command ${command}`);
+    const takes = command === 'component.editProperty' && !fake.old ? [...known, ...LIMITS] : known;
+    const unknown = Object.keys(params).filter((key) => key !== 'id' && key !== 'ids' && !takes.includes(key));
+    if (unknown.length > 0)
       throw new Error(
-        `invalid parameters for \`${command}\`: unknown parameter \`${unknown}\` (it takes ${takes.length > 0 ? takes.join(', ') : 'none'})`,
+        `invalid parameters for \`${command}\`: unknown parameter${unknown.length > 1 ? 's' : ''} ${unknown.map((key) => `\`${key}\``).join(', ')} (it takes ${takes.length > 0 ? takes.join(', ') : 'none'})`,
       );
     switch (command) {
       case 'doc.list':
@@ -852,7 +909,7 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'variable.create': {
-        if (!KINDS[params.type]) throw new Error(`invalid parameters for \`variable.create\`: type: color|number|string|boolean`);
+        if (!kinds().includes(params.type)) throw new Error(`invalid parameters for \`variable.create\`: type: ${kinds().join('|')}`);
         const collection = f.collections.find((c) => c.id === params.collection);
         if (!collection) throw new Error(`no such collection ${params.collection}`);
         const id = nextId(f.variables, 'VariableID:');
@@ -882,6 +939,8 @@ export async function startFakeFigcraft(
             `invalid parameters for \`variable.update\`: a variable named \`${params.name}\` already exists in this collection`,
           );
         if (params.name !== undefined) v.name = params.name;
+        if (params.scopes?.includes('COLOR_OPACITY'))
+          throw new Error("invalid parameters for `variable.update`: `COLOR_OPACITY` isn't a scope for number variables");
         if (params.scopes !== undefined) v.scopes = params.scopes;
         if (params.codeSyntax !== undefined) v.codeSyntax = { ...v.codeSyntax, ...params.codeSyntax };
         return { ok: true };
@@ -898,6 +957,9 @@ export async function startFakeFigcraft(
         // Measured on 0.20.0 and 0.21.0: a name alone leaves the value. Two styles may share a name.
         if (params.name !== undefined) style(params.style).name = params.name;
         if (params.value !== undefined) style(params.style).value = params.value;
+        return { ok: true };
+      case 'style.delete':
+        f.styles = f.styles.filter((s) => s.id !== style(params.style).id);
         return { ok: true };
       case 'style.bind': {
         const s = style(params.style);
@@ -931,6 +993,10 @@ export async function startFakeFigcraft(
         return { ok: true };
       }
       case 'node.get': {
+        const show = (node: Layer, above: Layer[]): Record<string, unknown> => {
+          const { description, ...rest } = shown(f, node, above);
+          return description === undefined || fake.old ? rest : { ...rest, description };
+        };
         const page = f.pages.find((candidate) => candidate.id === params.id);
         if (page)
           return {
@@ -938,11 +1004,11 @@ export async function startFakeFigcraft(
             name: page.name,
             type: 'PAGE',
             ...(page.pluginData ? { pluginData: page.pluginData } : {}),
-            children: (page.children ?? []).map((child) => shown(f, child, [])),
+            children: (page.children ?? []).map((child) => show(child, [])),
           };
         const node = layer(f, params.id);
         const above = ancestorsOf(f, node.id);
-        return { ...shown(f, node, above), children: (node.children ?? []).map((child) => shown(f, child, [node, ...above])) };
+        return { ...show(node, above), children: (node.children ?? []).map((child) => show(child, [node, ...above])) };
       }
       case 'node.set': {
         for (const id of params.ids) {
@@ -952,7 +1018,16 @@ export async function startFakeFigcraft(
           else if (!page) {
             const node = layer(f, id);
             const stay = unmoved(f, node, params.props);
+            const was = structuredClone({ ...node, children: [] }) as Layer;
             setProps(node, params.props);
+            resized(node, was);
+            // A frame that hugs a row or a column grows along it with a layer in it.
+            const into = ancestorsOf(f, id)[0];
+            const along = into?.layout?.mode === 'vertical' ? 'height' : 'width';
+            if (!into?.layout?.mode || node.absolute || into.sizing?.[along === 'width' ? 'horizontal' : 'vertical'] !== 'hug') continue;
+            const before = structuredClone({ ...into, children: [] }) as Layer;
+            into[along] += node[along] - was[along];
+            resized(into, before);
             if (Object.keys(stay).length > 0) node.boundVariables = { ...node.boundVariables, ...stay };
             // A visibility written to a layer wired to a property is the property's: its default, and every other layer
             // wired to it. Characters and an instance's component stay the layer's own (measured 23 December 2026, 0.20.0
@@ -1101,6 +1176,11 @@ export async function startFakeFigcraft(
             for (const { node } of walk(member.children ?? []))
               if (node.propertyReferences?.characters === name) setProps(node, { characters: params.default });
           if (params.preferred !== undefined && definitions[name]) definitions[name].preferred = params.preferred;
+          // Only what is not the default is listed (measured 24 December 2026, 0.21.0).
+          const { settings: were, ...definition } = definitions[name] ?? {};
+          const settings = { ...were, ...Object.fromEntries(Object.entries(params).filter(([key]) => LIMITS.includes(key))) };
+          for (const key of LIMITS) if (!settings[key]) delete settings[key];
+          if (definitions[name]) definitions[name] = { ...definition, ...(Object.keys(settings).length > 0 ? { settings } : {}) };
           member.componentPropertyDefinitions = definitions;
         }
         return { ok: true };
@@ -1147,6 +1227,7 @@ export async function startFakeFigcraft(
         const slot = at.slot !== undefined ? at : [...walk(at.children ?? [])].find(({ node }) => node.slot === params.slot)?.node;
         if (!slot) throw new Error(`no slot ${params.slot}`);
         const node = instanceOf(f, layer(f, params.component));
+        admits(f, slot, [node]);
         (slot.children ??= []).splice(params.index ?? slot.children.length, 0, node);
         slot.overrides = ['slot'];
         return { id: node.id, slot: slot.id };
@@ -1220,6 +1301,7 @@ export async function startFakeFigcraft(
         for (const id of params.ids) layer(f, id);
         const moving = allLayers(f).flatMap(({ node }) => (params.ids.includes(node.id) ? [node] : []));
         const into = layer(f, params.parent);
+        admits(f, into, moving);
         // Each keeps its place and its turn on the canvas, not in its parent (measured 23 December 2026, 0.20.0 and 0.21.0).
         for (const node of moving) {
           const { x, y, turn } = onCanvas(f, node);
@@ -1355,7 +1437,17 @@ export async function startFakeFigcraft(
             };
             gets([request.params]);
             reply = { id: request.id, ok: true, result: run(request.params.command, request.params.params ?? {}) };
-          } else throw new Error(`unknown method ${request.method}`);
+          } else if (request.method === 'engine.commands')
+            // unmeasured: taken to list what `figcraft-cli commands --json` does
+            reply = {
+              id: request.id,
+              ok: true,
+              result: Object.keys(PARAMETERS).map((id) => ({
+                id,
+                params: id === 'variable.create' ? `{collection, name, type: ${kinds().join('|')}}` : '',
+              })),
+            };
+          else throw new Error(`unknown method ${request.method}`);
         } catch (error) {
           reply = { id: request.id, ok: false, error: (error as Error).message };
         }

@@ -117,7 +117,8 @@ function expectedPaint(resolved: Resolved, paint: Value): unknown {
   // Unit 4: a gradient reads as the writer would leave it.
   const composite = paint.kind === 'token' ? resolved.composite(paint.path) : undefined;
   if (composite?.paint) return reportedPaint(gradientPaint(resolved, composite));
-  // A bound paint by its variable only: its alpha is the variable's, in whatever mode the layer is in (ruling 8a).
+  // A bound paint by its variable only: its alpha is the variable's, in whatever mode the layer is in (ruling 8a)
+  // in Figma; FigCraft reports the paint's own opacity (39a).
   if (paint.kind === 'token') return { variable: resolved.color(paint.path).id };
   const hex = String((paint as { value: string }).value);
   const channel = (at: number): number => parseInt(hex.slice(at, at + 2), 16) / 255;
@@ -176,17 +177,35 @@ function expectedField(resolved: Resolved, wiring: Wiring, field: string, value:
   return f32((scalar as { value: unknown }).value);
 }
 
-/** An instance property's value as `componentProperties` reports it: a swap by its component's id. */
-function expectedSet(resolved: Resolved, value: SetField[string]['value']): unknown {
+/** What a component gives its instances: its set's properties, or its own. Nothing where it is gone. */
+export function definitionsOf(main: ComponentNode | null | undefined): ComponentPropertyDefinitions {
+  const holder = main?.parent?.type === 'COMPONENT_SET' ? main.parent : main;
+  return holder && (holder.remote || holder.parent) ? holder.componentPropertyDefinitions : {};
+}
+
+/** An instance property's value as `componentProperties` reports it: a swap by its component's id. A `text` may be a component's name too. */
+function expectedSet(resolved: Resolved, value: SetField[string]['value'], text: boolean): unknown {
   if (typeof value === 'object')
     return 'token' in value ? { variable: resolved.variable(value.token).id } : resolved.component({ key: value.key }).id;
-  if (typeof value !== 'string') return value;
-  // ponytail: a text that is also the name of a component the file swaps in reads as that component, and is written
-  // again on every run; the property's type, which would say, is only known from the instance.
+  if (typeof value !== 'string' || text) return value;
   try {
     return resolved.component({ name: value } as ComponentRef).id;
   } catch (_notAComponent) {
     return value;
+  }
+}
+
+/** The `TEXT` properties of the component an instance shows: none where it takes it from a property, or it is not found. */
+function textsOf(resolved: Resolved, component: Value | undefined): string[] {
+  if (!component || component.kind === 'property') return [];
+  const ref: ComponentRef = component.kind === 'key' ? { key: component.key } : { name: String((component as { value: unknown }).value) };
+  try {
+    const definitions = definitionsOf(resolved.component(ref));
+    return Object.keys(definitions)
+      .filter((key) => definitions[key].type === 'TEXT')
+      .map(nameOf);
+  } catch (_notFound) {
+    return [];
   }
 }
 
@@ -198,9 +217,11 @@ export function expectedOf(layer: Layer, resolved: Resolved, wiring: Wiring): Re
   const expected: Record<string, unknown> = {};
   for (const [field, value] of Object.entries(layer.fields)) {
     try {
-      if (field === 'set')
-        for (const [name, entry] of Object.entries(value as SetField)) expected[`set ${name}`] = expectedSet(resolved, entry.value);
-      else expected[field] = expectedField(resolved, wiring, field, value);
+      if (field === 'set') {
+        const texts = textsOf(resolved, layer.fields.component as Value | undefined);
+        for (const [name, entry] of Object.entries(value as SetField))
+          expected[`set ${name}`] = expectedSet(resolved, entry.value, texts.includes(name));
+      } else expected[field] = expectedField(resolved, wiring, field, value);
     } catch (_unresolved) {
       // Left out: the field is written.
     }

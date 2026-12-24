@@ -45,6 +45,9 @@ const SUITING: Partial<Record<VariableResolvedDataType, readonly VariableScope[]
   BOOLEAN: ['ALL_SCOPES'],
 };
 
+/** Whether Toghen gives a variable of the type its scopes: Figma's documentation names none for a `TIMING` or an `EASING` one. */
+export const hasScopes = (type: VariableResolvedDataType): boolean => type in SUITING;
+
 const ALL_SCOPES: readonly VariableScope[] = ([] as VariableScope[]).concat(...(Object.values(SUITING) as VariableScope[][]));
 const FILLS: readonly VariableScope[] = ['FRAME_FILL', 'SHAPE_FILL', 'TEXT_FILL'];
 
@@ -104,6 +107,21 @@ export function sameScopes(a: readonly VariableScope[], b: readonly VariableScop
   return left.size === right.size && [...left].every((scope) => right.has(scope));
 }
 
+/** The key a token is named by: its last, or for a group's own token (`$root`) the group's. */
+export const keyOf = (refPath: string): string => {
+  const keys = refPath.split('.');
+  return keys[keys.length - 1] === '$root' ? (keys[keys.length - 2] ?? '') : keys[keys.length - 1];
+};
+
+/** The two scopes a percentage fills: a layer's opacity and a paint's. */
+const isOpacity = (scope: string): boolean => scope === 'OPACITY' || scope === 'COLOR_OPACITY';
+
+/** The target that has no `COLOR_OPACITY` scope, by its name, while a run writes into it: FigCraft. */
+let noPaintOpacity: string | undefined;
+export function withoutPaintOpacity(target: string | undefined): void {
+  noPaintOpacity = target;
+}
+
 /** The reason a declared list is refused, in words, or the list when it is sound. */
 export function checkDeclaration(list: unknown, type: VariableResolvedDataType): { scopes: VariableScope[] } | { problem: string } {
   if (!Array.isArray(list) || list.some((entry) => typeof entry !== 'string')) {
@@ -115,18 +133,22 @@ export function checkDeclaration(list: unknown, type: VariableResolvedDataType):
     return {
       problem: `${unknown.map((scope) => `"${scope}"`).join(', ')} ${unknown.length === 1 ? 'is not a scope' : 'are not scopes'} Figma has`,
     };
-  if (scopes.includes('COLOR_OPACITY')) {
-    return { problem: "COLOR_OPACITY is not supported: the unit of a paint's opacity has not been measured, and Toghen never binds it" };
-  }
+  if (scopes.includes('COLOR_OPACITY') && noPaintOpacity) return { problem: `${noPaintOpacity} has no COLOR_OPACITY scope` };
   if (scopes.includes('ALL_SCOPES') && scopes.length > 1)
     return { problem: 'ALL_SCOPES cannot be listed with other scopes, as Figma refuses it' };
   const otherFills = scopes.filter((scope) => FILLS.includes(scope as VariableScope));
   if (scopes.includes('ALL_FILLS') && otherFills.length > 0)
     return { problem: `ALL_FILLS cannot be listed with ${otherFills.join(', ')}, as Figma refuses it` };
-  if (scopes.includes('OPACITY') && scopes.length > 1)
-    return { problem: 'OPACITY cannot be listed with other scopes: one number cannot be in two units' };
+  const opacities = scopes.filter(isOpacity);
+  if (opacities.length > 0 && opacities.length < scopes.length)
+    return {
+      problem: `${opacities.join(', ')} cannot be listed with ${scopes.filter((scope) => !isOpacity(scope)).join(', ')}: one number cannot be in two units`,
+    };
   const misfit = scopes.filter((scope) => !suits(type, scope as VariableScope));
-  if (misfit.length > 0) return { problem: `${misfit.join(', ')} ${misfit.length === 1 ? 'does' : 'do'} not suit a ${type} variable` };
+  if (misfit.length > 0)
+    return {
+      problem: `${misfit.join(', ')} ${misfit.length === 1 ? 'does' : 'do'} not suit ${type === 'EASING' ? 'an' : 'a'} ${type} variable`,
+    };
   return { scopes: scopes as VariableScope[] };
 }
 
@@ -204,6 +226,8 @@ export function assignPurposes(input: PurposeInput): string[] {
     if (own.has(token.path)) return own.get(token.path) as Own | null;
     const type = typeOfVariable(token);
     const refPath = referencePath(token.path);
+    // A duration is a time whatever it is called: FigCraft holds it as a number, which a name would make a width or an opacity.
+    const byName = token.type === 'duration' ? undefined : scopesOfKey(keyOf(refPath))?.filter((scope) => suits(type, scope));
     const declaration = input.declared.get(refPath);
     const holder = declaration?.scopes !== undefined ? { group: undefined, scopes: declaration.scopes } : nearestGroup(refPath);
 
@@ -225,14 +249,13 @@ export function assignPurposes(input: PurposeInput): string[] {
         );
         result = { scopes: [], opacity: false, source: 'declaration' };
       } else if (checked.scopes.length === 0) {
-        const named = scopesOfKey(refPath.slice(refPath.lastIndexOf('.') + 1))?.filter((scope) => suits(type, scope)) ?? [];
+        const named = byName ?? [];
         result = { scopes: [], opacity: named.includes('OPACITY'), source: 'declaration', hidden: true, named: named.length > 0 };
       } else {
-        result = { scopes: checked.scopes, opacity: checked.scopes.includes('OPACITY'), source: 'declaration' };
+        result = { scopes: checked.scopes, opacity: checked.scopes.some(isOpacity), source: 'declaration' };
       }
     } else {
-      const named = scopesOfKey(refPath.slice(refPath.lastIndexOf('.') + 1))?.filter((scope) => suits(type, scope));
-      if (named && named.length > 0) result = { scopes: named, opacity: named.includes('OPACITY'), source: 'name' };
+      if (byName && byName.length > 0) result = { scopes: byName, opacity: byName.includes('OPACITY'), source: 'name' };
     }
     own.set(token.path, result);
     return result;
@@ -283,7 +306,7 @@ export function assignPurposes(input: PurposeInput): string[] {
       given.length === 0
         ? null
         : opacities.length > 0 && plain.length === 0
-          ? { scopes: ['OPACITY'], opacity: true }
+          ? { scopes: flatMap(opacities, (gift) => gift.scopes), opacity: true }
           : { scopes: flatMap(plain, (gift) => gift.scopes), opacity: false };
     gifts.set(path, result);
     return result;
@@ -298,9 +321,11 @@ export function assignPurposes(input: PurposeInput): string[] {
       purpose = { scopes: mine.scopes, opacity: opacityOf(token, mine), source: mine.source };
     } else {
       const flowed = flowedInto(token.path);
-      const scopes = flowed ? normalizeScopes(flowed.scopes, type) : [];
-      if (flowed && (flowed.opacity ? suits(type, 'OPACITY') : scopes.length > 0)) {
-        purpose = { scopes: flowed.opacity ? ['OPACITY'] : scopes, opacity: flowed.opacity && suits(type, 'OPACITY'), source: 'reference' };
+      // Opacities that are all hidden give no scope: the token is a layer's, as one named `opacity` is.
+      const given = flowed?.opacity && flowed.scopes.length === 0 ? (['OPACITY'] as const) : (flowed?.scopes ?? []);
+      const scopes = normalizeScopes(given, type);
+      if (flowed && scopes.length > 0) {
+        purpose = { scopes, opacity: flowed.opacity, source: 'reference' };
       } else {
         const listed = BY_TYPE[token.type ?? ''];
         purpose = { scopes: listed ? [...listed] : ['ALL_SCOPES'], opacity: false, source: 'type' };

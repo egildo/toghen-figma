@@ -95,7 +95,8 @@ export interface SnapshotToken {
   aliasOf?: string;
   /**
    * What each member of a composite refers to, when the member is one whole
-   * reference: member address (`'fontSize'`, `'0.color'`) → target lookup path.
+   * reference: member address (`'fontSize'`, `'0.color'`) → target lookup path. A token that is itself one whole
+   * reference, as an inherited one is, has those of the token it ends at.
    * Absent when there are none. Whether Figma can bind it is decided where
    * fields are known, in `styleSyncEngine.ts`.
    */
@@ -188,10 +189,7 @@ function takeSnapshots(resolution: MultiModeResolution): ModeSnapshot[] {
 
       const references = ds.referencesOf(fullPath, modeName);
       const whole = references.length === 1 && references[0].at === '' && !references[0].interpolated;
-      const memberOf: Record<string, string> = {};
-      for (const ref of references) {
-        if (ref.at !== '' && !ref.interpolated) memberOf[ref.at] = ref.to;
-      }
+      const memberOf = memberReferences(ds, fullPath, modeName);
       pathToToken.set(fullPath, {
         value: token.$value,
         type: token.$type,
@@ -203,6 +201,22 @@ function takeSnapshots(resolution: MultiModeResolution): ModeSnapshot[] {
 
     return { modeName, pathToToken };
   });
+}
+
+/**
+ * What each member of a composite refers to in a mode, by its address, as lookup paths. A token that is one whole
+ * reference has the members of the token it ends at, and so has each shadow of a list that is one (`["{glow}", …]`),
+ * under its place in the list. The core refuses a loop.
+ */
+export function memberReferences(ds: DesignSystem, path: string, mode: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const { at, to, interpolated } of ds.referencesOf(path, mode)) {
+    if (interpolated) continue;
+    if (at === '') return memberReferences(ds, to, mode);
+    if (!/^\d+$/.test(at)) out[at] = to;
+    else for (const [member, target] of Object.entries(memberReferences(ds, to, mode))) out[`${at}.${member}`] = target;
+  }
+  return out;
 }
 
 /**

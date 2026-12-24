@@ -247,28 +247,41 @@ describe('VariableSyncEngine — the sum: one collection per modifier', () => {
     assert.ok(warnings(result).some((op) => op.path === 'Demo.size.gap' && /different types/.test(op.message)));
   });
 
-  it('reports a token lib cannot factor, and writes nothing for it', async () => {
+  it('writes a value a context gives in place of the whole one beneath it, which leaves nothing of itself', async () => {
     createFigmaMock().install();
 
-    // A context that sets only the unit of a dimension the base writes whole:
-    // a partial composite, which a chain cannot hold.
+    const veil = (value: object) => ({ color: { veil: { $type: 'color', $value: value } } });
     const resolver = themedDocument({
-      sets: {
-        base: { sources: [{ size: { gap: { $type: 'dimension', $value: { value: 16, unit: 'px' } } } }] },
-      },
+      sets: { base: { sources: [veil({ colorSpace: 'srgb', components: [1, 1, 1], alpha: 0.5, hex: '#ffffff' })] } },
       modifiers: {
-        density: {
-          default: 'regular',
-          contexts: { regular: [{}], compact: [{ size: { gap: { $value: { unit: 'rem' } } } }] },
-        },
+        theme: { default: 'light', contexts: { light: [{}], dark: [veil({ colorSpace: 'srgb', components: [0, 0, 0] })] } },
       },
-      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/density' }],
     } as Partial<ResolverDocument>);
 
     const result = await plan(resolver);
 
-    assert.ok(!creates(result).some((op) => op.path === 'size/gap'), 'binding it early would bring the product back for this token');
-    assert.ok(warnings(result).some((op) => op.path === 'Demo.size.gap' && /not written/.test(op.message)));
+    assert.deepEqual(warnings(result), []);
+    assert.deepEqual(valueIn(result, 'Demo.color.veil', 'light'), { r: 1, g: 1, b: 1, a: 0.5 });
+    assert.deepEqual(valueIn(result, 'Demo.color.veil', 'dark'), { r: 0, g: 0, b: 0, a: 1 });
+  });
+
+  it('writes nothing where a context gives a part of a value, which is no value of its type: the core says so', async () => {
+    createFigmaMock().install();
+
+    const gap = (value: object) => ({ size: { gap: { $type: 'dimension', $value: value } } });
+    const resolver = themedDocument({
+      sets: { base: { sources: [gap({ value: 16, unit: 'px' })] } },
+      modifiers: { density: { default: 'regular', contexts: { regular: [{}], compact: [gap({ unit: 'rem' })] } } },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/density' }],
+    } as Partial<ResolverDocument>);
+
+    const { operations } = await plan(resolver);
+
+    assert.equal(operations.length, 1);
+    assert.ok(
+      operations[0].kind === 'WARNING' && operations[0].stops && /size\.gap/.test(operations[0].message),
+      JSON.stringify(operations),
+    );
   });
 
   it('stops with one warning when a modifier declares no default', async () => {

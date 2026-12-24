@@ -16,4 +16,4 @@ The [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md) goes fro
 
 ## License
 
-MIT. See [LICENSE](https://codeberg.org/Toghen/figma/src/branch/main/LICENSE).
+The code is MIT. See [LICENSE](https://codeberg.org/Toghen/figma/src/branch/main/LICENSE). The plugin's screen embeds the fonts Geist and Geist Mono, under the OFL 1.1, and Phosphor's icons, under MIT. Their notices are in `dist/ui.html`.

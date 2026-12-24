@@ -12,7 +12,7 @@
 
 import { TgElement, define } from './base.js';
 import { dot, icon } from '../markup.js';
-import { countOf, escAttr, escHtml } from '../format.js';
+import { countOf, escAttr, escHtml, formatClock } from '../format.js';
 import { send } from '../commandBus.js';
 import { getState, setState } from '../state.js';
 import { goToToken, tokenModel } from './pane-tokens.js';
@@ -148,7 +148,7 @@ class TgPopover extends TgElement {
         `<span data-text="code" class="muted path">${escHtml(relative(token.path))}</span>` +
         `<button type="button" class="tg-button push" data-shape="icon" data-variant="quiet" data-size="xs" data-action="close" aria-label="Close">${icon('close', 'sm')}</button></div>` +
         table +
-        `<p class="why muted">${why}</p>` +
+        `<p class="why muted">${why} <span class="faint">Looked ${escHtml(formatClock(state.inspection?.checkedAt))}.</span></p>` +
         `<div class="actions"><button type="button" class="tg-button" data-size="sm" data-action="open-in-tokens">Open in Tokens</button>${select}` +
         `<button type="button" class="tg-button" data-size="sm" disabled title="Needs a pin: the stamp holds hashes, not the values to put back">Put the document's value back</button></div>`,
     );

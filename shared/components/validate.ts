@@ -12,7 +12,16 @@
 
 import type { Document, Item } from 'kdlet';
 import type { Condition, Operand } from 'kdlet-guards';
-import { FIELDS, GRID_CHILD_FIELDS, GRID_ONLY_FIELDS, NOT_IN_GRID_FIELDS, WRAP_FIELDS, isStructured, withArticle } from './fields.js';
+import {
+  FIELDS,
+  GRID_CHILD_FIELDS,
+  GRID_ONLY_FIELDS,
+  NOT_IN_GRID_FIELDS,
+  PADDING_FIELDS,
+  WRAP_FIELDS,
+  isStructured,
+  withArticle,
+} from './fields.js';
 import { memberName } from './members.js';
 import type { Component, FieldValue, GridPlacement, Layer, Loc, Member, Problem, Property, Track, Value } from './model.js';
 import { partGuardAxis, partKeys } from './axes.js';
@@ -40,6 +49,12 @@ export function sizesItself(layer: Layer, size: 'width' | 'height'): [field: str
   const resize = plain(layer, 'textAutoResize');
   return resize === 'WIDTH_AND_HEIGHT' || (size === 'height' && resize === 'HEIGHT') ? ['textAutoResize', resize] : undefined;
 }
+
+/** A `(literal)` number the layer writes on a field: a token has a value for each mode, and none here. */
+const literal = (layer: Layer, field: string): number | undefined => {
+  const value = layer.fields[field] as Value | undefined;
+  return value && value.kind === 'literal' && typeof value.value === 'number' ? value.value : undefined;
+};
 
 const describe = (layer: Layer): string => `${layer.kind} "${layer.address}"`;
 
@@ -89,18 +104,54 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
     }
   }
 
-  // A size bound to a token is a fixed size: beside a sizing that lets the layer size itself, the file says two things,
-  // and the target settles on one of them, so every run writes the other again.
+  // A given size is a fixed size, bound to a token or not: beside a sizing that lets the layer size itself, the file says
+  // two things, and the target settles on one of them, so every run writes the other again.
   for (const size of ['width', 'height'] as const) {
     const bound = layer.fields[size] as Value | undefined;
-    const sized = sizesItself(layer, size);
-    if (bound?.kind !== 'token' || !sized) continue;
+    // A text that hugs its width hugs its height too (measured in FigCraft, 23 December 2026).
+    const across = size === 'height' && layer.kind === 'TEXT' && plain(layer, 'layoutSizingHorizontal') === 'HUG';
+    const own = sizesItself(layer, size);
+    const sized = own ?? (across ? ['layoutSizingHorizontal', 'HUG'] : undefined);
+    if (!sized) continue;
+    const why = (given: string): string => (own ? `a ${given} ${size} is a fixed size` : 'a text that hugs its width hugs its height too');
     const auto = sized.join('=');
+    const given = literal(layer, size);
+    // With no size given, a text fixed on an axis it sizes itself on is patched on every run too (measured in FigCraft, 24 December 2026).
+    const sizing = size === 'width' ? 'layoutSizingHorizontal' : 'layoutSizingVertical';
+    if (bound === undefined && layer.kind === 'TEXT' && plain(layer, sizing) === 'FIXED')
+      report.error(
+        `${what}: ${sizing}=FIXED while ${auto}: ${own ? 'the text sizes itself there' : why('')}; drop one of the two`,
+        fieldAt(layer, sizing),
+      );
+    if (given !== undefined)
+      report.error(`${what}: "${size}" is (literal)${given} while ${auto}: ${why('given')}; drop one of the two`, fieldAt(layer, size));
+    if (bound?.kind !== 'token') continue;
     const keep = sized[0] === 'textAutoResize' ? `write textAutoResize=${size === 'height' ? 'NONE' : 'HEIGHT'}` : `drop ${sized[1]}`;
     report.error(
-      `${what}: "${size}" is bound to {${bound.path}} while ${auto}: a bound ${size} is a fixed size; write ${auto} and drop the ${size} token, or keep the token and ${keep}`,
+      `${what}: "${size}" is bound to {${bound.path}} while ${auto}: ${why('bound')}; write ${auto} and drop the ${size} token, or keep the token and ${keep}`,
       fieldAt(layer, size),
     );
+  }
+
+  // Nor does a size stand outside its own limits: the target keeps the limit, or rewrites it (FigCraft 0.21.0 lowers a
+  // minimum to the maximum, measured 24 December 2026).
+  for (const [size, min, max] of [
+    ['width', 'minWidth', 'maxWidth'],
+    ['height', 'minHeight', 'maxHeight'],
+  ]) {
+    for (const [low, high, at, rule] of [
+      [min, size, size, `a ${size} is not under its own minimum`],
+      [size, max, size, `a ${size} is not over its own maximum`],
+      [min, max, min, 'a minimum is not over its maximum'],
+    ]) {
+      const [lower, upper] = [literal(layer, low), literal(layer, high)];
+      if (lower === undefined || upper === undefined || lower <= upper) continue;
+      const other = at === low ? high : low;
+      report.error(
+        `${what}: "${at}" is (literal)${literal(layer, at)} and "${other}" is (literal)${literal(layer, other)}: ${rule}; change one of the two`,
+        fieldAt(layer, at),
+      );
+    }
   }
 
   // A frame that hugs an axis its children only fill has nothing to size it by: the target sets one of the two back
@@ -175,6 +226,17 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
     }
   }
 
+  // Written on a frame with no layout, any of these turns one on (measured in FigCraft): not the frame the file describes.
+  if (mode === 'NONE' && (layer.kind === 'FRAME' || layer.kind === 'SLOT')) {
+    for (const field of [...NOT_IN_GRID_FIELDS, ...PADDING_FIELDS]) {
+      if (field in layer.fields)
+        report.error(
+          `${what} has ${field}, but no layoutMode: only a frame with a layout spaces and pads what it holds`,
+          fieldAt(layer, field),
+        );
+    }
+  }
+
   // Wrap, a grid child's alignment, and position: each means something only beside a layout, its own or its parent's.
   if (mode !== 'HORIZONTAL' && mode !== 'VERTICAL') {
     for (const field of WRAP_FIELDS) {
@@ -200,6 +262,16 @@ export function checkLayout(layer: Layer, parent: Layer | undefined, report: Rep
     if (plain(layer, sizing) === 'FILL' && parentMode === 'NONE' && parent?.kind !== 'INSTANCE') {
       report.error(
         `${what} has ${sizing}=FILL, but its parent "${parent?.address}" has no layout to fill; give "${parent?.address}" a layoutMode, or "${layer.address}" a size`,
+        fieldAt(layer, sizing),
+      );
+    } else if (
+      plain(layer, sizing) === 'FILL' &&
+      parentMode !== undefined &&
+      parentMode !== 'NONE' &&
+      plain(layer, 'layoutPositioning') === 'ABSOLUTE'
+    ) {
+      report.error(
+        `${what} has ${sizing}=FILL and layoutPositioning=ABSOLUTE: a layer placed by hand fills nothing; drop one of the two`,
         fieldAt(layer, sizing),
       );
     } else if (plain(layer, sizing) === 'HUG' && mode === 'NONE' && (layer.kind === 'FRAME' || layer.kind === 'SLOT')) {

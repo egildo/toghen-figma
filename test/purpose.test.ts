@@ -206,8 +206,9 @@ describe('VariableSyncEngine — a declaration wins', () => {
       document({
         notAList: { $type: 'dimension', $value: px(1), $extensions: { 'com.toghen': { figma: { scopes: 'GAP' } } } },
         unknownName: dim(['SPACING']),
-        paintOpacity: dim(['COLOR_OPACITY']),
         opacityMixed: { $type: 'number', $value: 0.5, ...scopes('OPACITY', 'GAP') },
+        paintMixed: { $type: 'number', $value: 0.5, ...scopes('COLOR_OPACITY', 'OPACITY', 'GAP') },
+        paintOpacityOnColor: { $type: 'color', $value: srgb(0, 0, 0), ...scopes('COLOR_OPACITY') },
         allScopesMixed: dim(['ALL_SCOPES', 'GAP']),
         allFillsMixed: { $type: 'color', $value: srgb(0, 0, 0), ...scopes('ALL_FILLS', 'FRAME_FILL') },
         fillOnNumber: dim(['FRAME_FILL']),
@@ -219,8 +220,9 @@ describe('VariableSyncEngine — a declaration wins', () => {
     const reasons: Record<string, RegExp> = {
       notAList: /list of Figma scope names/,
       unknownName: /"SPACING" is not a scope Figma has/,
-      paintOpacity: /COLOR_OPACITY is not supported/,
-      opacityMixed: /OPACITY cannot be listed with other scopes/,
+      opacityMixed: /OPACITY cannot be listed with GAP: one number cannot be in two units/,
+      paintMixed: /COLOR_OPACITY, OPACITY cannot be listed with GAP: one number cannot be in two units/,
+      paintOpacityOnColor: /COLOR_OPACITY does not suit a COLOR variable/,
       allScopesMixed: /ALL_SCOPES cannot be listed with other scopes/,
       allFillsMixed: /ALL_FILLS cannot be listed with FRAME_FILL/,
       fillOnNumber: /FRAME_FILL does not suit a FLOAT variable/,
@@ -236,6 +238,32 @@ describe('VariableSyncEngine — a declaration wins', () => {
       assert.ok(!creates(p).some((op) => op.path === key), `${key} is not created`);
     }
     assert.deepEqual(scopesOf(p, 'fine'), ['GAP']);
+  });
+
+  it("takes a paint's opacity, alone or beside a layer's, as a percentage, and gives it to what it refers to", async () => {
+    const mock = createFigmaMock().install();
+    const number = (value: unknown, ...list: string[]) => ({ $type: 'number', $value: value, ...(list.length > 0 ? scopes(...list) : {}) });
+    const p = await planOf(
+      document({
+        alpha: { half: number(0.5), faint: number(0.08), all: number(0.9) },
+        paint: number('{alpha.half}', 'COLOR_OPACITY'),
+        layer: number('{alpha.half}', 'OPACITY'),
+        tint: number('{alpha.faint}', 'COLOR_OPACITY'),
+        both: number('{alpha.all}', 'OPACITY', 'COLOR_OPACITY'),
+        wrong: number(40, 'COLOR_OPACITY'),
+      }),
+    );
+    assert.deepEqual(scopesOf(p, 'paint'), ['COLOR_OPACITY']);
+    assert.deepEqual(scopesOf(p, 'both'), ['COLOR_OPACITY', 'OPACITY']);
+    assert.deepEqual(scopesOf(p, 'alpha/half'), ['COLOR_OPACITY', 'OPACITY'], 'what each of its referrers is');
+    assert.deepEqual(scopesOf(p, 'alpha/faint'), ['COLOR_OPACITY']);
+    assert.deepEqual(scopesOf(p, 'alpha/all'), ['COLOR_OPACITY', 'OPACITY']);
+    assert.equal(valueOf(p, 'Demo.alpha.half'), 50);
+    assert.equal(valueOf(p, 'Demo.alpha.faint'), 8);
+    assert.match(skipsOf(p, 'Demo.wrong')[0].reason, /is an opacity, a number from 0 to 1, and is 40/);
+
+    await runOperations(p.operations, { onProgress: () => {} });
+    assert.equal((mock.valueFor('Demo', 'paint', 'default') as { id: string }).id, mock.variable('Demo', 'alpha/half')!.id);
   });
 
   it('refuses a context that redefines the list, naming the token and the context', async () => {

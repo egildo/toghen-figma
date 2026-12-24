@@ -38,7 +38,7 @@ import type { CorrespondenceState } from '../../shared/protocol.js';
 import { hashOf } from '../components/stamp.js';
 import { getIndexedVariableByCollectionAndName, type FigmaCollectionIndex, type IndexedVariable } from './figmaCollectionIndex.js';
 import { aliasesIn, figmaValuesEqual, toFigmaValue, type FigmaUnit } from './figmaTokenAdapter.js';
-import { sameScopes } from './purpose.js';
+import { hasScopes, sameScopes } from './purpose.js';
 import { flatMap } from './lists.js';
 import type { CollectionStanding } from './standing.js';
 import { closedBecause } from './standing.js';
@@ -199,8 +199,12 @@ function compareVariable(
     codeSyntax: variable.codeSyntax,
   };
 
-  // A number that is an opacity is written as the percentage Figma holds, and its hash says so.
-  const unit: FigmaUnit | undefined = token.purpose?.opacity ? 'percent' : undefined;
+  // A number that is an opacity is written as the percentage Figma holds, and its hash says so. A duration that is a number is FigCraft's.
+  const unit: FigmaUnit | undefined = token.purpose?.opacity
+    ? 'percent'
+    : tokenType === 'duration' && variableType === 'FLOAT'
+      ? 'milliseconds'
+      : undefined;
   const planned = token.purpose?.scopes ?? ['ALL_SCOPES'];
 
   const link = linkVariable(variable, variableType, args);
@@ -231,12 +235,14 @@ function compareVariable(
     const alias = aliasTarget(token.path, cell, variableType, args);
     let aliased = alias && 'id' in alias ? alias : undefined;
     const value = cell.kind === 'link' ? undefined : cell.value;
+    // Written as a value, a reference no longer follows: where that is wrong is said with why.
+    const writes = (why: string): unknown => aliasWarnings.add(why + args.sum.elsewhere(cell, variable.collection, mode));
 
     // An alias that would loop back into this variable is never written: the value is.
     if (aliased && leadsBack(aliased.target, variable, link.action === 'use' ? link.variableId : undefined, variableType, args)) {
       aliased = undefined;
       if (value !== undefined) {
-        aliasWarnings.add(
+        writes(
           `"${token.path}" refers to "${(cell as { to: string }).to}", which leads back to "${variable.name}" in Figma, so the value is written instead of an alias.`,
         );
       }
@@ -250,7 +256,7 @@ function compareVariable(
       );
       return unmeasured(mode, false);
     }
-    if (alias && 'warning' in alias) aliasWarnings.add(alias.warning);
+    if (alias && 'warning' in alias) writes(alias.warning);
 
     let documentValue: VariableValue;
     if (aliased) {
@@ -287,13 +293,9 @@ function compareVariable(
     modes,
     aliasWarnings: [...aliasWarnings],
     codeSyntaxHeld: held?.codeSyntaxWeb === variable.codeSyntax,
-    scopes: compareScopes(
-      planned,
-      link,
-      held?.scopes,
-      receipt.scopes,
-      token.type === 'letterSpacing' ? ['LETTER_SPACING'] : ['ALL_SCOPES'],
-    ),
+    scopes: hasScopes(variableType)
+      ? compareScopes(planned, link, held?.scopes, receipt.scopes, token.type === 'letterSpacing' ? ['LETTER_SPACING'] : ['ALL_SCOPES'])
+      : { planned, state: 'same' },
   };
 }
 
@@ -335,17 +337,19 @@ function aliasTarget(
 ): { id: string; target: SumVariable } | { warning: string } | undefined {
   if (cell.kind === 'value') return undefined;
 
+  // A part that is folded away has no variable, and is not its rest.
+  const targetToken = args.sum.partsOf.has(cell.to) ? undefined : tokenOfKey(args.sum, cell.to);
   const refused = (why: string) => ({
-    warning: `"${owner}" refers to "${cell.to}", ${why}, so the value is written instead of an alias.`,
+    warning: `"${owner}" refers to "${targetToken?.path ?? cell.to}", ${why}, so the value is written instead of an alias.`,
   });
 
   let target: SumVariable | undefined;
+  let targetPath = cell.to;
   if (cell.kind === 'link') {
     // The next link of the same token: the same variable type by construction.
     target = args.sum.variableByKey.get(cell.to);
     if (!target) return { warning: `"${owner}" falls through to "${cell.to}", which is not in the plan.` };
   } else {
-    const targetToken = args.sum.tokenByPath.get(cell.to);
     if (targetToken?.routing.kind !== 'variable') return refused('which does not become a variable');
     if (targetToken.routing.variableType !== variableType) {
       return refused(`but they become different variable types (${variableType}, ${targetToken.routing.variableType})`);
@@ -357,13 +361,15 @@ function aliasTarget(
         warning: `"${owner}" is ${ownerOpacity ? 'an opacity' : 'not an opacity'} and refers to "${cell.to}", which ${ownerOpacity ? 'is not one' : 'is one'}, so the value is written instead of an alias.`,
       };
     }
-    target = targetToken.variables[0];
+    target = args.sum.variableByKey.get(cell.to);
+    if (!target) return refused('whose variable shows a part of its own in that mode');
+    targetPath = targetToken.path;
   }
 
   const link = linkVariable(target, variableType, args);
   if (link.action === 'refuse') return refused('which cannot be synced');
   // The plan makes no variable for a token it skips whole. One an earlier sync made is still there to alias.
-  if (link.action === 'create' && cell.kind === 'reference' && skippedTokens(args).has(cell.to)) {
+  if (link.action === 'create' && cell.kind === 'reference' && skippedTokens(args).has(targetPath)) {
     return {
       warning:
         `"${owner}" refers to "${cell.to}", which is skipped and has no variable, so the value is written instead of an alias: ` +
@@ -401,12 +407,7 @@ function leadsBack(
     if (seen.has(variable.key)) return false;
     seen.add(variable.key);
     for (const cell of variable.cells.values()) {
-      const next =
-        cell.kind === 'link'
-          ? args.sum.variableByKey.get(cell.to)
-          : cell.kind === 'reference'
-            ? args.sum.tokenByPath.get(cell.to)?.variables[0]
-            : undefined;
+      const next = cell.kind === 'value' ? undefined : args.sum.variableByKey.get(cell.to);
       if (next && walk(next)) return true;
     }
     const link = linkVariable(variable, variableType, args);
@@ -484,6 +485,28 @@ export function skippedTokens(args: Omit<CompareTokenArgs, 'token'>): ReadonlySe
     }
   }
   return skipped;
+}
+
+/**
+ * Whether a stamp names a token of the document that the plan writes no variable for though it should, so that what an
+ * earlier sync wrote for it stays: a token that is refused or skipped, a part folded into one, or a link of either's
+ * chain (`<token>~<modifier>`). A style's token is not one: whether it is built is the style plan's to say.
+ */
+export function unwritten(args: Omit<CompareTokenArgs, 'token'>): (key: string) => boolean {
+  const { sum } = args;
+  return (key) => {
+    const token = tokenOfKey(sum, key);
+    if (!token || token.routing.kind === 'style') return false;
+    return token.routing.kind !== 'variable' || skippedTokens(args).has(token.path);
+  };
+}
+
+/** The token a stamp's key is for: its own path, that of a part folded into it, or either with a link's modifiers after `~`. */
+export function tokenOfKey(sum: Sum, key: string): SumToken | undefined {
+  for (let path = key; ; path = path.slice(0, path.lastIndexOf('~'))) {
+    const token = sum.tokenByPath.get(sum.partsOf.get(path) ?? path);
+    if (token || !path.includes('~')) return token;
+  }
 }
 
 /* ─── The Inspector's view: what is ─── */

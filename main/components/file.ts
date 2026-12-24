@@ -308,9 +308,9 @@ export function checkComponents(
   };
   for (const { fileName, read } of reads) {
     const named = namedTokens(read.members, read.component?.properties);
-    for (const [what, names, isRead] of [
-      ['token', named.floats, never],
-      ['token', named.colors, (path: string) => core?.valueOf(path)?.type === 'gradient'],
+    for (const [what, names, isRead, variable] of [
+      ['token', named.floats, never, ['FLOAT', 'a dimension or opacity']],
+      ['token', named.colors, (path: string) => core?.valueOf(path)?.type === 'gradient', ['COLOR', 'a fill or stroke']],
       ['token', named.effects, (path: string) => core?.valueOf(path)?.type === 'shadow'],
       ['token', named.others, isWritten],
       ['token', named.values, isTaken],
@@ -336,6 +336,16 @@ export function checkComponents(
           continue;
         }
         if (read || replaced) continue;
+        // A run refuses a variable of another type than the field binds. A line height or a letter spacing binds a number.
+        const bound = 'type' in where ? where.type : names === named.others && field !== undefined ? 'FLOAT' : undefined;
+        const needed = variable ?? (bound && ([bound, `a field bound to a ${bound} variable`] as const));
+        const routing = sum?.tokenByPath.get(`${sum.dsName}.${path}`)?.routing;
+        if (needed && routing?.kind === 'variable' && routing.variableType !== needed[0]) {
+          problems.push(
+            `${place} ${what} {${path}}${via} is a ${routing.variableType} variable, but ${needed[1]} needs a ${needed[0]} one`,
+          );
+          continue;
+        }
         const part = foldedPart(path);
         if (part) {
           problems.push(

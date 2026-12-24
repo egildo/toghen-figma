@@ -74,6 +74,14 @@ describe('a library run into FigCraft', () => {
     });
   });
 
+  // `lock` asks the disk whether the library is there; its content is the fake's.
+  before(() => {
+    for (const path of [LIBRARY, join(folder, 'moved', 'ds.figcraft'), join(folder, 'elsewhere', 'ds.figcraft')]) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, '');
+    }
+  });
+
   it('builds in the library, publishes and saves it, then enables it in the target, accepts its updates and writes the lock', async () => {
     const fake = await startFakeFigcraft(['target']);
     try {
@@ -605,10 +613,27 @@ describe('a library run headless', () => {
     assert.match(again.stdout, new RegExp(`Saved ${target}\\.`));
   });
 
-  it('refuses a target that is the library itself', async () => {
-    const result = await command(['sync', 'fixtures/sample.resolver.json', ...COMPONENTS, '--figcraft-file', target, '--library', target]);
+  it('refuses a target that is the library itself, and says that nothing was saved', async () => {
+    const run = (...flags: string[]) =>
+      command(['sync', 'fixtures/sample.resolver.json', ...COMPONENTS, '--figcraft-file', target, '--library', target, ...flags]);
+    const result = await run();
     assert.equal(result.code, 1);
-    assert.match(result.stderr, /The target is the library .*app\.figcraft itself/);
+    assert.match(
+      result.stderr,
+      /^The target is the library .*app\.figcraft itself[^\n]*\nThe library was not published and the lock in the target was not written\.\n.*app\.figcraft was not saved: the run did not complete\.\n$/,
+    );
+    const dry = await run('--dry-run');
+    assert.equal(dry.code, 1);
+    assert.match(dry.stderr, /^The target is the library [^\n]*\n$/, 'a dry run was to save nothing');
+  });
+
+  it('refuses to lock a library whose file is not there, in a dry run too', async () => {
+    const missing = join(folder, 'nowhere.figcraft');
+    for (const flags of [['--dry-run'], []]) {
+      const result = await command(['lock', missing, '--figcraft-file', target, ...flags]);
+      assert.equal(result.code, 1);
+      assert.equal(result.stdout + result.stderr, `lock ${missing}: there is no file ${missing}; nothing was written\n`);
+    }
   });
 
   it('refuses a target that is the library itself, reached through a link to it or to its folder', async () => {
@@ -626,7 +651,7 @@ describe('a library run headless', () => {
         library,
       ]);
       assert.equal(result.code, 1);
-      assert.equal(result.stderr, `The target is the library ${library} itself: show, or name, the file that uses it.\n`);
+      assert.ok(result.stderr.startsWith(`The target is the library ${library} itself: show, or name, the file that uses it.\n`));
     }
   });
 

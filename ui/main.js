@@ -5,7 +5,7 @@ import { render } from './render.js';
 import { getState, setState, showResults } from './state.js';
 import { initShell } from './shell.js';
 import { initBridge } from './bridge.js';
-import { inspectIfShowing } from './inspect.js';
+import { inspect, inspectIfShowing } from './inspect.js';
 import { initTabs } from './components/tabs.js';
 import './components/results.js';
 import './components/status-bar.js';
@@ -166,14 +166,14 @@ function initResponses() {
           resultsOrigin: lastAsker() === 'command line' ? 'command line' : null,
           progress: { completed: 0, total: 0, label: '' },
           errorMessage: null,
-          // A run has just changed the file the picture describes.
-          inspection: null,
+          // The picture of the tokens stays, and says when it was taken (R15); the layer counts carry no time, so they go.
           boundLayers: {},
           popover: null,
         });
         if (getState().documentLoaded) {
           lookAtCollections();
-          inspectIfShowing();
+          // The Tokens pane in front looks again, and its picture stays until the answer.
+          if (getState().activePanel === 'tokens') inspect();
           // The Apply pane in front reads its layers again: an apply or a bind has just written them.
           if (getState().activePanel === 'apply') readSelection();
         }

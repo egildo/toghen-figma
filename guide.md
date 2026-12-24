@@ -1,7 +1,7 @@
 # @toghen/figma — User guide
 
 > How to install, configure and use the Toghen Figma plugin, the component files it builds sets from, and the `toghen-figma` command line that drives it from a repository.
-> For the API surface, see [reference.md](./reference.md). For the format of a component file, [component-files.md](./component-files.md). For why it is built this way, [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md). For the component model that parts follow, see [the model](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
+> For the API surface, see [reference.md](https://codeberg.org/Toghen/figma/src/branch/main/reference.md). For the format of a component file, [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md). For why it is built this way, [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md). For the component model that parts follow, see [the model](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
 
 ---
 
@@ -142,11 +142,11 @@ Sync variables maps your design tokens to Figma Variable Collections the way a F
 - **Part axes get collections too.** An axis that folds has a collection named after it, with `rest` and the part keys as its modes. See [Choose how parts become variables](#choose-how-parts-become-variables).
 - **Each token lives in one collection.** A token one modifier changes lives in that modifier's collection; where a context does not change it, the mode holds the base value. A token that only refers to a changing one stays in the base collection as an alias, and Figma resolves it where it is used.
 - **A token two modifiers change is a chain of aliases.** It lives in the later modifier's collection; where that modifier says nothing, it aliases a link variable in the earlier modifier's collection, named `<path>--<modifier>` (`tone/alert--scheme`).
-- **Refused, never guessed:** a combination where a token has no value, a token whose type changes between contexts, and a token whose context changes only part of a composite are reported, and not written.
+- **Refused, never guessed:** a combination where a token has no value, and a token whose type changes between contexts are reported, and not written. A context that changes only part of a composite stops the plan.
 - **Names have no collection prefix.** A variable is named by its token path, `/` between groups (`button/backgroundColor`), in the collection that is its home. Text and effect styles are named the same way.
 - **One name, one token.** A dot between groups and a slash inside a name both become `/`, so `space.1.2` and a key `"1/2"` in `space` are both `space/1/2`. Two such tokens in one collection, or two styles of one kind, are refused at the second: the plan names both, and a component file that uses the second is refused too. Rename one of them.
 - **Code syntax is written.** Each variable carries its CSS name as its web code syntax, the string Figma's Dev Mode shows a developer beside the variable: `var(--button-background-color)`, the name `@toghen/postcss` writes. Only the web platform is written.
-- Tokens are mapped to variables by type (colours to COLOR, dimensions and numbers to FLOAT, strings to STRING, booleans to BOOLEAN).
+- Tokens are mapped to variables by type (colours to COLOR, dimensions and numbers to FLOAT, strings to STRING, booleans to BOOLEAN, durations to TIMING, cubic Bézier curves to EASING).
 - Each variable and style the sync writes carries a **stamp**: the token it holds, and a hash of what Figma reported right after each write. That makes **dirty-checking** per mode: editing only your dark value re-syncs only the dark value. A variable renamed in Figma is still found by its stamp, and renamed back; the plan counts it under `renames`.
 - The stamps live on the objects in the Figma file, so they survive closing the plugin. Export writes them to `$extensions['com.toghen.figma']` for reading; loading a document never reads them back, since a Figma file's ids mean nothing in another file.
 - A file synced by an older version holds its record on the document root instead. The first load of a document turns it into stamps and deletes it. Where Figma holds the document's value, that is taken as written. Where it does not, the first plan reports drift and keeps Figma's value, whether a designer edited it before the upgrade or the document moved since the last sync; pass `--overwrite-drift` to write the document's value.
@@ -157,9 +157,10 @@ A token whose whole value is a reference, `"$value": "{color.brand}"`, becomes a
 
 - The plan writes the alias after the variable it points at is created, and the Tokens pane shows it as `→ <variable name>`.
 - A variable you aliased by hand to the same target agrees with the document instead of reading as drifted.
-- Where Figma cannot alias, the plan writes the value and says why in a warning: the two tokens become different variable types, or the token named is skipped or never becomes a variable. A value written this way does not follow the token.
-- A value **computed** from other tokens, such as `"color-mix(in srgb, {bg.base} 80%, black)"` or `"calc({gap.a} * 2)"`, is written, since Figma has nothing to alias it to. Where a context changes a token it is computed from, directly or further down, the CSS follows and the variable does not: it keeps the value computed at the defaults, and the plan warns, naming the token, the one it is computed from and the contexts. To give the variable a value there, write the computed token again, with the same value, in the tokens of each context the warning says to. It names none where another modifier defines the token too, and writing it again would change nothing in Figma, or would change the CSS.
-- A reference inside a composite, such as a typography token's `fontSize`, becomes a binding on the style instead; see [Members become bindings](#members-become-bindings).
+- Where Figma cannot alias, the plan writes the value and says why in a warning: the two tokens become different variable types, or the token named is skipped or never becomes a variable. A value written this way does not follow the token, and where contexts give the token another value, or one that cannot be computed, the warning names them.
+- A reference to a part token that was folded into its component's variable, such as `{button.hover.bg}`, is aliased to the token the part itself refers to, or takes the part's value where the part is one. So does a reference that a component inherits through `$extends`. One that leads to another component's token through a token that a context changes can show that component's own part, such as its hover: the plan warns, naming the contexts.
+- A value **computed** from other tokens, such as `"color-mix(in srgb, {bg.base} 80%, black)"` or `"calc({gap.a} * 2)"`, is written, since Figma has nothing to alias it to. Where the contexts of one modifier change what it is computed from, directly or further down, the variable lives in that modifier's collection, with the value of each context, so it follows as the CSS does. Where two modifiers or more change it, no one collection has a mode for each combination: the variable keeps the value computed at the defaults, and the plan warns, naming the token, the one it is computed from and the contexts. To give the variable a value there, write the computed token again, with the same value, in the tokens of each context the warning says to. It names none where another modifier defines the token too, and writing it again would change nothing in Figma, or would change the CSS.
+- A reference inside a composite, such as a typography token's `fontSize`, becomes a binding on the style instead, also on the style of a token that is only a reference to that composite or inherits it; see [Members become bindings](#members-become-bindings).
 
 ### A value only CSS can hold
 
@@ -173,6 +174,12 @@ Some values mean something in CSS and nothing in Figma: `currentColor`, a neutra
 CSS keeps writing `currentColor`; Figma writes an alias to `text/primary`. The reference must exist and be of the token's own type, and a token with no `$type` (`inherit` is stored as written) names a reference. Put the key only on the definitions that need it: a tone that has a real colour needs none, and a key on a value Figma can hold is refused, so that the CSS value stays the one both outputs write. The key reads in variable sync, not in styles.
 
 A component's token that is only a reference to that role, `"chip": { "color": { "$value": "{t.text}" } }`, needs no key of its own: it becomes an alias of the role's variable, in every mode, so a chip placed in a frame set to another tone turns with it. A key on such a reference is an error telling you to remove it. A reference to a role that has no key and still is `currentColor` is skipped with the usual message.
+
+### Durations and easings
+
+A `duration` becomes a `TIMING` variable in Figma, in seconds, and a `cubicBezier` an `EASING` variable holding a custom curve. Aliases, modes and parts work as for any other. A `transition` has no equivalent, so it is skipped. Figma offers no scopes for the two types, so a `figma.scopes` list that names one, on such a token or on a group above it, is refused: put the list on the tokens it is for. An empty list is accepted and changes nothing for them.
+
+In FigCraft a duration is a number variable, in milliseconds. Its name gives it no scopes and never makes it an opacity, whatever it is called, and no field of a component file takes one. An easing needs FigCraft 0.21.0 or later: an older one skips it, and cannot open a file that holds one.
 
 ### Which fields a variable is offered to
 
@@ -191,13 +198,15 @@ To say it yourself, declare the list on the token or on a group, in Figma's own 
 }
 ```
 
-An empty list hides the variables from every picker, which is how you keep primitives out of a designer's way: they still work as alias targets. Toghen hides nothing unless you say so. A list Figma would refuse is refused first, naming the token: a scope that does not suit the variable's type (a fill on a number), `ALL_SCOPES` or `ALL_FILLS` beside the scopes they already cover, a name Figma does not have, `OPACITY` beside any other scope, or `COLOR_OPACITY`, whose unit has not been measured.
+An empty list hides the variables from every picker, which is how you keep primitives out of a designer's way: they still work as alias targets. Toghen hides nothing unless you say so. A list Figma would refuse is refused first, naming the token: a scope that does not suit the variable's type (a fill on a number), `ALL_SCOPES` or `ALL_FILLS` beside the scopes they already cover, a name Figma does not have, or an opacity (`OPACITY`, `COLOR_OPACITY`) beside a scope that is not one. FigCraft has no `COLOR_OPACITY`, so a run into it refuses a list that names it.
+
+A group's own token, `$root`, is for what the group is named for: `card.backgroundColor.$root` is offered to fills.
 
 ### An opacity is a percentage in Figma
 
 CSS writes an opacity from 0 to 1. Figma reads a variable bound to a layer's opacity as a percentage, so a variable holding `1` draws the layer at 1%. The plugin writes an opacity × 100: `button.opacity` at `1` becomes `100`, `opacity.half` at `0.55` becomes `55`.
 
-A token is an opacity when its last key is `opacity`, when its list is `["OPACITY"]`, or when an opacity refers to it and nothing else does. The type never decides: a bare `number` is written as it is and kept out of the opacity picker. A token hidden with `[]` is still an opacity if its name or its referrers make it one, so a hidden `opacity.half` holds `55` and `button.opacity` stays an alias to it.
+A token is an opacity when its last key is `opacity`, when its list names `OPACITY` (a layer's opacity), `COLOR_OPACITY` (the opacity of a paint, such as a fill) or both, or when an opacity refers to it and nothing else does. The type never decides: a bare `number` is written as it is and kept out of the opacity picker. A token hidden with `[]` is still an opacity if its name or its referrers make it one, so a hidden `opacity.half` holds `55` and `button.opacity` stays an alias to it.
 
 - An opacity must be a number from 0 to 1. A token holding `55`, already a percentage, is skipped and named, never guessed.
 - A primitive used both by an opacity and by something else cannot hold two units. It stays plain, and the opacity is written as its own value with a warning instead of an alias.
@@ -254,9 +263,13 @@ Remove a context, say `dark` from `theme`, and its mode in Figma has nothing lef
 
 - **Plan** lists it as breaking, with the mode and the collection.
 - **Execute** from the plugin's screen never deletes it; the mode stays until the command line takes it.
-- **The command line** stops a real run before writing anything and lists it, unless you pass `--allow-breaking`; with it, the mode is deleted after every other value is written.
+- **The command line** stops a real run before writing anything and lists it, unless you pass `--allow-breaking`; with it, the mode is deleted after every other value is written. Where the collection would hold more than ten modes until then, one context replaced by another in a modifier of ten, the mode goes first, and the row says so: `it is deleted before "c20" is added, since Figma allows 10 modes`. A run that stops in between is finished by the next.
+
+**Execute** from the screen, which deletes no mode, writes nothing in that last case, and names the mode that has to go: run the command line with `--allow-breaking`, or delete the mode in Figma and plan again.
 
 A modifier's **default** context is never deleted this way: Figma fixes a collection's default mode when it is created, so a removed default is reported and that collection is left alone. Removing a whole modifier, or the last part of a folded axis, leaves its collection in place, reported. Its tokens get new variables in the collection the document now gives them, and component files and **Apply** take those. What someone bound to an old variable by hand stays bound to it; delete the collection in Figma once nothing uses it.
+
+A base collection stays too when you sync under another `--collection` name. Every run says so, and names the collection it writes now. A component file stops on a name that both hold, until you delete the one you no longer sync into. A document given another name leaves its old base collection as well, and no plan mentions that one: its variables carry the old name. A component file that finds a name in both does. If it is the same document, sync it with `--collection "<old name>"`, which takes the old collection's variables over; if the new collection was made already, delete it in Figma.
 
 ### A token that moves or goes
 
@@ -268,7 +281,27 @@ breaking: "radius/md" moves from "ds" to "density"; the old variable is removed.
 
 The component files of the same run are bound to the new variable. A layer someone bound by hand is not. **Execute** from the plugin's screen creates the new variable and leaves the old one.
 
-**A token taken out of the document** leaves its variable or style in the file, and no plan lists it. Delete it in Figma by hand.
+**A token taken out of the document** leaves its variable or style in the file. Every sync says how many are left over:
+
+```
+note: 3 variables are left over: no token of the document has them any more; --prune lists them, and with --allow-breaking removes them.
+```
+
+- **`--prune --dry-run`** lists each as breaking and exits 1. **`--prune --allow-breaking`** removes them at the end of the run, after the components, which may have let go of one a moment before. A run in which something failed removes none and says so.
+- **What counts** is what this document's sync wrote and nothing writes any more: also the variable of a part that is now a mode, one of a token only a context outside `figma.include` defines, and a style whose token is now a variable. A token the plan skips or refuses still has its variable. So does a style whose token only another context defines.
+- **What never counts:** what you made, your copies (one whose original goes loses its stamp, and the row says so), another document's, and anything in a collection the plan says it may not write to. A document with no token at all removes nothing.
+- **What you bound to one by hand** is not looked for: the run does not say a layer still uses it. A collection left empty stays.
+- **Two documents of one name** are one document to the sync: `--prune` with either lists the other's tokens. Give each its own name.
+
+### Two documents in one file
+
+A sync finds a variable or a style by its name when none is stamped for the token. So two documents that both have a `theme` with a `surface` share one variable, and the second sync takes it. The plan says so once, and names the other document:
+
+```
+warning: 12 variables here were written by the document "Kit", in "theme"; this sync takes them, and they hold this document's values from now on. If both documents are synced into this file, each run takes them back.
+```
+
+The next sync of the same document says nothing, and the next one of the other says it the other way. To keep both in one file, give their modifiers and their tokens names of their own. A document you renamed says it once too, of its own old variables.
 
 ### Cancelling
 
@@ -296,7 +329,7 @@ Figma styles have no modes. A style is therefore built from your document's **de
 
 A text style takes its weight from its font style. A token that names one in a `fontStyle` member gets that. Any other gets its family's face at its `fontWeight`, a number, a W3C name such as `semi-bold`, or a reference to either, spelled as the family spells it: `SemiBold` in one, `Semi Bold` in another. A family that lists no face of that weight gives `Regular`, and the plan says so: `"ds.txt.heading.fontWeight" is 500, and "Inter" has no face of that weight listed, so the style is "Regular".` Give the token a weight the family has, or install the face.
 
-A style renamed in Figma keeps the name it was given there, and a component file that uses it stops, since it looks for the token's name. Rename it back. The sync does so itself in one case: where another token needs that name.
+A style renamed in Figma gets its token's name back, as a variable does, and the plan says so: `The style of "ds.txt.lead" was renamed "Intro" in Figma; it is named "txt/lead" again.` A name you gave it by hand is lost. To keep the name, rename the token.
 
 ### Members become bindings
 
@@ -319,7 +352,7 @@ A stack such as `["ui-monospace", "Menlo", "monospace"]` is CSS's way to say "th
 
 ## See where the tokens stand
 
-The **Tokens** pane is a standing picture of where each token stands between the document and this file, read from Figma when the pane is first opened and again when you press the round arrow, after a document is loaded, and after a sync changes the file. It says when it looked, so that a picture is never mistaken for a live claim.
+The **Tokens** pane is a standing picture of where each token stands between the document and this file, read from Figma when the pane is first opened and again when you press the round arrow, after a document is loaded, and after a sync, while the pane is in front. A sync run from another pane leaves the picture as it was. It says when it looked, here and wherever its dots are drawn, so that a picture is never mistaken for a live claim.
 
 The pane is a browser of columns, one per open group: click a group to open the next column, and a column that no longer fits folds into a strip at the left that reopens on a click. Click a token to see, per mode, the document's value and Figma's, rendered alike so they compare, and beside them what the token points to, what points to it, and how many layers on this page are bound to it. In the wide window the detail sits beside the columns. Each token carries a dot for its state:
 
@@ -358,7 +391,7 @@ Apply puts a token, or a group of tokens, on the layers of a scope. It needs a l
 
 - **The tokens.** The query is a token's path or a group's path, braces optional: `{badge}` or `space.sm`. It is a query over tokens, not over layer names.
 - **The layers.** The scope (**Selection**, **Page**, **File**) and the kinds pick them: *frames* (frames and slots), *instances* and *component definitions* (set members included). Inside the scope, every layer of those kinds is written, at any depth.
-- **The fields.** A group's tokens reach fields by their last keys, as `tokens=` does in a component file ([Bindings from the tokens](#bindings-from-the-tokens)): `backgroundColor` goes on `fills`, `borderRadius` on `cornerRadius`, `paddingInline` on `paddingLeft` and `paddingRight`. One token reaches a field by its last key the same way, or takes the field you name, which must be one its type can reach (a dimension cannot go on `fills`).
+- **The fields.** A group's tokens reach fields by their last keys, as `tokens=` does in a component file ([Bindings from the tokens](#bindings-from-the-tokens)): `backgroundColor` goes on `fills`, `borderRadius` on `cornerRadius`, `paddingInline` on `paddingLeft` and `paddingRight`. A padding and a gap need a layer with a layout. One token reaches a field by its last key the same way (a group's own token, `$root`, by the group's), or takes the field you name, which must be one its type can reach (a dimension cannot go on `fills`).
 
 On the **Apply** pane: choose the scope at the top, type the path in **Tokens** (it suggests every token and group), pick a **Field** if you named one token (the list holds only the fields its type reaches; *by its last key* is the default), tick the kinds, and press **Plan**. The plan opens in the result surface, headed `apply plan`; press **Execute** to write it. Change the tokens, the field, the kinds or the scope, and **Execute** goes off until you plan again.
 
@@ -399,7 +432,7 @@ A JSON array:
 ]
 ```
 
-`{component}` resolves to the component name (the main component's, for an instance), `{variant}` to the slash-joined variant property values (`Primary/Large`). The properties a convention may name are listed in the reference under [Supported Node Properties](./reference.md#supported-node-properties); the schema is under [Conventions JSON Schema](./reference.md#conventions-json-schema).
+`{component}` resolves to the component name (the main component's, for an instance), `{variant}` to the slash-joined variant property values (`Primary/Large`). The properties a convention may name are listed in the reference under [Supported Node Properties](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#supported-node-properties); the schema is under [Conventions JSON Schema](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#conventions-json-schema).
 
 On the **Apply** pane, in the **Conventions** card at its foot, press **Load…** and choose the file. The card shows the file and how many patterns it holds.
 
@@ -427,7 +460,7 @@ Given an instance of `Button` with variant properties `{ "Size": "Large", "Style
 
 **The problem.** A design system keeps its components in code and again in Figma, and the second copy drifts. A script that rebuilds the Figma copy has to know the order Figma insists on, and it is written again by every design system that needs one. A component file says *what the component is* in the design system's own repository, and Toghen owns the order.
 
-A component file is a text file named `<component>.component.kdl`, one component each. It is a [kdlet](https://codeberg.org/egildo/kdlet) file, which means it is written in [KDL](https://kdl.dev/) with a small template language on top: kdlet reads it and works out what each variant looks like, and Toghen supplies what is Figma's. The file says three things: the properties the component has (its variant axes, its booleans, its slots), the layers it is made of, and what makes one variant differ from another, written inside the layer it changes. This page shows how to write one; every node, field, value and check is in [component-files.md](./component-files.md).
+A component file is a text file named `<component>.component.kdl`, one component each. It is a [kdlet](https://codeberg.org/egildo/kdlet) file, which means it is written in [KDL](https://kdl.dev/) with a small template language on top: kdlet reads it and works out what each variant looks like, and Toghen supplies what is Figma's. The file says three things: the properties the component has (its variant axes, its booleans, its slots), the layers it is made of, and what makes one variant differ from another, written inside the layer it changes. This page shows how to write one; every node, field, value and check is in [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md).
 
 ### A small component
 
@@ -661,10 +694,10 @@ TEXT Caption tokens="{button}" characters=(property)Label
 
 A text layer takes `color` as its fill and `font` as its text style, and skips the rest into the notes.
 
-- **`tokens="{group}"` on a layer** binds each token one level down by its key: `backgroundColor` to the frame's `fills`, `borderRadius` to `cornerRadius`, `paddingBlock` to the top and bottom padding, `color` to a text's `fills`, `font` to its text style. The `component` line's group binds the root. The full table is in [component-files.md](./component-files.md).
+- **`tokens="{group}"` on a layer** binds each token one level down by its key: `backgroundColor` to the frame's `fills`, `borderRadius` to `cornerRadius`, `paddingBlock` to the top and bottom padding, `color` to a text's `fills`, `font` to its text style. The `component` line's group binds the root. The full table is in [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md).
 - **What you write wins.** A field on the layer, or in a `when`, is kept, member by member; inference fills only what the member does not already say.
 - **Parts follow by themselves.** A member pins the mode of each folded axis on its root, and the bound variable takes that mode's value. A part left in the path binds its own variable; see [Choose how parts become variables](#choose-how-parts-become-variables).
-- **What Figma cannot hold is skipped into the notes**: `transition`, `cursor`, `gap` on a layer with no layout, `backgroundColor` on a text. Layout values (`layoutMode`, alignment) stay in the file, since no token type carries them.
+- **What Figma cannot hold is skipped into the notes**: `transition`, `cursor`, a gap or a padding on a layer with no layout, `backgroundColor` on a text. Layout values (`layoutMode`, alignment) stay in the file, since no token type carries them.
 - **A border token binds through its members.** A member written as a reference binds that token's variable; a literal member has no variable to bind, and is skipped with a warning. A dashed or dotted border is refused: leave `tokens=` off that layer and write its fields, `dashPattern` among them.
 - **Nothing is matched by name.** A layer binds only the group it names, so renaming a layer never changes what it binds.
 
@@ -765,6 +798,7 @@ A dry run resolves the same names and reports what would happen, and writes noth
 - **A set of that name that Toghen did not make.** A set is never adopted by its name. The run says which set it found, and stops. Rename or delete it, or build on a page where it is not.
 - **Two sets stamped as one component.** Toghen will not pick between them.
 - **A property of a declared name and another type that someone added to the set.** The file's layers cannot be wired to it. Rename one of the two.
+- **A change that does not fit a layout someone changed.** A designer took the auto layout off a frame, or changed its grid, and that is kept. The file then asks for something only its own layout can hold, such as a new padding, or a cell in the grid. The run names the layer, what was changed and what the file asks. Put the layout back, or pass `--overwrite-drift` to write the file's.
 
 A run that stops has written nothing. A run is not rolled back, though: one that Figma refuses in the middle leaves what it wrote, and the next run completes it. Run one component at a time against a file; the command line already does.
 
@@ -774,6 +808,9 @@ Edit the file and run it again. The set is never rebuilt: rebuilding would chang
 
 - **What is found by stamp, not by name.** A designer may rename a layer or a member. Toghen still finds it, patches it, and gives it the file's name back.
 - **What a run writes.** Only what moved in the file: a field nobody changed is not written, so a run on an unchanged file patches nothing. An edit a designer made to a declared field is drift, as for a variable: kept, and noted on every run until you settle it, by changing the file to match or with `--overwrite-drift`, which writes the file's value over it. A field the file does not declare is theirs to change.
+- **A set's description is the file's.** Where the file gives one, it is written over the one in the design file, and the run says so when they differ, a dry run too. A file with no `description` leaves it alone. FigCraft reports a set's description from 0.21.0; before, it is written and nothing is said.
+- **An instance shows the defaults of now.** Where an instance changes component, a property that showed the old component's default shows the new one's. In Figma a new default reaches the instances by itself; in FigCraft the run gives it to each instance Toghen made in the file. A value of the instance's own stays, whether the file gives it with `set` or a designer did. A designer's choice that is the same as the old default cannot be told from it, and gives way.
+- **A layer placed by its constraints goes back to its place.** A frame that grows or shrinks moves or stretches what its constraints hold. When a run changes such a frame, it writes the size and the place the file gives those layers again. A frame resized before the component step, by a new value of a variable it is bound to or by a nested component that changed, still makes them read as changed by hand; `--overwrite-drift` settles it.
 - **What a run leaves alone.** A node Toghen did not make, a property a designer added, a member with no stamp, a copy someone made of something Toghen made, and the value of a field the file stopped declaring. Each is left as it is and named in the report's notes, so it is never a surprise; a field the file stopped declaring is reported once.
 - **What breaks instances.** These are named in the report's `breaking`, and a dry run shows them before anything is written. A real run of the file that would take any of them writes nothing and lists them, unless it was given `allowBreaking` (`--allow-breaking` on the command line). A `sync` or `components` run then goes on to the other files, and exits 1:
   - a member removed, which happens when a variant value is removed or renamed (a renamed value reads as one member removed and another added, since the file does not say it was a rename);
@@ -830,10 +867,10 @@ The **Overrides map** card, *Name as written* beside *Used instead*, replaces a 
 
 - **`--dry-run`** goes through every step and writes nothing. A name a component uses that the sync would create, a variable, a text style or a mode, or a set a file earlier in the run builds, counts as present and is listed as `pending`, so `figma:check` passes where the real run would. So does a value, a property or a slot that an earlier file adds to a set already there; the `pending` line says that the instances of that set are checked when it is built, since the real run stops on one that uses what the set no longer has. A variable a person renamed in the file counts under the name the sync would give it back. A name that nothing would create still stops it. A set's dry run says how many members the real run would create, write to and delete: `Badge (dry run): 2 steps · 1 would create · 0 would update · 1 would delete`. An artboard's says how many layers the real run would create, update and delete, so a dry run is a freshness check for artboards too. A dry run imports nothing from a library; a library's variable or style an earlier run imported is found in the file and taken, as the real run takes it, so a field bound to it is compared, not planned again.
 - **The skips.** A plan prints its skips counted by cause, `Variable plan: 3 creates · 0 updates · 239 skips (180 unchanged · 40 cannot be written · 19 unsupported type)`, then the rows of every cause but `unchanged`, ten per cause and then how many more. **`--verbose`** (`variables`, `components` and `sync`) lists every skip, the unchanged ones too, every style a plan creates or updates with the fields that differ, and every patch of a set with the fields it writes.
-- **`--allow-breaking`** lets a run take breaking steps: those that break instances elsewhere, a removed context's mode, the old variable of a token that changed collection. Read them in a dry run first. Without it, one in the variables stops the run before anything is written. One in a component file leaves that file's set as it was: the variables, the styles and the other files are written, and the run exits 1.
+- **`--allow-breaking`** lets a run take breaking steps: those that break instances elsewhere, a removed context's mode, the old variable of a token that changed collection, and, with `--prune`, what no token has any more. Read them in a dry run first. Without it, one in the variables stops the run before anything is written. One in a component file leaves that file's set as it was: the variables, the styles and the other files are written, and the run exits 1.
 - **`--overwrite-drift`** (`variables`, `components` and `sync`) writes the document's value and scopes over every value, every scope list and every style edited in Figma since the last sync, and the file's value over every component or artboard field edited there, instead of leaving them; see [Drift](#drift).
 - **`--skip-unchanged`** (`components` and `sync`) leaves unread each set and artboard whose inputs have not changed since the last real run finished it, and says so: `Board (dry run): unchanged, its fingerprint the same; not read`. Every real run stamps a set or an artboard with a fingerprint of what it would write for it: its members as expanded, the variables its fields bind with what they hold in each mode (aliases followed), the values it writes, the styles it applies, the property definitions of the components its instances show, and Toghen's version. A set or an artboard whose fingerprint is the same is not read; one that changed is read and compared as without the flag. It trusts the fingerprint: **a change made by hand in a skipped set or artboard is not looked for**, so keep a run without the flag for that. In FigCraft, a dry run with it reads a top-level frame's insides only where it compares it, so a check of a file that has not changed answers in a few seconds.
-- **`--prune`** (`components` and `sync`) says the files given are the whole system for the file the run writes. Each set and artboard Toghen made there that none of them declares has no source, and is listed as breaking: `the set "Gone" (12:3) on page "Old" has no source: no file in the run declares component "Gone"; it is removed with --allow-breaking.` A dry run that lists any exits 1, so a check in continuous integration fails until it is dealt with; a real run stops before its first write unless `--allow-breaking` is given too, and with it removes them at its end. A person's copy of one stays and loses its stamp, as for any removal. A page left empty stays, and the run says so: Toghen never makes a page. Give it every file, or it takes the ones left out for gone. Where a library and a file of artboards are built by two runs, the `sync` into the library and the `components` run into the artboards each take it, for their own file.
+- **`--prune`** (`variables`, `components` and `sync`) says the files given are the whole system for the file the run writes. `variables` and `sync` list each variable and style no token of the document has any more, and remove them at the end ([A token that moves or goes](#a-token-that-moves-or-goes)); `components` syncs no tokens, and leaves them. Each set and artboard Toghen made there that none of them declares has no source, and is listed as breaking: `the set "Gone" (12:3) on page "Old" has no source: no file in the run declares component "Gone"; it is removed with --allow-breaking.` A dry run that lists any exits 1, so a check in continuous integration fails until it is dealt with; a real run stops before its first write unless `--allow-breaking` is given too, and with it removes them at its end. A person's copy of one stays and loses its stamp, as for any removal. A page left empty stays, and the run says so: Toghen never makes a page. Give it every file, or it takes the ones left out for gone. Where a library and a file of artboards are built by two runs, the `sync` into the library and the `components` run into the artboards each take it, for their own file.
 - **`--collection <name>`** names the base collection the variables go into (the document's name when absent); the styles bind to the variables there too. **`--page <name>`** names the page the sets live on.
 - **The entry.** Every `.json` argument is what is loaded, in the order given: one resolver document, one token file, or several token files merged in order, the last winning (`toghen-figma variables tokens/base.tokens.json tokens/brand.tokens.json`). `.kdl` arguments are component and artboard files, as before.
 - **`--name <name>`** names the collection of token files. Without it, they are named after the folder that holds them; files in no common folder need it. A resolver document has its own name and ignores it.
@@ -893,8 +930,9 @@ What differs from Figma:
 - **A translucent colour follows its token whole.** In Figma a colour's alpha on a fill or a stroke is written as the paint's opacity and stays at the defaults. FigCraft paints a bound colour with its alpha, in each mode, so the run writes no opacity on the paint and has nothing to report. An opacity you set there by hand is kept and noted, like any other change. The one a version up to 0.1.22 left there, the colour's alpha a second time, is taken off by the next run; so is one of your own that happens to be the same.
 - **A collection's name is taken once.** Where the file uses a library whose collection has the same name, `sync` and `variables` stop before writing, a dry run included. Name the library with `--library` to write the variables there, or sync under another collection name: the UI kit FigCraft comes with cannot be named.
 - **Components and artboards are kept in step as in Figma.** A second run changes only what moved, a field you changed in FigCraft is kept and reported, and `--overwrite-drift` writes over it. Each layer Toghen made carries its stamp in its own data.
-- **Some things are trusted, not read.** FigCraft does not report blend mode normal against pass-through, corner smoothing on square corners, or a slot's description. Toghen keeps a slot's settings beside its own stamp and does not write them into FigCraft. FigCraft also leaves out the constraints of a layer on the page or in an auto layout's flow, the weight and style of a stroke on a layer that has none, and the grid cell of a layer that is hidden or absolute. If you change one of them by hand, the next run does not notice. Change them in the component file instead.
-- **Figma's keys are refused.** A component named by a Figma key, and preferred values written `key=`, stop the run before it writes anything, the dry run included. Name components instead: preferred values take `name=` (see [component-files.md](component-files.md)). So do `textTruncation`, since FigCraft's truncation is a sizing mode rather than Figma's ending, the line cap `TRIANGLE_FILLED` and the text case `SMALL_CAPS_FORCED`, which FigCraft has no match for, and a `TEXT` or `BOOLEAN` property whose default is a token.
+- **Some things are trusted, not read.** FigCraft does not report blend mode normal against pass-through, corner smoothing on square corners, or a slot's description. FigCraft also leaves out the constraints of a layer on the page or in an auto layout's flow, the weight and style of a stroke on a layer that has none, and the grid cell of a layer that is hidden or absolute. If you change one of them by hand, the next run does not notice. Change them in the component file instead.
+- **A slot's limits hold in FigCraft from 0.21.0.** The run writes them there, and a set built by an earlier version gets them on its next run. A designer who fills an instance's slot meets them, and so does an artboard: one that puts more in a slot than it holds stops with FigCraft's own line, such as `the slot "Body" holds at most 1 layer`. In 0.20.0, which takes no limits, Toghen keeps them beside its stamp and nothing holds a slot to them.
+- **Figma's keys are refused.** A component named by a Figma key, and preferred values written `key=`, stop the run before it writes anything, the dry run included. Name components instead: preferred values take `name=` (see [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md)). So do `textTruncation`, since FigCraft's truncation is a sizing mode rather than Figma's ending, the line cap `TRIANGLE_FILLED` and the text case `SMALL_CAPS_FORCED`, which FigCraft has no match for, and a `TEXT` or `BOOLEAN` property whose default is a token.
 - **Close other tabs carefully.** Closing a tab before the target during a run moves the target, and the run stops; the step it was on may have gone to the file now in its place. Undo it there.
 - **One program at a time.** FigCraft's commands act on the file a window shows. Two programs driving the same FigCraft switch it under each other. Start a second FigCraft on another port for the second one. Do not edit the file's variables and styles by hand during a run either: the run stamps them once, after its last write, and takes a value changed meanwhile for its own.
 
@@ -914,7 +952,9 @@ In FigCraft a library is a `.figcraft` file published as one. Publishing and acc
 2. **Run `app`** for the files that use it. `--use` enables the library if it is not enabled yet, reads its components, styles and variables into the lock again, and builds your artboards and components from them: instances of the library's components, fields bound to its variables, texts in its text styles. A second run plans nothing.
 3. **When the library changes**, run `kit` again: the change is published and accepted. If the library made a component again rather than changing it in place, FigCraft treats it as another component. The next `app` run then swaps each instance Toghen made (`swap Glyph`), and leaves the instances you placed.
 
-- **`toghen-figma lock design/kit.figcraft --figcraft 7979`** builds nothing: it enables the library, accepts its updates and writes the lock. Use it after publishing a library by hand.
+- **`toghen-figma lock design/kit.figcraft --figcraft 7979`** builds nothing: it enables the library, accepts its updates and writes the lock. Use it after publishing a library by hand. A library file that is not there stops it, a dry run too, with nothing written.
+- **The lock entry of `--use` is written first**, before the files are checked, and stays if the check then stops the run: what it says of the library is true either way. Headless, a run that stops saves nothing, so the entry is not in the file either.
+- **`--prune` in the library** removes variables and styles other files may use. A file's lock holds their keys until its next `lock`, or its next run with `--use`.
 - **A moved library is the same library.** It keeps its id in its file. Give `--library` or `--use` its new path, and the file that uses it points there again, keeping every instance. A dry run says it would.
 - **Headless**, the same with `--figcraft-file design/app.figcraft` in place of `--figcraft 7979`. Both files are opened in one session, and the file that uses the library is saved last.
 - **Team libraries**, kept on a `figcraft-server`, are not built: a share link is refused.
@@ -955,7 +995,7 @@ A design system documents each component on a page of its own: a frame of instan
 }
 ```
 
-The template is a kdlet file like a component file, with `artboard <Name>` at the top. The data is a resolver-like document: its tokens are the data, a list is a token whose `$value` is a list of records, and a record can point at the system's own tokens. The format, with an example, is in [component-files.md](./component-files.md#artboard-files).
+The template is a kdlet file like a component file, with `artboard <Name>` at the top. The data is a resolver-like document: its tokens are the data, a list is a token whose `$value` is a list of records, and a record can point at the system's own tokens. The format, with an example, is in [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md#artboard-files).
 
 1. **Give the components and the page in one run.** The page instantiates them, and a `sync` or `components` run builds the component files before the artboard files, each component file after the files defining the components it names. A first-ever dry run counts the sets the run would create as present, and checks the page's instances of them by name only.
 2. **`--input` names the data,** once for the run. A second component documented is a second run with its own data file.
@@ -977,7 +1017,7 @@ pnpm exec toghen-figma components *.component.kdl --resolver tokens.resolver.jso
 - **Paths** are read from the directory the command runs in: the one you typed it in, with `pnpm exec`; in a script, the package's folder, or the one the script changes to (`cd design && toghen-figma …`).
 - **A file with an error builds nothing.** The plugin checks every file before anything is written, and the command prints each problem as `<file>:<line>:<column> <message>` and exits 1. Warnings are printed the same way, with `warning:` before the message, and do not stop anything.
 - **`--resolver`** loads the design system into the plugin first, for a file whose axes or bindings come from the tokens. Nothing is synced.
-- **`--page <name>`** is the page the set lives on; the current page when absent. **`--dry-run`** plans and writes nothing. **`--allow-breaking`** lets a run take steps that break instances; without it a file that would break any is not built.
+- **`--page <name>`** is the page the set lives on; the current page when absent. **`--dry-run`** plans and writes nothing. **`--allow-breaking`** lets a run take steps that break instances; without it a file that would break any is not built. **`--prune`** here is for sets and artboards alone: no token is synced, so no variable or style is listed.
 
 ---
 
@@ -1019,7 +1059,7 @@ The plugin's own design system, in `tokens/` of `@toghen/ui`, is another. Pick i
 ## See also
 
 - [Model](https://codeberg.org/Toghen/lib/src/branch/main/model.md): components, parts, modifiers and the glossary.
-- [Component files](./component-files.md): the format of a component file.
-- [Reference](./reference.md): the API and the plugin's protocol.
+- [Component files](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md): the format of a component file.
+- [Reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md): the API and the plugin's protocol.
 - [Specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md): why the package is built this way.
 - [The screen](https://codeberg.org/Toghen/figma/src/branch/main/ui.md): what the plugin's screen shows and how it behaves.

@@ -84,7 +84,8 @@ describe('pendingNames: what a pair of plans would create', () => {
       { kind: 'RENAME_VARIABLE', variableId: 'v1', name: 'gap (being renamed)', path: 'Tokens.gap' },
       { kind: 'RENAME_VARIABLE', variableId: 'v2', name: 'pad', path: 'Tokens.pad' },
       { kind: 'RENAME_VARIABLE', variableId: 'v1', name: 'gap', path: 'Tokens.gap' },
-      { ...style('TEXT', 'text/note'), frees: { styleId: 's1', name: 'text/label' } } as Operation,
+      { kind: 'RENAME_STYLE', styleId: 's1', name: 'text/label', path: 'Tokens.text.label' },
+      style('TEXT', 'text/note'),
     ];
     const pending = pendingNames(operations, []);
     assert.deepEqual(

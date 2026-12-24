@@ -61,6 +61,7 @@ async function scene(without?: string) {
 const frame = (name: string): Node => {
   const node = figma.createFrame() as Node;
   node.name = name;
+  node.layoutMode = 'HORIZONTAL';
   return node;
 };
 
@@ -130,6 +131,20 @@ describe('PLAN_APPLY and EXECUTE_APPLY', () => {
     assert.deepEqual(badgeBindings(two), badgeVariables(mock));
   });
 
+  it('says a padding on a frame with no layout as a skip row, as tokens= does in a component file', async () => {
+    const mock = await scene();
+    frame('One').layoutMode = 'NONE';
+    const operations = await plan(mock, '{badge}', ['frames']);
+    assert.deepEqual(
+      applies(operations).map((op) => op.field),
+      ['fills', 'cornerRadius'],
+    );
+    assert.deepEqual(
+      operations.filter((op) => op.kind === 'SKIP'),
+      [{ kind: 'SKIP', reason: '"paddingInline" needs a layer whose layoutMode is HORIZONTAL, VERTICAL or GRID, skipped', path: 'One' }],
+    );
+  });
+
   it('writes no stamp: the writes are the person’s', async () => {
     const mock = await scene();
     const one = frame('One');
@@ -145,6 +160,7 @@ describe('PLAN_APPLY and EXECUTE_APPLY', () => {
     const main = figma.createComponent() as Node;
     main.name = 'Chip';
     const instance = main.createInstance() as Node;
+    instance.layoutMode = 'HORIZONTAL'; // Figma's instance reports its component's; the mock's does not.
     const fills = JSON.stringify(main.fills);
     const operations = await plan(mock, '{badge}', ['instances']);
 
@@ -159,12 +175,31 @@ describe('PLAN_APPLY and EXECUTE_APPLY', () => {
     const mock = await scene();
     const main = figma.createComponent() as Node;
     main.name = 'Chip';
+    main.layoutMode = 'HORIZONTAL';
     frame('Plain');
     const operations = await plan(mock, '{badge}', ['components']);
 
     assert.deepEqual([...new Set(applies(operations).map((op) => op.nodeName))], ['Chip']);
     await execute(mock);
     assert.deepEqual(badgeBindings(main), badgeVariables(mock));
+  });
+
+  it('reads a group’s own token by the group’s name', async () => {
+    const base = {
+      ...DOCUMENT.sets.base.sources[0],
+      chip: { borderRadius: { $type: 'dimension', $root: { $value: { value: 4, unit: 'px' } } } },
+    };
+    const mock = createFigmaMock()
+      .withCollection('Core', ['light'])
+      .withVariable('Core', 'chip/borderRadius/$root', 'FLOAT', { light: 4 })
+      .install();
+    await LOAD_DOCUMENT(oneFile(JSON.stringify({ ...DOCUMENT, sets: { base: { sources: [base] } } }), 'core.resolver.json'));
+    frame('Card');
+    const found = applies(await plan(mock, 'chip.borderRadius.$root', ['frames']));
+    assert.deepEqual(
+      found.map((op) => [op.field, op.path]),
+      [['cornerRadius', 'chip.borderRadius.$root']],
+    );
   });
 
   it('puts one token on the field it is given', async () => {

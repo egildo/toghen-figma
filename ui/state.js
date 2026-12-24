@@ -58,9 +58,9 @@ const initialState = {
    * The last picture the Tokens pane took, or null when it has not looked.
    *
    * Null is not "everything is fine" — it is "nobody has checked", and the two
-   * must not render the same way. Cleared whenever the file or the document
-   * moves under it, because a picture of a file that has since changed is worse
-   * than no picture.
+   * must not render the same way. A run leaves it standing, so it may be older
+   * than the file, and wherever it is drawn it says when it was taken (R15).
+   * Another document clears it: a picture compares one document with the file.
    */
   inspection: null,
   inspecting: false,

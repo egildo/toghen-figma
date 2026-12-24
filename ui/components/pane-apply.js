@@ -396,6 +396,8 @@ class TgPaneApply extends TgElement {
       `<div class="counts">${chip(`${icon('variable', 'sm')}${bound} bound`, { size: 'sm' })}` +
       (drifted ? chip(`${dot('drifted')}${drifted} drifted`, { tone: 'warn', size: 'sm' }) : '') +
       (plain ? chip(`${plain} plain`, { size: 'sm' }) : '') +
+      // The dots are of the Tokens pane's look, which may be older than this read (R15).
+      (state.inspection ? `<span class="faint">tokens inspected ${escHtml(formatClock(state.inspection.checkedAt))}</span>` : '') +
       `<span class="looked">${state.selectionReading ? `${dot('busy')}reading…` : `read ${escHtml(formatClock(read.readAt))} · ${follows}`}</span></div></header>`;
 
     const body = nodes
