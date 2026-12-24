@@ -520,6 +520,11 @@ tg-results .rows {
   color: var(--tg-text-3);
 }
 
+/* On a problem's tinted ground the faint words are too faint to read. */
+.result-row.problem .reason {
+  color: var(--tg-text-2);
+}
+
 .result-row.quiet .path {
   color: var(--tg-text-3);
 }
@@ -834,6 +839,17 @@ tg-pane-tokens {
   flex-direction: column;
   gap: var(--tg-sp-2);
   font: var(--tg-text-small);
+}
+
+/*
+ * In its row, the detail keeps the ground it has as a panel: the row's tint is for the line that was chosen.
+ * The ground reaches the row's edges, over its padding, and the words stay in line with the row's.
+ */
+.column tg-row > .detail.in-place {
+  flex-basis: calc(100% + var(--tg-sp-inset) + var(--tg-sp-3));
+  margin-inline: calc(-1 * var(--tg-sp-inset)) calc(-1 * var(--tg-sp-3));
+  padding: var(--tg-sp-2) var(--tg-sp-3) var(--tg-sp-2) var(--tg-sp-inset);
+  background: var(--tg-bg-sunken);
 }
 
 .detail.panel {

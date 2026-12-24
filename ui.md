@@ -72,8 +72,8 @@ busy dot and the word (`idle`, `running`, `error`) with any error; on the
 right the two controls that are about the plugin itself, the command line's
 connection (the green dot and the time it connected, nothing otherwise) and
 the window switch. The connection is an event with a time, not a claim (R11).
-That the bar carries two controls is recorded in the rulebook as an exception
-pending sign-off.
+That the bar carries two controls is recorded in the rulebook as an exception,
+signed off.
 
 ## The window
 
@@ -196,7 +196,9 @@ down:
   last row counts the style tokens. It always reads *not compared*, with the
   grey ring: the Tokens pane's look compares variables alone, and what a style
   plan found is said in the sync line. The label row says when the collections
-  were read.
+  were read and, once somebody has looked, when the tokens were inspected
+  (`looked 11:33 · tokens inspected 11:31`): the counts are of the first, the
+  dots of the second (R15).
 - **Sync:** Variables and Styles, Plan and Execute each; Export with one
   context picker per modifier that has more than one context, each starting at
   the modifier's default, again with each document loaded, and on screen before
@@ -210,7 +212,10 @@ Where each token stands between the document and this file, and how the tokens
 point to one another. It describes and navigates; the one thing it changes is
 the selection. A standing picture (R15): the header says when it looked, or
 "not looked yet", or "looking…" with the busy dot, and offers to look again. It
-looks when the pane is opened, not on load.
+looks when the pane is opened with nothing to show, not on load. The picture
+survives every run, so it may be older than the file, and its time says so: a
+run looks again only with the pane in front, and the old picture stays until the
+answer. A component build does not look again. Another document clears it.
 
 The header holds the search (path or value), the **Differences** filter and
 the look-again button, then the counts: total, drifted, absent, not inspected.
@@ -233,7 +238,8 @@ it holds; a group with tokens nothing compared says how many in its band and
 its tooltip, never folding them into the quiet ones (R16).
 
 The **detail** opens in place under its row in a narrow window, and as a panel
-to the right in a wide one: panel when two columns and 300px of panel fit. It
+to the right in a wide one: panel when two columns and 300px of panel fit. Both
+have the sunken ground; the chosen row's tint is for its line alone. It
 holds a one-sentence callout when the token is not current, the table
 of modes (document beside Figma, swatches, the drifted value in amber), and
 the edges: the variable it lives in, what it points to and what points to it
@@ -259,7 +265,8 @@ selection already says which layers.
 
 With nothing selected: one sentence and the scope control, above the same two
 cards of commands. Otherwise a header naming the layer (or `n layers`, and "built from *file*" when a kept template
-built its set), the counts (bound, drifted, plain) and when it was read. Then a
+built its set), the counts (bound, drifted, plain), when the tokens were inspected, which is
+what the dots go by, and when the layers were read. Then a
 band per layer and a row per field the field table lists for the layer's kind
 (`READ_SELECTION_BINDINGS`' `fields`), named as the table names it: the template
 glyph when the template's file sets that field, then either the token it is bound
@@ -402,7 +409,11 @@ file does not have. A `SKIP`'s reason is a sentence, unless it is `unchanged` or
 and routine in the others, which skip a row for each layer and field a token
 does not reach. A path keeps its right end, the leaf: its cell is laid out right to left
 so the ellipsis falls at the start (R12). A row reporting a problem has a 2px
-gutter, a ground of its tone, and its message whole on a second line (R4).
+gutter, a ground of its tone, and its message whole on a second line (R4); its
+short reason takes the labels' grey, since the faint one cannot be read there.
+
+A style renamed or deleted reads as a variable does: an `UPDATE` row saying
+`renamed` and the name it takes, and a `BREAK` row saying `style deleted`.
 
 An `APPLY_TOKEN` is an `UPDATE` row: the layer and the field as its path, then
 the token and `bound`, or `value in` the context it is written in; where a field,
@@ -434,7 +445,8 @@ draws one `SKIP` row per skip and does not group them.
 
 The count chips are **filters**: one press shows only those rows, a second
 shows all. They are counted from the rows they filter, so a chip always says
-how many it will show. Collapsed, the chips stay in the bar and the source gives
+how many it will show, and a row counts under one chip (R14): a drifted token
+reads `SKIP` and counts as *drifted*, not as *skip*. Collapsed, the chips stay in the bar and the source gives
 way (R12). Past 200 rows, "…and n more" shows the rest on a click.
 
 The footer says what a command left to say: `7 applied · 1 skipped · 0 failed`
@@ -454,7 +466,7 @@ A drifted or upstream dot anywhere (a Tokens row, an Apply row, the Sync
 pane's sync line drift note when one token drifted) opens a 316px popover beside
 it: in which modes Figma differs, the table of modes with swatches, why that is
 drift rather than a change in the document (or, upstream, which token it points
-to does not agree), and three actions at most: **Open in Tokens**, **Select the
+to does not agree), when that was looked at, and three actions at most: **Open in Tokens**, **Select the
 n layers** (bound on this page), and *Put the document's value back*, disabled
 until the pin model exists. It takes focus as it opens. It closes on Escape, on
 a click outside, and when the pane in front changes; closed by Escape or its own
@@ -479,7 +491,7 @@ the others), which that package describes.
 |---|---|---|
 | `bg` | `--tg-bg-base`, `-card`, `-raised`, `-sunken`, `-hover`, `-pressed`, `-selected` | the grey ground, a card, buttons and popovers, inputs and spines and an open row, hover, pressed, the chosen column item |
 | `line` | `--tg-line-1`, `--tg-line-strong` | hairlines between rows; control borders and region edges |
-| `text` | `--tg-text-1`, `-2`, `-3`, `-on-accent` | names and values; labels; times, counts and the disabled; words on the accent |
+| `text` | `--tg-text-1`, `-2`, `-3`, `-inert`, `-on-accent` | names and values; labels; times and counts; the disabled; words on the accent |
 | `text` | `--tg-text-body`, `-small`, `-label`, `-code`, `-title`, `-heading`, `-control`, `-tab` and their variants | a whole text style each: weight, size, line height and face, for `font` |
 | `accent` | `--tg-accent-bg`, `-bg-hover`, `-bg-pressed`, `--tg-accent-text` | the active tab and the one primary button, with its states; links |
 | `status` | `--tg-status-ok`, `-warn-dot/-text/-bg`, `-err-dot/-text/-bg`, `-info-bg` | each tone in three: the mark, its words, its ground. Green is never an all-clear |
@@ -611,7 +623,7 @@ delegated, because rows are replaced on every change that matters.
 A patch that clears `errorMessage` and names no `status` takes `error` back to
 `idle`, so the bar never says "error" with nothing to say (R11).
 `null` is never "fine": `syncState: null` is "not asked yet", `inspection:
-null` is "nobody has looked", `templates: null` is "not read yet", and each is
+null` is "nobody has looked" (a run leaves the picture standing), `templates: null` is "not read yet", and each is
 drawn as such.
 
 ```javascript

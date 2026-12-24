@@ -51,11 +51,14 @@ function operationRow(op) {
       return row('BREAK', `${op.collectionName} / ${op.modeName}`, 'mode deleted', { filter: 'breaking', problem: 'err' });
     case 'DELETE_VARIABLE':
       return row('BREAK', `${op.collectionName} / ${op.variableName}`, 'variable deleted', { filter: 'breaking', problem: 'err' });
+    case 'DELETE_STYLE':
+      return row('BREAK', op.styleName, 'style deleted', { filter: 'breaking', problem: 'err' });
     case 'CREATE_VARIABLE':
       return row('CREATE', op.path, op.variableType.toLowerCase());
     case 'SET_VARIABLE_VALUE':
       return row('UPDATE', op.tokenPath, op.modeName);
     case 'RENAME_VARIABLE':
+    case 'RENAME_STYLE':
       return row('UPDATE', op.path, `renamed ${op.name}`);
     case 'SET_CODE_SYNTAX':
       return row('UPDATE', op.path, `code ${op.value}`);
@@ -184,8 +187,8 @@ function bindingRow(node, binding) {
 
 /* ── What the surface shows ───────────────────────────────────────────── */
 
-/** Whether a row counts under a chip. A drifted skip is a skip, and also its own count. */
-const matches = (r, filter) => r.filter === filter || (filter === 'skip' && r.kind === 'SKIP');
+/** Whether a row counts under a chip: one chip a row, so a drifted skip counts as drifted alone (R14). */
+const matches = (r, filter) => r.filter === filter;
 
 /** The chip for one count; `null` hides a count that is zero and not worth saying. */
 const count = (key, n, label, tone = 'plain', always = false) => (n || always ? { key, n, label, tone } : null);

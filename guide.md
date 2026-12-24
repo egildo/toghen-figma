@@ -343,7 +343,7 @@ A stack such as `["ui-monospace", "Menlo", "monospace"]` is CSS's way to say "th
 
 ## See where the tokens stand
 
-The **Tokens** pane is a standing picture of where each token stands between the document and this file, read from Figma when the pane is first opened and again when you press the round arrow, after a document is loaded, and after a sync changes the file. It says when it looked, so that a picture is never mistaken for a live claim.
+The **Tokens** pane is a standing picture of where each token stands between the document and this file, read from Figma when the pane is first opened and again when you press the round arrow, after a document is loaded, and after a sync, while the pane is in front. A sync run from another pane leaves the picture as it was. It says when it looked, here and wherever its dots are drawn, so that a picture is never mistaken for a live claim.
 
 The pane is a browser of columns, one per open group: click a group to open the next column, and a column that no longer fits folds into a strip at the left that reopens on a click. Click a token to see, per mode, the document's value and Figma's, rendered alike so they compare, and beside them what the token points to, what points to it, and how many layers on this page are bound to it. In the wide window the detail sits beside the columns. Each token carries a dot for its state:
 

@@ -17,8 +17,10 @@ export function inspect() {
  * Looks only if the Tokens pane is in front and has nothing to show, and asks
  * for the document's graph if the screen does not hold it.
  *
- * Called when the pane is opened, and when the file or the document moved
- * under the picture. Looking while the pane is hidden would pay for an answer
+ * Called when the pane is opened, and when a document was loaded. A picture
+ * already there stays, however old: it says when it was taken, and the pane
+ * offers to look again (R15). After a run, `main.js` has the pane in front look
+ * again itself. Looking while the pane is hidden would pay for an answer
  * nobody asked for; the pane asks for itself when it is opened.
  */
 export function inspectIfShowing() {

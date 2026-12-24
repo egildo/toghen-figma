@@ -15,6 +15,7 @@ let state: any;
 let sync: any;
 let tokens: any;
 let results: any;
+let clock: (iso: string) => string;
 
 before(async () => {
   state = await screen('state.js');
@@ -23,6 +24,7 @@ before(async () => {
   sync = await screen('components/pane-sync.js');
   tokens = await screen('components/pane-tokens.js');
   results = await screen('components/results.js');
+  clock = (await screen('format.js')).formatClock;
   await screen('main.js');
 });
 
@@ -368,6 +370,75 @@ describe('what was counted or opened on the file as it was goes when the file mo
   });
 });
 
+describe('the picture of the tokens survives a run, and says when it was taken (R15)', () => {
+  const done = { applied: 1, skipped: 0, failed: 0, cancelled: 0, results: [] };
+  const looks = () => sent.filter((command) => command.type === 'INSPECT_CORRESPONDENCE').length;
+  /** The screen on `activePanel`, holding a picture taken at 10:00. */
+  const stage = (activePanel: string) => {
+    const inspection = lookedAt('10:00', 2);
+    state.setState({
+      ...loaded({ inspection, tokenGraph: { modes: ['light'], tokens: [] } }),
+      status: 'running',
+      activePanel,
+      inspecting: false,
+      selectionReading: false,
+      popover: null,
+    });
+    sent.length = 0;
+    return inspection;
+  };
+
+  it('a run behind another pane keeps it, and neither the run nor opening Tokens looks again', async () => {
+    const inspection = stage('sync');
+    receive('OPERATION_COMPLETE', done);
+    assert.equal(state.getState().inspection, inspection);
+    // What opening the pane does: it comes in front, and looks if it has nothing to show.
+    state.setState({ activePanel: 'tokens' });
+    (await screen('inspect.js')).inspectIfShowing();
+    assert.equal(looks(), 0);
+    assert.match(words(draw('tg-pane-tokens', state.getState())), new RegExp(`looked ${clock(at('10:00'))}`));
+  });
+
+  it('with Tokens in front a run has it look once, and the old picture stays until the answer', () => {
+    const inspection = stage('tokens');
+    receive('OPERATION_COMPLETE', done);
+    assert.equal(looks(), 1);
+    assert.equal(state.getState().inspection, inspection);
+    receive('CORRESPONDENCE', lookedAt('10:05', 0));
+    assert.equal(state.getState().inspection.checkedAt, at('10:05'));
+  });
+
+  it('another document clears it', () => {
+    stage('sync');
+    receive('DOCUMENT_LOADED', { name: 'other', tokenCount: 1, modifiers: {}, modes: ['default'] });
+    assert.equal(state.getState().inspection, null);
+  });
+
+  it("Sync says its time beside the collections' own", () => {
+    const s = loaded({ inspection: lookedAt('10:00', 2), collectionsAt: at('10:05') });
+    const time = `looked ${clock(at('10:05'))} · tokens inspected ${clock(at('10:00'))}`;
+    assert.ok(words(draw('tg-pane-sync', s)).includes(time));
+    assert.ok(!words(draw('tg-pane-sync', { ...s, inspection: null })).includes('tokens inspected'));
+  });
+
+  it('Apply says it beside the counts', () => {
+    const selectionBindings = {
+      scope: 'selection',
+      readAt: at('10:05'),
+      nodes: [{ id: '1:1', name: 'Card', kind: 'FRAME', fields: [], properties: [] }],
+    };
+    const s = loaded({ inspection: lookedAt('10:00', 2), selectionScope: 'selection', selectionBindings });
+    assert.ok(words(draw('tg-pane-apply', s)).includes(`tokens inspected ${clock(at('10:00'))}`));
+    assert.ok(!words(draw('tg-pane-apply', { ...s, inspection: null })).includes('tokens inspected'));
+  });
+
+  it('and so does the popover of a dot in it', () => {
+    const s = loaded({ inspection: lookedAt('10:00', 1), activePanel: 'tokens' });
+    const popover = draw('tg-popover', { ...s, popover: { path: 'ds.color.c0', x: 0, y: 0, panel: 'tokens' } });
+    assert.ok(words(popover).includes(`Looked ${clock(at('10:00'))}`));
+  });
+});
+
 describe('a link into Tokens shows what it names, whatever was searched there', () => {
   /** In front on `activePanel`, with a search standing in Tokens that hides every colour. */
   const stage = (activePanel: string, patch = {}) => {
@@ -584,6 +655,39 @@ describe('a skip says the whole of why it was skipped (R4)', () => {
   it('what is unchanged stays one quiet line', () => {
     const row = rowOf({ path: 'color.ink', reason: 'unchanged', cause: 'unchanged' });
     assert.deepEqual([row.message, row.detail, row.quiet], [undefined, 'unchanged', true]);
+  });
+});
+
+describe("a plan's rows and counts say each thing once (R14)", () => {
+  const viewOf = (operations: object[], resultsFilter: string | null = null) =>
+    results.resultView({ resultsSource: 'variable_sync', resultsFilter, plan: { planType: 'variable_sync', operations } });
+
+  it('a drifted token counts as drifted, not as a skip too', () => {
+    const skip = (reason: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ kind: 'SKIP', path: `color.${reason}${i}`, reason, message: 'changed in Figma' }));
+    const view = viewOf([...skip('unchanged', 2), ...skip('drifted', 4)]);
+    const chips = view.chips.filter(Boolean);
+    const counts = Object.fromEntries(chips.map((chip: any) => [chip.key, chip.n]));
+    assert.deepEqual([counts.skip, counts.drifted], [2, 4]);
+    assert.equal(
+      chips.reduce((sum: number, chip: any) => sum + chip.n, 0),
+      view.rows.length,
+    );
+
+    const plan = { planType: 'variable_sync', operations: [...skip('unchanged', 2), ...skip('drifted', 4)] };
+    const shown = draw('tg-results', { ...state.getState(), componentResult: null, lastResult: null, plan, resultsFilter: 'skip' });
+    assert.match(shown, /color\.unchanged1/);
+    assert.doesNotMatch(shown, /color\.drifted/);
+  });
+
+  it('a style renamed reads as a variable renamed', () => {
+    const [row] = viewOf([{ kind: 'RENAME_STYLE', styleId: 'S:1', name: 'text/body', path: 'text.body' }]).rows;
+    assert.deepEqual([row.kind, row.filter, row.path, row.detail], ['UPDATE', 'update', 'text.body', 'renamed text/body']);
+  });
+
+  it('a style deleted is a breaking row, as a variable deleted is', () => {
+    const [row] = viewOf([{ kind: 'DELETE_STYLE', styleId: 'S:1', styleName: 'text/body', tokenPath: 'text.body' }]).rows;
+    assert.deepEqual([row.kind, row.filter, row.problem, row.path, row.detail], ['BREAK', 'breaking', 'err', 'text/body', 'style deleted']);
   });
 });
 
