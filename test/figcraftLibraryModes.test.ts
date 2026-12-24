@@ -272,6 +272,7 @@ describe("a library collection's mode, into FigCraft", () => {
         result.stderr,
         /stage\.artboard\.kdl: was not built: .*the collection "tone" has no mode "loud"; this batch pinned a library collection's mode at modes tone=loud \(line 4\)/,
       );
+      assert.equal(result.stderr.match(/has no mode "loud"/g)?.length, 1, 'said once');
       assert.ok(!nodes(fake).some((node) => node.name === 'Stage'));
     } finally {
       await fake.close();

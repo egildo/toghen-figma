@@ -734,9 +734,9 @@ async function runSteps(
       ['COMPONENT_RUN'],
     );
     if (response.type === 'ERROR') {
-      io.stderr(`${fileName}: was not ${args.dryRun ? 'planned' : 'built'}: ${response.payload.message.split('\n')[0]}\n`);
-      for (const problem of response.payload.problems ?? []) io.stderr(`  - ${problem}\n`);
-      if (!response.payload.problems) io.stderr(`  ${response.payload.message}\n`);
+      const [headline, ...rest] = response.payload.message.split('\n');
+      io.stderr(`${fileName}: was not ${args.dryRun ? 'planned' : 'built'}: ${headline}\n`);
+      for (const line of response.payload.problems?.map((problem) => `- ${problem}`) ?? rest) io.stderr(`  ${line}\n`);
       exit = 1;
     } else if (response.type === 'COMPONENT_RUN') {
       const { component: name, report } = response.payload;
