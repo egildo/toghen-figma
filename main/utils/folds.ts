@@ -125,43 +125,111 @@ export function layoutSaid({ group, axes }: ComponentFold): string | undefined {
  * worlds already made. Each cell takes the part token's cell, an alias to the part token's own variable when it
  * varies with a world and so keeps one, and falls back to the rest where there is no part token.
  *
- * Part tokens that fed a cell and need no variable of their own are dropped.
+ * Part tokens that fed a cell and need no variable of their own are dropped. A reference to one, from any cell of any
+ * token, is followed on by the dropped part's own cell: to the token it ends at, which `endOf` answers for a reference
+ * outside the sum (a composite's member), or to its value.
  */
 export function foldTokens(
   tokens: SumToken[],
   folds: Folds,
   dsName: string,
   baseName: string,
-): { tokens: SumToken[]; collections: SumCollection[] } {
+): { tokens: SumToken[]; collections: SumCollection[]; endOf: (path: string) => string } {
   const byPath = new Map(tokens.map((token) => [token.path, token]));
   const dropped = new Set<string>();
   const folded = new Map<string, SumToken>();
 
-  for (const [rest, axes] of folds.parts) {
+  // A part token that is not a variable of its rest's type is not folded: it stays what it is, and the mode falls back
+  // to the rest. One a world varies keeps its variable, which the mode aliases. Every other is dropped, all of them
+  // before any cell is made, since a cell of one component may refer to a part of another.
+  const partOf = (path: string, rest: SumToken): SumToken | undefined => {
+    const part = byPath.get(`${dsName}.${path}`);
+    const alike =
+      part?.routing.kind === 'variable' && rest.routing.kind === 'variable' && part.routing.variableType === rest.routing.variableType;
+    return alike && part.variables.length > 0 ? part : undefined;
+  };
+  const rests = flatMap([...folds.parts], ([rest, axes]) => {
     const token = byPath.get(`${dsName}.${rest}`);
-    if (token?.routing.kind !== 'variable' || token.variables.length === 0) continue;
-    const { variableType } = token.routing;
+    return token?.routing.kind === 'variable' && token.variables.length > 0 ? [{ rest, axes, token }] : [];
+  });
+  const restPaths = new Set(rests.map(({ token }) => token.path));
+  for (const { axes, token } of rests) {
+    for (const path of flatMap([...axes.values()], (byMode) => [...byMode.values()])) {
+      const part = partOf(path, token);
+      if (part && part.variables[0].collection === baseName) dropped.add(part.path);
+    }
+  }
+
+  /**
+   * Where a cell ends once the dropped parts it refers to are passed through; `undefined` for a loop of them.
+   *
+   * Beyond a part, a rest means the rest alone, and its variable shows its parts in their modes: so the way goes on to
+   * what the rest is, or, where worlds vary it, to the link that holds it alone. `shows` says so of a rest reached
+   * without passing a part, and `own` is the rest the cell is of, where the way ends.
+   *
+   * A part that is a value gives it: its own where the types agree, since the part may name what Figma writes for it
+   * (`figma.value`). Unless the value is computed: contexts may change that one, and no variable has it, so the cell
+   * keeps the value of its own context and a reference that no variable answers, which the plan says, with where it is wrong.
+   */
+  const follow = (
+    from: SumCell,
+    type: string | null,
+    { start, own, shows = () => false }: { start?: string; own?: string; shows?: (rest: string) => boolean } = {},
+  ): SumCell | undefined => {
+    const seen = new Set([start]);
+    let cell = from;
+    let past = false;
+    while (cell.kind === 'reference' && cell.refused === undefined) {
+      const { to } = cell;
+      const isRest: boolean = to !== own && restPaths.has(to) && (past || shows(to));
+      if (!isRest && !dropped.has(to)) return cell;
+      if (seen.has(to)) return undefined;
+      seen.add(to);
+      const token = byPath.get(to) as SumToken;
+      const [{ collection, cells }] = token.variables;
+      const held = cells.get('default');
+      const alone = isRest ? `${to}~${collection}` : to;
+      if (held === undefined || held.kind === 'link') return { ...cell, to: alone };
+      if (held.kind === 'value') {
+        if (held.computed || held.refused !== undefined) return { ...cell, to: alone };
+        return token.type === type ? held : { kind: 'value', value: cell.value };
+      }
+      past ||= !isRest;
+      cell = { ...cell, to: held.to };
+    }
+    return cell;
+  };
+
+  // Whether an alias to a rest shows, in this mode, a part of the rest's own and not the rest: both variables take
+  // their mode from one collection.
+  const showsPart = (path: string, axis: string, mode: string): boolean => {
+    const rest = byPath.get(path);
+    const at = folds.parts.get(referencePath(path))?.get(axis)?.get(mode);
+    const part = rest && at !== undefined ? partOf(at, rest) : undefined;
+    if (!part) return false;
+    const [first] = part.variables;
+    if (first.collection !== baseName) return true;
+    const end = follow(first.cells.get('default') as SumCell, part.type, { start: part.path, own: path });
+    return end !== undefined && !(end.kind === 'reference' && end.to === path);
+  };
+
+  for (const { rest, axes, token } of rests) {
     const [head, ...below] = token.variables;
     const worlds = head.collection !== baseName;
 
-    // The part token's cell: its value, or an alias to its variable when worlds give it one. A part token that
-    // is not a variable of this type is not folded: it stays what it is, and the mode falls back to the rest.
-    // A part that is a whole reference to its rest has no cell of its own (the mode falls back to the rest), and
-    // one that is a whole reference to a sibling part folded into the same rest takes that part's cell. `seen`
-    // stops a loop of siblings, which falls back to the rest as well.
-    const siblings = new Set(flatMap([...axes.values()], (byMode) => [...byMode.values()]));
-    const cellOf = (path: string, seen = new Set<string>([path])): SumCell | undefined => {
-      const part = byPath.get(`${dsName}.${path}`);
-      const first = part?.variables[0];
-      if (part?.routing.kind !== 'variable' || part.routing.variableType !== variableType || !first) return undefined;
+    // A part's cell: an alias to its variable when worlds give it one, else what it ends at. One that ends at its rest,
+    // or in a loop, has none of its own, and the mode falls back to the rest, unless the rest refers to one that this
+    // mode shows a part of.
+    const cellOf = (path: string, axis: string, mode: string): SumCell | undefined => {
+      const part = partOf(path, token);
+      if (!part) return undefined;
+      const [first] = part.variables;
       if (first.collection !== baseName) return { kind: 'link', to: first.key };
-      dropped.add(part.path);
-      const cell = first.cells.get('default');
-      if (cell?.kind !== 'reference') return cell;
-      if (cell.to === token.path) return undefined;
-      const sibling = referencePath(cell.to);
-      if (!siblings.has(sibling)) return cell;
-      return seen.has(sibling) ? undefined : cellOf(sibling, seen.add(sibling));
+      const shows = (to: string) => showsPart(to, axis, mode);
+      const cell = follow(first.cells.get('default') as SumCell, part.type, { start: part.path, own: token.path, shows });
+      if (cell?.kind !== 'reference' || cell.to !== token.path) return cell;
+      const rest = head.cells.get('default');
+      return rest?.kind === 'reference' && shows(rest.to) ? follow(rest, token.type, { start: token.path, shows }) : undefined;
     };
 
     // The rest, kept as a link below when worlds vary it; otherwise its single cell is the axis's `rest`.
@@ -181,7 +249,7 @@ export function foldTokens(
       const cells = new Map<string, SumCell>();
       for (const mode of folds.collections.get(axis) as string[]) {
         const part = byMode.get(mode);
-        const own = part === undefined ? undefined : cellOf(part);
+        const own = part === undefined ? undefined : cellOf(part, axis, mode);
         cells.set(mode, own ?? (under ? { kind: 'link', to: under.key } : (head.cells.get('default') as SumCell)));
       }
       under = {
@@ -196,8 +264,19 @@ export function foldTokens(
     folded.set(token.path, { ...token, variables: [...rows, ...(demoted ? [demoted] : []), ...below] });
   }
 
+  const followed = (token: SumToken): SumToken => ({
+    ...token,
+    variables: token.variables.map((variable) => ({
+      ...variable,
+      cells: new Map([...variable.cells].map(([mode, cell]) => [mode, follow(cell, token.type) ?? cell])),
+    })),
+  });
   return {
-    tokens: tokens.filter((token) => !dropped.has(token.path)).map((token) => folded.get(token.path) ?? token),
+    tokens: tokens.filter((token) => !dropped.has(token.path)).map((token) => followed(folded.get(token.path) ?? token)),
     collections: [...folds.collections].map(([name, modes]): SumCollection => ({ name, axis: true, modes })),
+    endOf: (path) => {
+      const end = follow({ kind: 'reference', to: path, from: path }, null);
+      return end?.kind === 'reference' ? end.to : path;
+    },
   };
 }

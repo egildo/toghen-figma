@@ -95,7 +95,8 @@ export interface SnapshotToken {
   aliasOf?: string;
   /**
    * What each member of a composite refers to, when the member is one whole
-   * reference: member address (`'fontSize'`, `'0.color'`) → target lookup path.
+   * reference: member address (`'fontSize'`, `'0.color'`) → target lookup path. A token that is itself one whole
+   * reference, as an inherited one is, has those of the token it ends at.
    * Absent when there are none. Whether Figma can bind it is decided where
    * fields are known, in `styleSyncEngine.ts`.
    */
@@ -187,16 +188,21 @@ function takeSnapshots(resolution: MultiModeResolution): ModeSnapshot[] {
       if (!token) continue;
 
       const references = ds.referencesOf(fullPath, modeName);
-      const whole = references.length === 1 && references[0].at === '' && !references[0].interpolated;
+      const wholeOf = (made: typeof references) =>
+        made.length === 1 && made[0].at === '' && !made[0].interpolated ? made[0].to : undefined;
+      const whole = wholeOf(references);
+      // A token that is only a reference has the members of the token it ends at; the core refuses a loop.
+      let holder = references;
+      for (let to = whole; to !== undefined; to = wholeOf(holder)) holder = ds.referencesOf(to, modeName);
       const memberOf: Record<string, string> = {};
-      for (const ref of references) {
+      for (const ref of holder) {
         if (ref.at !== '' && !ref.interpolated) memberOf[ref.at] = ref.to;
       }
       pathToToken.set(fullPath, {
         value: token.$value,
         type: token.$type,
         ...(token.refused === undefined ? {} : { refused: token.refused }),
-        ...(whole ? { aliasOf: references[0].to } : {}),
+        ...(whole === undefined ? {} : { aliasOf: whole }),
         ...(Object.keys(memberOf).length > 0 ? { memberOf } : {}),
       });
     }

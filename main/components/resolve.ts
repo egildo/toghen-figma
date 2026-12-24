@@ -33,7 +33,7 @@ import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@tog
 import { buildSum, type Sum } from '../utils/sum.js';
 import { keyIn, loadLock } from '../utils/lockStore.js';
 import { withoutAbandoned } from '../utils/moves.js';
-import { looksLikeBase } from '../utils/syncState.js';
+import { documentOf, looksLikeBase } from '../utils/syncState.js';
 import type { Lock, LockedLibrary, Overrides } from '../../shared/protocol.js';
 import { styleTargetOf } from '../utils/styleTarget.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
@@ -489,10 +489,12 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
 
   // Among the variables of one token's name, the one the sync stamped for it in the collection it lives in, and one
   // stamped for it in another: written by an earlier sync, before the token moved. Two in base collections are one
-  // token synced under two `--collection` names, and a component run is not told which is the one in use.
-  const olderFrom = (path: string, matches: { collection: VariableCollection; variable: Variable }[]): string => {
+  // token synced under two `--collection` names, and a component run is not told which is the one in use. One in a base
+  // collection that another document's sync wrote for a token of the same path may be this document's under an older name:
+  // whether it is, only a person knows. `coming`: the sync would create one, so that it is not in the file yet.
+  const olderFrom = (path: string, matches: { collection: VariableCollection; variable: Variable }[], coming: boolean): string => {
     const { resolver, conversionMap } = getState();
-    if (!resolver || matches.length < 2) return '';
+    if (!resolver || matches.length === 0) return '';
     let lookup: string;
     let home: string | undefined;
     try {
@@ -509,6 +511,27 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     };
     if (matches.filter((m) => stamped(m) && looksLikeBase(m.collection)).length > 1)
       return '; both were written for this token, one under another --collection name: delete the one you no longer sync into';
+    const renamed = matches.find((m) => {
+      const stamp = getStamp(m.variable);
+      const token = stamp?.is.token;
+      return (
+        stamp !== undefined &&
+        token !== undefined &&
+        token !== lookup &&
+        referencePath(token) === path &&
+        isOwn(m.variable, stamp) &&
+        looksLikeBase(m.collection)
+      );
+    });
+    const ours = matches.find(stamped);
+    if (renamed && (ours || coming)) {
+      const old = renamed.collection.name;
+      return (
+        `; the one in "${old}" was written by the document "${documentOf(getStamp(renamed.variable)!.is.token!)}": if this is that document ` +
+        `under a new name, sync it with --collection "${old}", which takes its variables over` +
+        (ours && looksLikeBase(ours.collection) ? `, and delete "${ours.collection.name}" in Figma` : '')
+      );
+    }
     const current = matches.find((m) => stamped(m) && m.collection.name === home);
     const older = matches.find((m) => m !== current && stamped(m));
     return current && older
@@ -613,7 +636,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         ...coming.map((c) => `${c.collection}: "${c.name}" (the sync would create it)`),
       ].join('; ');
       problems.push(
-        `${label} is ambiguous, it matches ${names}; a design system whose names collide has a naming problem for you to fix${olderFrom(path, matches)}`,
+        `${label} is ambiguous, it matches ${names}; a design system whose names collide has a naming problem for you to fix${olderFrom(path, matches, coming.length > 0)}`,
       );
     } else if (matches.length === 0) {
       problems.push(`${label} is a ${coming[0].type} variable the sync would create, but ${what} needs a ${type} one`);
@@ -639,6 +662,12 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     if (!into.has(path)) into.set(path, where);
     return true;
   };
+  // A member that refers to a part folded into its rest's variable is bound to what the part refers to.
+  const ended = (path: string | undefined): string | undefined => {
+    const end = path === undefined ? undefined : sum?.endOf(`${sum.dsName}.${path}`);
+    // A link of a chain is no token, and is looked up by none: the member is written as its value.
+    return end !== undefined && sum?.tokenByPath.has(end) ? referencePath(end) : path;
+  };
   const unreadable = (path: string, where: Wanted, what: string, error: unknown): void =>
     void problems.push(`token ${pathKey(path)}${at(where)} is a ${what} Figma cannot take: ${(error as Error).message}`);
   if (core) {
@@ -659,7 +688,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       const bound: Record<string, string> = {};
       const written = angled ? ['stop positions', 'angle'] : ['stop positions'];
       paint.gradientStops.forEach((_stop, index) => {
-        const target = references[`${index}.color`] ?? references[`stops.${index}.color`];
+        const target = ended(references[`${index}.color`] ?? references[`stops.${index}.color`]);
         if (target !== undefined && bindable(target, where, wanted.colors)) bound[`${index}.color`] = target;
         else written.push(`colour of stop ${index + 1}`);
       });
@@ -695,7 +724,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       shadows.forEach((shadow, index) => {
         for (const [member, field] of Object.entries(SHADOW_FIELDS)) {
           if (shadow[member] === undefined) continue;
-          const target = references[Array.isArray(value) ? `${index}.${member}` : member];
+          const target = ended(references[Array.isArray(value) ? `${index}.${member}` : member]);
           if (target !== undefined && bindable(target, where, field === 'color' ? wanted.colors : wanted.floats))
             bound[`${index}.${field}`] = target;
           else if (!written.includes(member)) written.push(member);

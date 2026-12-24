@@ -9,7 +9,7 @@ import { flatMap } from '../utils/lists.js';
 import { isPlainObject } from '../utils/shardedData.js';
 import { editedFields, localStyles, reportOf, type StyleKind } from '../utils/tokenStamps.js';
 import { toEffectStyleProps, toPaintStyleProps, toTextStyleProps } from '../utils/figmaStyleAdapter.js';
-import { ownerOf, skippedTokens, unwritten } from '../utils/correspondence.js';
+import { ownerOf, skippedTokens, tokenOfKey, unwritten } from '../utils/correspondence.js';
 import { figmaCollectionNameFor, resolveSumModes, snapshotModes, type SnapshotToken } from '../utils/resolverModes.js';
 import { closedBecause, standingOf } from '../utils/standing.js';
 import { buildSum } from '../utils/sum.js';
@@ -262,6 +262,7 @@ function planBindings(
   variableFor: (to: string) => IndexedVariable | undefined,
   pendingType: (to: string) => VariableResolvedDataType | undefined,
   neverMade: (to: string) => string | undefined,
+  endOf: (to: string) => string,
 ): { bindings: StyleBinding[]; warnings: string[] } {
   const bindings: StyleBinding[] = [];
   const warnings: string[] = [];
@@ -283,10 +284,12 @@ function planBindings(
     if (!spec || (spec.field === 'fontWeight' && weightNamesFace && (token.value as Record<string, unknown>).fontStyle !== undefined))
       continue;
 
-    const variable = variableFor(to);
-    const type = variable?.resolvedType ?? pendingType(to);
+    // A part folded into its rest's variable has none of its own: what it refers to is bound.
+    const end = endOf(to);
+    const variable = variableFor(end);
+    const type = variable?.resolvedType ?? pendingType(end);
     if (!type) {
-      const why = neverMade(to);
+      const why = neverMade(end);
       warnings.push(
         `"${path}.${at}" refers to "${to}", ` +
           (why
@@ -367,7 +370,7 @@ export class StyleSyncEngine {
     // The head of the target's variables, as the variable plan links a token:
     // its stamp first, then the name in the collection the variable lives in, unless that is another token's variable.
     const variableFor = (to: string): IndexedVariable | undefined => {
-      const head = sum.tokenByPath.get(to)?.variables[0];
+      const head = sum.variableByKey.get(to);
       if (!head) return undefined;
       const home = standing.get(head.collection);
       // A collection nothing may be written to (see `closedBecause`) is not bound to either.
@@ -381,14 +384,15 @@ export class StyleSyncEngine {
 
     // A variable the dry run's variable plan would create for the target, by the head's collection and name.
     const pendingType = (to: string): VariableResolvedDataType | undefined => {
-      const head = sum.tokenByPath.get(to)?.variables[0];
+      const head = sum.variableByKey.get(to);
       return head && options.pending?.variables.find((v) => v.collection === head.collection && v.name === head.name)?.type;
     };
 
     // Why no variable sync would make one for the target, where that is so: to sync first would be no help.
     const neverMade = (to: string): string | undefined => {
-      if (sum.tokenByPath.get(to)?.routing.kind !== 'variable') return 'which does not become a variable';
-      return skippedTokens({ sum, standing, figmaIndex }).has(to) ? 'which the variable sync skips' : undefined;
+      const token = tokenOfKey(sum, to);
+      if (token?.routing.kind !== 'variable') return 'which does not become a variable';
+      return skippedTokens({ sum, standing, figmaIndex }).has(token.path) ? 'which the variable sync skips' : undefined;
     };
 
     // Read at the first text style, once: a plan without one never asks.
@@ -531,7 +535,7 @@ export class StyleSyncEngine {
           });
       }
 
-      const { bindings, warnings } = planBindings(path, token, route.styleType, props, variableFor, pendingType, neverMade);
+      const { bindings, warnings } = planBindings(path, token, route.styleType, props, variableFor, pendingType, neverMade, sum.endOf);
       for (const message of warnings) {
         operations.push({ kind: 'WARNING', message, path });
       }

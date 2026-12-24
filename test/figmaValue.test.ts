@@ -126,7 +126,7 @@ describe('figma.value — the sum', () => {
   it('is read from a token that is not in a modifier, in the base collection', () => {
     const sum = sumOf();
     assert.deepEqual(cellsOf(sum, 'Demo.link.ink'), {
-      'Demo/default': { kind: 'reference', to: 'Demo.ink.primary', value: srgb(0.1, 0.1, 0.1) },
+      'Demo/default': { kind: 'reference', to: 'Demo.ink.primary', from: 'Demo.link.ink', value: srgb(0.1, 0.1, 0.1) },
     });
   });
 
