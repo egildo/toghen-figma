@@ -125,8 +125,6 @@ export type Operation =
       kind: 'CREATE_STYLE';
       styleType: 'TEXT' | 'EFFECT' | 'PAINT';
       name: string;
-      /** The style of another token, renamed in Figma to this name: it is given its own `name` back before this one is made. */
-      frees?: { styleId: string; name: string };
       props: StyleProps;
       tokenPath: string;
       bindings?: StyleBinding[];
@@ -140,6 +138,11 @@ export type Operation =
       /** What the style holds otherwise than the document asks, by field, for a listing; none when only its receipt is old. */
       changes?: string[];
     }
+  /**
+   * Gives a style Toghen wrote the name of its token again, after a person renamed it: a component file names a style by
+   * its token. Runs before every create and update, and is said by a `WARNING`. The name is not in the receipt, so no stamp is written.
+   */
+  | { kind: 'RENAME_STYLE'; styleId: string; name: string; path: string }
   /**
    * Writes the stamp of a variable or a style Toghen wrote that moved, so that it records the object's own id
    * (decisions, *Ruled: a copy carries the stamp*). Planned only where nothing else the plan writes to it stamps it;

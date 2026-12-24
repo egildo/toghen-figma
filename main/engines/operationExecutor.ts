@@ -391,11 +391,6 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
 
     case 'CREATE_STYLE': {
       const bound = await variablesFor(op.bindings);
-      if (op.frees) {
-        const holder = await figma.getStyleByIdAsync(op.frees.styleId);
-        if (!holder) throw new Error(`Style not found: ${op.frees.styleId}`);
-        holder.name = op.frees.name;
-      }
       const style = (() => {
         switch (op.styleType) {
           case 'TEXT':
@@ -411,6 +406,16 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
 
       style.name = op.name;
       writeStyle(style, op.props, bound, false);
+      return style.id;
+    }
+
+    case 'RENAME_STYLE': {
+      const style = await figma.getStyleByIdAsync(op.styleId);
+      if (!style) {
+        throw new Error(`Style not found: ${op.styleId}`);
+      }
+
+      style.name = op.name;
       return style.id;
     }
 
@@ -532,6 +537,8 @@ export function labelForOperation(op: Operation): string {
       return `Creating ${op.styleType} style "${op.name}"`;
     case 'UPDATE_STYLE':
       return `Updating style "${op.tokenPath}"`;
+    case 'RENAME_STYLE':
+      return `Renaming style to "${op.name}"`;
     case 'SKIP':
       return `Skipping ${op.path}`;
     case 'WARNING':

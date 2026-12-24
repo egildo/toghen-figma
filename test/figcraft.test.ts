@@ -757,22 +757,10 @@ describe("Figma's operations as FigCraft commands", () => {
     ]);
   });
 
-  it('gives the style of another token its own name back before it makes the one that takes the name', () => {
-    const translation = translate({
-      kind: 'CREATE_STYLE',
-      styleType: 'EFFECT',
-      name: 'fx/high',
-      frees: { styleId: 'S:1', name: 'fx/low' },
-      tokenPath: 'fx.high',
-      props: { effects: [] },
-      bindings: [{ field: 'radius', variableId: 'V:2', index: 0 }],
-    });
-    assert.deepEqual(translation.steps, [
-      { command: 'style.update', params: { style: 'S:1', name: 'fx/low' } },
-      { command: 'style.create', params: { type: 'effect', name: 'fx/high', value: [] } },
-      { command: 'style.bind', params: { style: { $step: 1 }, field: 'effects/0/radius', variable: 'V:2' } },
-    ]);
-    assert.equal(translation.idOf([{ ok: true }, { id: 'S:2' }, { ok: true }]), 'S:2');
+  it('gives a style its name back with its name alone', () => {
+    const translation = translate({ kind: 'RENAME_STYLE', styleId: 'S:1', name: 'fx/low', path: 'Demo.fx.low' });
+    assert.deepEqual(translation.steps, [{ command: 'style.update', params: { style: 'S:1', name: 'fx/low' } }]);
+    assert.equal(translation.idOf([{ ok: true }]), 'S:1');
   });
 
   it("lets go of a style's bound fields before writing it again", () => {

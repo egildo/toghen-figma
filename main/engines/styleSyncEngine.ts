@@ -27,6 +27,8 @@ export interface StylePlanSummary {
   /** Styles Figma holds something else in than the last sync wrote: a subset of `skips`, as for variables. */
   drifted: number;
   warnings: number;
+  /** Styles a person renamed, given their token's name again. */
+  renames: number;
   [key: string]: number | SkipCounts;
 }
 
@@ -314,7 +316,8 @@ export class StyleSyncEngine {
    * A style is found by its stamp, and by name only to adopt one, never one that
    * is another token's: an adopted style is written whole, whatever its stamp
    * says, since that receipt is not this token's. A stamped style whose fields Figma reports otherwise than the
-   * receipt was changed in Figma: drift, kept and said unless `overwriteDrift`.
+   * receipt was changed in Figma: drift, kept and said unless `overwriteDrift`. One a person renamed is given its
+   * token's name back before anything is written, drifted or not, as a variable is: a component file finds it by that name.
    */
   async buildPlan(
     resolver: Resolver,
@@ -323,6 +326,8 @@ export class StyleSyncEngine {
     options: StylePlanOptions = {},
   ): Promise<SyncPlan> {
     const operations: Operation[] = [];
+    // Apart, since they all run first: a new style may take a name one of them frees.
+    const renames: Operation[] = [];
 
     // The sum, as the variable plan reads it: the default mode is the defaults of every modifier.
     const resolution = resolveSumModes(resolver);
@@ -427,6 +432,16 @@ export class StyleSyncEngine {
         continue;
       }
 
+      const stamped = styleIndex.byToken[keyOf(route.styleType, path)];
+      if (stamped && stamped.style.name !== styleName) {
+        renames.push({ kind: 'RENAME_STYLE', styleId: stamped.id, name: styleName, path });
+        operations.push({
+          kind: 'WARNING',
+          message: `The style of "${path}" was renamed "${stamped.style.name}" in Figma; it is named "${styleName}" again.`,
+          path,
+        });
+      }
+
       // References nested inside a composite value — a typography token's
       // fontFamily, a shadow's colour — are already expanded: @toghen/lib owns
       // reference resolution, and the snapshot holds resolved values.
@@ -471,7 +486,7 @@ export class StyleSyncEngine {
           props.fontFamily = choice.family;
           // The first family's spelling of the weight is not known here: the style's own is taken where it is that
           // weight, or the Regular a family without one gets.
-          const held = (styleIndex.byToken[keyOf('TEXT', path)]?.style as TextStyle | undefined)?.fontName.style;
+          const held = (stamped?.style as TextStyle | undefined)?.fontName.style;
           if (weight !== undefined && held !== undefined && (held === 'Regular' || weightOf(held) === weight)) asked.fontStyle = held;
           operations.push({ kind: 'WARNING', message: fallbackNote(path, choice), path });
         }
@@ -492,9 +507,9 @@ export class StyleSyncEngine {
         ({ field }) => !(fellBack && field === 'fontFamily') && !(faceless && weightNamesFace && field === 'fontWeight'),
       );
 
-      const stamped = styleIndex.byToken[keyOf(route.styleType, path)];
       const named = styleIndex.byNameAndType[keyOf(route.styleType, styleName)];
-      // The style of another token of the document, renamed in Figma to this one's name, is still that token's: this one gets its own.
+      // The style of another token of the document, renamed in Figma to this one's name, is still that token's, and is
+      // named back first: this one gets its own.
       const owner = named?.stamp?.is.token;
       const owned =
         owner !== undefined &&
@@ -541,19 +556,10 @@ export class StyleSyncEngine {
           changes: changedFields(reportOf(found.style), wantedOf(route.styleType, props, written, reportOf(found.style))),
         });
       } else {
-        // Two styles of one name are ambiguous to a component file, so the other one takes its own name back first.
-        const frees = owned ? { styleId: named.id, name: tokenPathToStyleName(owner) } : undefined;
-        if (frees)
-          operations.push({
-            kind: 'WARNING',
-            message: `The style of "${owner}" was renamed "${styleName}" in Figma, the name of the style of "${path}", so it is named "${frees.name}" again.`,
-            path: owner,
-          });
         operations.push({
           kind: 'CREATE_STYLE',
           styleType: route.styleType,
           name: styleName,
-          ...(frees ? { frees } : {}),
           props,
           tokenPath: path,
           ...(written.length > 0 ? { bindings: written } : {}),
@@ -574,7 +580,7 @@ export class StyleSyncEngine {
         });
     }
 
-    return { operations };
+    return { operations: [...renames, ...operations] };
   }
 
   summarizePlan(operations: Operation[]): StylePlanSummary {
@@ -586,6 +592,7 @@ export class StyleSyncEngine {
       skipsByCause: countSkipsByCause(operations),
       drifted: operations.filter((op) => op.kind === 'SKIP' && op.reason === 'drifted').length,
       warnings: operations.filter((op) => op.kind === 'WARNING').length,
+      renames: operations.filter((op) => op.kind === 'RENAME_STYLE').length,
     };
   }
 }

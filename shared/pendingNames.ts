@@ -23,8 +23,8 @@ export function pendingNames(operations: readonly Operation[], collections: read
   for (const operation of operations) {
     if (operation.kind === 'RENAME_VARIABLE') {
       (pending.renamed ??= []).push({ id: operation.variableId, name: operation.name });
-    } else if (operation.kind === 'CREATE_STYLE' && operation.frees) {
-      (pending.renamed ??= []).push({ id: operation.frees.styleId, name: operation.frees.name });
+    } else if (operation.kind === 'RENAME_STYLE') {
+      (pending.renamed ??= []).push({ id: operation.styleId, name: operation.name });
     }
     if (operation.kind === 'CREATE_COLLECTION') {
       for (const mode of operation.modes) pending.modes!.push({ collection: operation.name, mode });
