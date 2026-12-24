@@ -51,7 +51,10 @@ describe('a file that drops the layoutMode of a frame that has a layout', () => 
         const line = `${at}, layer "${layer}": the file no longer gives it a layoutMode, and its layout, ${mode}, would stay; write layoutMode=NONE to turn it off, or layoutMode=${mode} to keep it`;
         for (const options of [{}, { overwriteDrift: true }]) {
           const dry = await runFile(mock, after, { ...options, dryRun: true }, fileOf(target));
-          assert.ok(dry.warnings.includes(line), dry.warnings.join('\n'));
+          assert.deepEqual(
+            dry.warnings.filter((warning) => warning.startsWith(at) && warning.includes('layoutMode=NONE')),
+            [line],
+          );
           await assert.rejects(runFile(mock, after, options, fileOf(target)), (error: Error) => error.message.includes(line));
         }
         assert.equal(mock.writes().length, writes);

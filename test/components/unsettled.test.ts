@@ -38,6 +38,7 @@ describe('what FigCraft never settles on', () => {
       ['FRAME A y=(literal)0.001', 'y', '0.001', '(literal)0'],
       ['LINE A width=(literal)10.123', 'width', '10.123', '(literal)10.12'],
       ['FRAME A rotation=33.333', 'rotation', '33.333', '33.33'],
+      ['FRAME A rotation=-179.996', 'rotation', '-179.996', '180'],
       ['TEXT A characters="Go" lineHeight=(literal)10.123', 'lineHeight', '10.123', '(literal)10.12'],
       ['TEXT A characters="Go" letterSpacing=(literal)0.125', 'letterSpacing', '0.125', '(literal)0.13'],
     ])
@@ -136,6 +137,11 @@ describe('what FigCraft never settles on', () => {
       'properties {\n    VARIANT Size s l\n}\nFRAME Card width=(literal)9 height=(literal)9 {\n    FRAME A width=(literal)1.125\n}',
     );
     assert.equal(lines.length, 1);
+    // In the second member alone.
+    const one = refused(
+      'guard big { is (input)Size l }\nproperties {\n    VARIANT Size s l\n}\nFRAME Card {\n    when big { FRAME A width=(literal)1.125; }\n}',
+    );
+    assert.equal(one.length, 1);
     const board =
       'artboard Board\nFRAME Board layoutMode=VERTICAL {\n    INSTANCE I component=Card {\n        slot Body {\n            FRAME A width=(literal)1.125\n        }\n    }\n}\n';
     assert.match(refusedIn(board).join('\n'), /^"Board" A: width is 1\.125, .* \(line 5\)$/);

@@ -245,7 +245,7 @@ function unsettled(
       ]);
     else {
       const size = field === 'width' || field === 'height';
-      const near = size ? Math.max(kept, 0.01) : kept + 0;
+      const near = size ? Math.max(kept, 0.01) : field === 'rotation' && kept === -180 ? 180 : kept;
       out.push([field, `${field} is ${value}, ${rounds}; write ${field}=${field === 'rotation' ? '' : '(literal)'}${near}`]);
     }
   }

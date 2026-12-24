@@ -2521,3 +2521,16 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A size smaller than the frame's own paddings and stroke** never settles in 0.20.0, and does in 0.21.0.
 
 **Closes** two lines of the list that ends the entry of 23 December 2026 on what FigCraft keeps, drops and reports: *A width or a height with more than two decimals*, and *A layer that is turned and fills grows with each write*. *A field the file drops keeps its value* is closed for `layoutMode`.
+
+## Found in review: files that never settle, and a dropped layout (24 December 2026)
+
+**Status:** fixed, not released. A second reading of the entry above, held against 0.3.0 from npm.
+
+- **A `rotation` just above -180, such as -179.996,** stopped a run into FigCraft with the advice to write -180, which the next run refused. The line now says 180.
+- **Two tests were missing:** a layer that only the second member has is refused too, and a dropped `layoutMode` is said once for each layer.
+
+**Measured** headless with `figcraft-cli` 0.21.0 and 0.20.0, three runs of each file by both versions: some 1900 written cases on both, 1400 new random files on one of the two, and the examples of the documents. No file that settles with 0.3.0 was refused. Every number the FigCraft lines say to write for a layer inside the root settles, with the fix above. In 60 files that 0.3.0 had built in 0.21.0, none that had settled gained a step or a stop.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Noticed, not refused:** a `fontSize` below 1, or in the thousands (1234.567 settles, 12345.678 does not), is patched on every run by both versions.
