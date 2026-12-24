@@ -245,7 +245,10 @@ class TgPaneSync extends TgElement {
       this.patch(`<p class="empty-line">Load a design system first.</p>`, this.body);
       return;
     }
-    const looked = state.collectionsAt ? `looked ${formatClock(state.collectionsAt)}` : 'not looked yet';
+    // The counts and the dots are of two looks, each with its time (R15).
+    const looked =
+      (state.collectionsAt ? `looked ${formatClock(state.collectionsAt)}` : 'not looked yet') +
+      (state.inspection ? ` · tokens inspected ${formatClock(state.inspection.checkedAt)}` : '');
     this.patch(
       identityCard(state) + card('In this Figma file', syncLine(state) + collectionsTable(state), looked) + syncCard(state),
       this.body,
