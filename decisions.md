@@ -2227,3 +2227,9 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **What the build found.**
 
 - Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: `component.editProperty` with a new default moves the instances that show the old one, and none whose component is gone, nor one in a set that shows a third component.
+- In Figma itself nothing of this round was measured. A deleted component, by the typings, may still be what an instance answers with, and then has no parent: the run takes a component of the file with no parent for one that is gone.
+
+**Noticed, not fixed:**
+
+- **An instance that follows a property and is swapped by hand in one member of a set** is not seen in FigCraft: the property's default stays, and the receipt holds the property. `--overwrite-drift` leaves it too.
+- **The line for a library the lock holds nothing for** sends its reader to the Build pane, which a run into FigCraft has not: there a run without `--dry-run` writes the entry.
