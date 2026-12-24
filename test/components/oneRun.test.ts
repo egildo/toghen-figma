@@ -854,6 +854,63 @@ describe('an instance whose component someone deleted and a run makes again', ()
   }
 });
 
+// In FigCraft a component given to a wired instance is the property's new default where its component has no other member, and
+// a new default leaves, in a set of several, an instance that shows another variant (measured 24 December 2026, 0.20.0 and 0.21.0).
+describe('an instance that follows a property and shows a variant of its own', () => {
+  const PARTS = Object.fromEntries(
+    ['Dot', 'Star'].map((name) => [
+      `${name.toLowerCase()}.component.kdl`,
+      `component ${name}\nproperties {\n    VARIANT Size small large\n}\nFRAME ${name} width=(literal)8\n`,
+    ]),
+  );
+  const files = (axis: string, name: string, size: string): Record<string, string> => ({
+    ...PARTS,
+    'card.component.kdl': card(
+      'set',
+      `    INSTANCE Mark component=(property)Icon {\n        set Size=${size}\n    }\n    INSTANCE Other component=(property)Icon`,
+      `${axis}    INSTANCE_SWAP Icon default=${name}\n`,
+    ),
+  });
+  const cases: Array<[what: string, last: [name: string, size: string], next: [name: string, size: string], gone?: string]> = [
+    ['the file gives it another', ['Dot', 'small'], ['Dot', 'large']],
+    ['the property has a new default', ['Dot', 'large'], ['Star', 'large']],
+    ['its component was deleted', ['Dot', 'large'], ['Dot', 'large'], 'Dot'],
+  ];
+  for (const [where, axis] of [
+    ['one member', ''],
+    ['two members', '    VARIANT Weight thin bold\n'],
+  ])
+    for (const [what, last, next, gone] of cases)
+      it(`shows it after one run in FigCraft, where ${what}: ${where}`, async () => {
+        const fake = await startFakeFigcraft();
+        try {
+          await sendFiles(fake, files(axis, ...last));
+          const shapes = fake.tabs[0].pages[0].children!;
+          if (gone)
+            shapes.splice(
+              shapes.findIndex((node) => node.name === gone),
+              1,
+            );
+          await sendFiles(fake, files(axis, ...next), '--allow-breaking');
+          const [small, large] = shapes.find((node) => node.name === next[0])!.children!;
+          for (const { children, componentPropertyDefinitions } of shapes.find((node) => node.name === 'Card')!.children!) {
+            assert.deepEqual(
+              children!.map((node) => node.mainComponent),
+              [large.id, small.id],
+            );
+            assert.deepEqual(
+              children!.map((node) => node.propertyReferences?.mainComponent),
+              ['Icon', 'Icon'],
+            );
+            assert.equal(componentPropertyDefinitions.Icon.default, small.id);
+          }
+          assert.match(await sendFiles(fake, files(axis, ...next)), /Card: 0 steps/);
+        } finally {
+          await fake.close();
+        }
+      });
+});
+
 // FigCraft turns a layer about its middle, and a text that hugs grows from the side it is aligned to (measured 23 December
 // 2026, 0.20.0 and 0.21.0).
 describe('a layer placed by its x and y that is turned, or whose words change', () => {

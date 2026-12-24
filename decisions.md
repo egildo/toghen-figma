@@ -2215,6 +2215,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Fixed:**
 
 - **An instance that takes its component from a property is relinked when that component is deleted and built again.** It reports the property whatever it shows, so nothing had changed for the run, and the instance kept a component that was gone, with `--overwrite-drift` too. The run now swaps it to the property's default, as it did one whose component the file names, in both targets. A file left so by an earlier run is put right by the next.
+- **An instance that follows a property keeps the variant the file gives it, in FigCraft.** With `set Size=large` beside `component=(property)Icon`, the variant was written through the property where the component has no other member: the default moved with it, the next run put it back, and the run after noted the variant as changed in Figma. A new default had the same end, and in a set of several members left the instance on the last component with nothing said. The run now takes the instance off the property to write it, and wires it again.
 - **A colour with alpha that 0.1.22 or earlier bound in FigCraft is painted with its alpha once.** The old file holds the alpha as the paint's opacity beside the variable, and nothing read it: the release before said it had to be set back by hand. The run now reads an opacity other than 1 beside a bound colour in FigCraft, takes back the one that is the colour's alpha at the default, and settles.
 - **An opacity set by hand beside a bound colour is drift in FigCraft.** It is kept and noted, and `--overwrite-drift` writes it over. This narrows ruling 8a (24 October 2026) to Figma: its reason was that the view reported the opacity times the variable's alpha, which depends on the mode, and since 0.2.0 the view reports the paint's own.
 - **A refusal with no list of problems is printed once.** The line that says a file was not built already holds it, and it was printed again below: FigCraft's, of a mode a library's collection does not have, among others.
@@ -2226,7 +2227,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 **What the build found.**
 
-- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: `component.editProperty` with a new default moves the instances that show the old one, and none whose component is gone, nor one in a set that shows a third component.
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: `component.editProperty` with a new default moves the instances that show the old one, and none whose component is gone, nor one in a set of several members that shows another. Where the component has no other member it moves them all, and a component or a variant given to one of them is the new default.
 - In Figma itself nothing of this round was measured. A deleted component, by the typings, may still be what an instance answers with, and then has no parent: the run takes a component of the file with no parent for one that is gone.
 
 **Noticed, not fixed:**

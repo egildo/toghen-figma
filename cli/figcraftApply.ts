@@ -604,13 +604,16 @@ const WIRABLE: Record<string, string> = { visible: 'visible', characters: 'chara
 /**
  * Takes the fields to write off the property each is wired to, unless the file wires it there. It goes before the write:
  * FigCraft passes a visibility written to a wired layer on to the property's default and to every layer wired to it
- * (measured 23 December 2026, 0.20.0 and 0.21.0).
+ * (measured 23 December 2026, 0.20.0 and 0.21.0). So it does an instance's component, its variant included, where the
+ * component it is in has no other member (measured 24 December 2026), so an instance is always taken off, and wired again
+ * with its component.
  */
 function unwire(batch: Batch, ref: Ref, layer: Layer, held: FcNode, only: ReadonlySet<string>): void {
   for (const [name, field] of Object.entries(WIRABLE)) {
     const wired = held.propertyReferences?.[field];
     const v = layer.fields[name] as Value | undefined;
-    if (wired === undefined || !v || !only.has(name) || (v.kind === 'property' && v.name === wired)) continue;
+    if (wired === undefined || !v || !only.has(name)) continue;
+    if (name !== 'component' && v.kind === 'property' && v.name === wired) continue;
     batch.add('component.bindProperty', { layer: ref, property: null, field });
   }
 }
@@ -840,12 +843,15 @@ const pageSelect = (batch: Batch, page: { id: string }): void => void batch.add(
  * are written again, but those in `kept`, which a person changed. An instance that takes another component keeps its own
  * layout grids and loses their variables (measured 23 December 2026, 0.20.0 and 0.21.0), so those are written again too.
  * So is the place of a layer that is turned, which FigCraft does about its middle, and of a text, which grows from the
- * side it is aligned to (measured the same day).
+ * side it is aligned to (measured the same day). The variant of an instance wired to a property is written with its
+ * component (`unwire`).
  */
 function figcraftResets(layer: Layer, fields: Set<string>, kept: readonly string[]): Set<string> {
   for (const whole of WHOLES) {
     if (whole.some((name) => fields.has(name))) for (const name of whole) if (name in layer.fields) fields.add(name);
   }
+  if ((layer.fields.component as Value | undefined)?.kind === 'property' && [...fields].some((name) => name.startsWith('set ')))
+    fields.add('component');
   if (fields.has('component') && 'layoutGrids' in layer.fields) fields.add('layoutGrids');
   if (fields.has('rotation') || layer.kind === 'TEXT') for (const name of ['x', 'y']) if (name in layer.fields) fields.add(name);
   for (const name of kept) fields.delete(name);
@@ -1137,21 +1143,38 @@ export function figcraftWriter(to: Target) {
                 : (property as { default: string | boolean }).default;
           }
           if (step.changes.includes('preferredValues')) edit.preferred = preferredIds(resolved, property);
+          // The layers that follow it change at once: a text grows from the side it is aligned to, and gets its place back; an
+          // instance that takes the new component loses the variables of its own layout grids. One that shows another variant
+          // than the last default's would take the new default's, or in a set of several members keep the last component
+          // (measured 24 December 2026, 0.20.0 and 0.21.0), so it is given its variant off the property.
+          const after: Array<[command: string, params: Record<string, unknown>]> = [];
+          if (edit.default !== undefined && property.type !== 'BOOLEAN')
+            for (const child of (root as unknown as ComponentSetNode).children) {
+              const last = scene.byId(String(reportedBy(child).componentPropertyDefinitions?.[property.name]?.default));
+              for (const [address, id] of await layersOf(child.id)) {
+                const node = scene.byId(String(id))!;
+                const { propertyReferences, boundVariables = {}, x, y } = reportedBy(node);
+                if (propertyReferences?.characters === property.name) after.push(['node.set', { ids: [id], props: { x, y } }]);
+                if (propertyReferences?.mainComponent !== property.name || property.type !== 'INSTANCE_SWAP') continue;
+                const to = layerAt(stampOn(child)?.is.member ?? '', address);
+                const next = resolved.component(property.default);
+                const from = (await (node as InstanceNode).getMainComponentAsync()) ?? undefined;
+                const kin = [last, next].some((other) => other?.parent?.type === 'COMPONENT_SET' && other.parent.id === from?.parent?.id);
+                if (to && from && from.id !== last?.id && kin) {
+                  const component = Number((await variantFor(next, node as InstanceNode, to, [])).id);
+                  batch.add('component.bindProperty', { layer: id, property: null, field: 'mainComponent' });
+                  batch.add('instance.swap', { ids: [id], component });
+                  after.push(['component.bindProperty', { layer: id, property: property.name, field: 'mainComponent' }]);
+                }
+                if (!to?.fields.layoutGrids) continue;
+                for (const [field, variable] of Object.entries(boundVariables))
+                  if (field.startsWith('layoutGrids/')) after.push(['variable.bind', { ids: [id], field, variable }]);
+              }
+            }
           if (Object.keys(edit).length > 0) batch.add('component.editProperty', { id: Number(rootId), name: property.name, ...edit });
           if (property.type === 'SLOT' && (step.changes.includes('description') || step.changes.includes('slotSettings')))
             slotRecord(batch, Number(rootId), spec);
-          // The layers that follow it change at once: a text grows from the side it is aligned to, and gets its place back; an
-          // instance that takes the new component loses the variables of its own layout grids.
-          if (edit.default !== undefined && property.type !== 'BOOLEAN')
-            for (const child of (root as unknown as ComponentSetNode).children)
-              for (const [address, id] of await layersOf(child.id)) {
-                const { propertyReferences, boundVariables = {}, x, y } = reportedBy(scene.byId(String(id))!);
-                if (propertyReferences?.characters === property.name) batch.add('node.set', { ids: [id], props: { x, y } });
-                if (propertyReferences?.mainComponent !== property.name) continue;
-                if (!layerAt(stampOn(child)?.is.member ?? '', address)?.fields.layoutGrids) continue;
-                for (const [field, variable] of Object.entries(boundVariables))
-                  if (field.startsWith('layoutGrids/')) batch.add('variable.bind', { ids: [id], field, variable });
-              }
+          for (const [command, params] of after) batch.add(command, params);
           await send(`Edit property ${property.name}`, batch);
           break;
         }
