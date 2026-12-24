@@ -188,27 +188,35 @@ function takeSnapshots(resolution: MultiModeResolution): ModeSnapshot[] {
       if (!token) continue;
 
       const references = ds.referencesOf(fullPath, modeName);
-      const wholeOf = (made: typeof references) =>
-        made.length === 1 && made[0].at === '' && !made[0].interpolated ? made[0].to : undefined;
-      const whole = wholeOf(references);
-      // A token that is only a reference has the members of the token it ends at; the core refuses a loop.
-      let holder = references;
-      for (let to = whole; to !== undefined; to = wholeOf(holder)) holder = ds.referencesOf(to, modeName);
-      const memberOf: Record<string, string> = {};
-      for (const ref of holder) {
-        if (ref.at !== '' && !ref.interpolated) memberOf[ref.at] = ref.to;
-      }
+      const whole = references.length === 1 && references[0].at === '' && !references[0].interpolated;
+      const memberOf = memberReferences(ds, fullPath, modeName);
       pathToToken.set(fullPath, {
         value: token.$value,
         type: token.$type,
         ...(token.refused === undefined ? {} : { refused: token.refused }),
-        ...(whole === undefined ? {} : { aliasOf: whole }),
+        ...(whole ? { aliasOf: references[0].to } : {}),
         ...(Object.keys(memberOf).length > 0 ? { memberOf } : {}),
       });
     }
 
     return { modeName, pathToToken };
   });
+}
+
+/**
+ * What each member of a composite refers to in a mode, by its address, as lookup paths. A token that is one whole
+ * reference has the members of the token it ends at, and so has each shadow of a list that is one (`["{glow}", …]`),
+ * under its place in the list. The core refuses a loop.
+ */
+export function memberReferences(ds: DesignSystem, path: string, mode: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const { at, to, interpolated } of ds.referencesOf(path, mode)) {
+    if (interpolated) continue;
+    if (at === '') return memberReferences(ds, to, mode);
+    if (!/^\d+$/.test(at)) out[at] = to;
+    else for (const [member, target] of Object.entries(memberReferences(ds, to, mode))) out[`${at}.${member}`] = target;
+  }
+  return out;
 }
 
 /**

@@ -390,7 +390,8 @@ export class StyleSyncEngine {
 
     // Why no variable sync would make one for the target, where that is so: to sync first would be no help.
     const neverMade = (to: string): string | undefined => {
-      const token = tokenOfKey(sum, to);
+      // A part that is folded away has no variable, and is not its rest.
+      const token = sum.partsOf.has(to) ? undefined : tokenOfKey(sum, to);
       if (token?.routing.kind !== 'variable') return 'which does not become a variable';
       return skippedTokens({ sum, standing, figmaIndex }).has(token.path) ? 'which the variable sync skips' : undefined;
     };

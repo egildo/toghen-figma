@@ -40,7 +40,7 @@ import {
 } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { flatMap } from './lists.js';
-import { foldsOf, foldTokens, unfoldedFor, type ComponentFold } from './folds.js';
+import { foldsOf, foldTokens, unfoldedFor, type ComponentFold, type PartReached } from './folds.js';
 import { figmaContexts, pathsInAnyMode, readToken, referrersOf, resolveSumModes, type MultiModeResolution } from './resolverModes.js';
 import { linkVariableName, tokenPathToVariableName } from './tokenPath.js';
 import { assignPurposes, scopesIn, type Declared } from './purpose.js';
@@ -394,6 +394,8 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
     ),
   );
 
+  warnings.push(...partsShownInstead(folded.reached(), resolver, collections));
+
   for (const token of folded.tokens) {
     tokenByPath.set(token.path, token);
     for (const variable of token.variables) variableByKey.set(variable.key, variable);
@@ -454,6 +456,39 @@ interface Changes {
   of(key: string, home: string, mode: string, value: unknown, to?: string): Change[];
 }
 
+/** A token's value in a combination, to compare; undefined where the core gives none. */
+function valueAt(resolver: Resolver, path: string, input: ResolverInput): string | undefined {
+  try {
+    return JSON.stringify(resolver.valueAt(referencePath(path), input));
+  } catch {
+    return undefined;
+  }
+}
+
+/** A warning for each part that shows another component's part in its mode (`foldTokens`), where that is another value. */
+function partsShownInstead(reached: readonly PartReached[], resolver: Resolver, collections: readonly SumCollection[]): string[] {
+  const wrong = new Map<string, Set<string>>();
+  for (const { part, rest, shown, mode, at } of reached) {
+    const differs = (input: ResolverInput) => valueAt(resolver, part, input) !== valueAt(resolver, shown, input);
+    const nameOf = (input: Record<string, string>) =>
+      Object.entries(input)
+        .map(([modifier, context]) => `${modifier}=${context}`)
+        .join(' with ');
+    const others = flatMap(
+      collections.filter(({ modifier }) => modifier !== undefined && at[modifier] === undefined),
+      ({ name, modes }) => modes.slice(1).map((context) => ({ ...at, [name]: context })),
+    );
+    const where = differs(at) ? [at] : others.filter(differs);
+    if (where.length === 0) continue;
+    const said =
+      `"${part}" leads to "${rest}", whose variable shows "${shown}" in the mode "${mode}", ` +
+      'so Figma shows another value than the document';
+    const names = wrong.get(said) ?? wrong.set(said, new Set()).get(said)!;
+    for (const input of where) names.add(nameOf(input));
+  }
+  return [...wrong].map(([said, names]) => (names.has('') ? `${said}.` : `${said} in ${[...names].join(', ')}.`));
+}
+
 /**
  * Where a value written in Figma is not the document's. A computed value (`calc({gap.a} * 2)`) and a reference that can
  * be no alias are written, where a reference becomes an alias and follows, and show what they are with the other
@@ -466,13 +501,7 @@ function contextsThatChange(
   collections: readonly SumCollection[],
   modeOf: (cell: CellAt) => string | undefined,
 ): Changes {
-  const valueIn = (path: string, input: ResolverInput): string | undefined => {
-    try {
-      return JSON.stringify(resolver.valueAt(referencePath(path), input));
-    } catch {
-      return undefined;
-    }
-  };
+  const valueIn = (path: string, input: ResolverInput) => valueAt(resolver, path, input);
   const linksOf = (path: string) => resolver.contextsOf(referencePath(path)).chains.$value?.links ?? [];
   const sourceOf = (
     path: string,

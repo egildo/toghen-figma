@@ -202,6 +202,144 @@ describe('a reference to a part that is folded away', () => {
     assert.deepEqual(writes(await sync(fixed)), []);
   });
 
+  it('takes a rest that a modifier varies for what it is, where a context is named default', async () => {
+    const document = documentOf(
+      {
+        button: { ...BUTTON, bg: color('{ink}') },
+        chip: { bg: color(srgb(0, 1, 1)), hover: { bg: color('{button.bg}') } },
+        link: { bg: color('{chip.hover.bg}') },
+      },
+      { theme: { default: {}, dark: { ...DARK, button: { bg: { $value: srgb(1, 0, 0) } } } } },
+    );
+    assert.deepEqual(warnings(await sync(document)), []);
+    heldAgainstLib(mock, document, [...every('button'), 'chip.bg', 'chip.hover.bg', 'link.bg']);
+  });
+
+  it('holds a rest alone in a part that a context writes, and in one that refers through other tokens', async () => {
+    const document = documentOf(
+      {
+        button: BUTTON,
+        link: { bg: color('{button.bg}') },
+        far: { bg: color('{link.bg}') },
+        chip: { bg: color(srgb(0, 1, 1)), hover: { bg: color('{blue}') }, pressed: { bg: color('{far.bg}') } },
+        room: { bg: color('{link.bg}'), hover: { bg: color('{room.bg}') } },
+      },
+      { theme: { light: {}, dark: { ...DARK, chip: { hover: { bg: { $value: '{button.bg}' } } } } } },
+    );
+    assert.deepEqual(warnings(await sync(document)), []);
+    heldAgainstLib(mock, document, [
+      ...every('button'),
+      'link.bg',
+      'chip.bg',
+      'chip.hover.bg',
+      'chip.pressed.bg',
+      'room.bg',
+      'room.hover.bg',
+    ]);
+    assert.deepEqual(writes(await sync(document)), []);
+  });
+
+  it('is said to show another part, where only a context leads to the rest that has it', async () => {
+    const document = documentOf(
+      { button: BUTTON, link: { bg: color('{ink}') }, chip: { bg: color(srgb(0, 1, 1)), hover: { bg: color('{link.bg}') } } },
+      { theme: { light: {}, dark: { ...DARK, link: { bg: { $value: '{button.bg}' } } } }, density: { regular: {}, compact: {} } },
+    );
+    assert.deepEqual(warnings(await sync(document)), [
+      '"Demo.chip.hover.bg" leads to "Demo.button.bg", whose variable shows "Demo.button.hover.bg" in the mode "hover", so Figma shows another value than the document in theme=dark.',
+    ]);
+  });
+
+  it('is not said to where the part has the value the document gives', async () => {
+    const document = documentOf(
+      {
+        button: { ...BUTTON, hover: { bg: color('{ink}') } },
+        link: { bg: color('{ink}') },
+        chip: { bg: color(srgb(0, 1, 1)), hover: { bg: color('{link.bg}') } },
+      },
+      { theme: { light: {}, dark: { ...DARK, link: { bg: { $value: '{button.bg}' } } } } },
+    );
+    assert.deepEqual(warnings(await sync(document)), []);
+  });
+
+  it('is not said to where the way there is a loop, whose reference is written as its value', async () => {
+    const document = documentOf(
+      {
+        chip: { bg: color(srgb(0, 1, 1)), hover: { bg: color('{chip.bg}') }, pressed: { bg: color('{chip.hover.bg}') } },
+        button: { bg: color('{ink}'), hover: { bg: color('{chip.hover.bg}') }, pressed: { bg: color('{blue}') } },
+      },
+      { theme: { light: {}, dark: { chip: { bg: { $value: '{button.bg}' } } } } },
+    );
+    const said = warnings(await sync(document));
+    assert.ok(said.some((message) => message.includes('which leads back to')));
+    assert.deepEqual(
+      said.filter((message) => message.includes(' leads to ')),
+      [],
+    );
+    heldAgainstLib(mock, document, ['chip.pressed.bg']);
+  });
+
+  it('is the rest alone for a token that refers to a part which refers to that rest, in any mode', async () => {
+    const document = documentOf({
+      button: BUTTON,
+      chip: { bg: color(srgb(0, 1, 1)), hover: { bg: color('{button.bg}') } },
+      link: { bg: color('{chip.hover.bg}') },
+    });
+    await sync(document);
+    assert.deepEqual(shown(mock, 'link/bg', { state: 'hover' }), shown(mock, 'ink', {}));
+  });
+
+  it('is followed by the colour of a border, in a component that inherits it', async () => {
+    const line = { $type: 'border', $value: { color: '{button.hover.bg}', width: '{step}', style: 'solid' } };
+    await sync(documentOf({ button: BUTTON, edge: { border: line }, card: { $extends: '{edge}' } }));
+    const report = await runFile(mock, 'component Card\nFRAME Root tokens="{card}" layoutMode=VERTICAL {\n}\n');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const layer = byAddress((mock.node(report.setId!) as any).children[0]).get('Root')!;
+    assert.equal(layer.strokes[0].boundVariables.color.id, mock.variable('theme', 'blue')!.id);
+  });
+
+  it('leaves out the colour of a border whose part is a literal, as it does any literal', async () => {
+    const line = { $type: 'border', $value: { color: '{button.hover.bg}', width: '{step}', style: 'solid' } };
+    await sync(documentOf({ button: { ...BUTTON, hover: { bg: color(srgb(0, 1, 0)) } }, card: { border: line } }));
+    const report = await runFile(mock, 'component Card\nFRAME Root tokens="{card}" layoutMode=VERTICAL {\n}\n');
+    assert.match(report.warnings.join(), /the color of "border" is a literal/);
+  });
+
+  it('is written in a style where the part is a value, and no sync is said to help', async () => {
+    const glow = { color: '{button.hover.bg}', offsetX: px(0), offsetY: px(1), blur: px(2), spread: px(0) };
+    const document = documentOf({
+      button: { ...BUTTON, hover: { bg: color(srgb(0, 1, 0)) } },
+      glow: { $type: 'shadow', $value: glow },
+    });
+    await sync(document);
+    assert.deepEqual(
+      warnings(await sync(document, 'styles')).filter((message) => message.startsWith('"Demo.glow')),
+      ['"Demo.glow.color" refers to "Demo.button.hover.bg", which does not become a variable, so the value is written instead of a binding.'],
+    );
+  });
+
+  it('is what a gradient’s stop binds on a layer', async () => {
+    const fade = [
+      { color: '{button.hover.bg}', position: 0 },
+      { color: '{ink}', position: 1 },
+    ];
+    await sync(documentOf({ button: BUTTON, fade: { $type: 'gradient', $value: fade } }));
+    const report = await runFile(mock, 'component Thing\nFRAME Root layoutMode=VERTICAL {\n    fills "{fade}"\n}\n');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const layer = byAddress((mock.node(report.setId!) as any).children[0]).get('Root')!;
+    assert.equal(layer.fills[0].gradientStops[0].boundVariables.color.id, mock.variable('theme', 'blue')!.id);
+  });
+
+  it('is not followed where a context makes the border another reference: its members are left out, and that is said', async () => {
+    const line = (color: string) => ({ border: { $type: 'border', $value: { color, width: '{step}', style: 'solid' } } });
+    const document = documentOf(
+      { edge: line('{ink}'), rim: line('{blue}'), card: { $extends: '{edge}' } },
+      { theme: { light: {}, dark: { ...DARK, card: { border: { $type: 'border', $value: '{rim.border}' } } } } },
+    );
+    await sync(document);
+    const report = await runFile(mock, 'component Card\nFRAME Root tokens="{card}" layoutMode=VERTICAL {\n}\n');
+    assert.match(report.warnings.join(), /the color of "border" is a literal/);
+  });
+
   it('is what a shadow’s colour binds, in its style and on a layer', async () => {
     const glow = { color: '{button.hover.bg}', offsetX: px(0), offsetY: px(1), blur: px(2), spread: px(0) };
     const document = documentOf({ button: BUTTON, glow: { $type: 'shadow', $value: glow } });
@@ -307,6 +445,33 @@ describe('a style given by a whole reference', () => {
       'own/font': text,
     });
     assert.deepEqual(writes(await sync(document, 'styles')), []);
+  });
+
+  it('gets those of each shadow of a list that is a reference', async () => {
+    resetState();
+    const mock = createFigmaMock().install();
+    const document = documentOf({ glow, both: { $type: 'shadow', $value: ['{glow}', { ...glow.$value, color: '{blue}' }] } });
+    await sync(document);
+    const plan = await sync(document, 'styles');
+    const id = (name: string) => mock.variable('theme', name)!.id;
+    assert.deepEqual(
+      plan.flatMap((op) => (op.kind === 'CREATE_STYLE' && op.name === 'both' ? [op.bindings] : [])),
+      [
+        [
+          { field: 'color', variableId: id('ink'), index: 0 },
+          { field: 'radius', variableId: id('step'), index: 0 },
+          { field: 'color', variableId: id('blue'), index: 1 },
+          { field: 'radius', variableId: id('step'), index: 1 },
+        ],
+      ],
+    );
+    const report = await runFile(mock, 'component Thing\nFRAME Root layoutMode=VERTICAL {\n    effects "{both}"\n}\n');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const layer = byAddress((mock.node(report.setId!) as any).children[0]).get('Root')!;
+    assert.deepEqual(
+      layer.effects.map((effect: { boundVariables: { color: { id: string } } }) => effect.boundVariables.color.id),
+      [id('ink'), id('blue')],
+    );
   });
 
   it('keeps the warning that styles have no modes, where a context changes the source itself', async () => {

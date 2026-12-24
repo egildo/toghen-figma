@@ -26,7 +26,7 @@ import type {
 } from '../../shared/components/model.js';
 import type { Desired, RunOptions } from '../../shared/components/steps.js';
 import { getState } from '../runtimeState.js';
-import { readToken, resolveSumModes, type MultiModeResolution } from '../utils/resolverModes.js';
+import { memberReferences, readToken, resolveSumModes, type MultiModeResolution } from '../utils/resolverModes.js';
 import { fontStack, toFigmaValue } from '../utils/figmaTokenAdapter.js';
 import { toEffectStyleProps, toFigmaLetterSpacing, toFigmaLineHeight, toPaintStyleProps } from '../utils/figmaStyleAdapter.js';
 import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@toghen/lib';
@@ -1172,18 +1172,9 @@ export function coreAtDefaults(resolver = getState().resolver):
     context: sum.defaultMode,
     raw: (path) => readToken(sum.ds, lookup(path), sum.defaultMode)?.$value,
     references: (path) => {
-      const out: Record<string, string> = {};
-      let at = lookup(path);
-      // A token whose whole value is a reference takes its members from the token it names; the core refuses a loop.
-      for (;;) {
-        const made = sum.ds.referencesOf(at, sum.defaultMode).filter((reference) => !reference.interpolated);
-        const whole = made.find((reference) => reference.at === '');
-        if (!whole) {
-          for (const reference of made) out[reference.at] = reference.to.slice(sum.dsCollectionName.length + 1);
-          return out;
-        }
-        at = whole.to;
-      }
+      const out = memberReferences(sum.ds, lookup(path), sum.defaultMode);
+      for (const member of Object.keys(out)) out[member] = referencePath(out[member]);
+      return out;
     },
     valueOf: (path) => {
       const token = readToken(sum.ds, lookup(path), sum.defaultMode);
