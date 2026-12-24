@@ -378,9 +378,16 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
       io.stderr(`${flag} ${file}: the folder ${folder} does not exist, so the run could not save the file there; nothing was written\n`);
       return 1;
     }
-    // What is on disk and leads to nothing is a link.
-    if (!existsSync(path) && lstatSync(path, { throwIfNoEntry: false })) {
-      io.stderr(`${flag} ${file}: a link to a file that does not exist, and FigCraft saves nothing through one; nothing was written\n`);
+    // What is on disk and leads to nothing is a link. A path that cannot be asked, in a folder closed to the run, cannot be saved either.
+    let why: string | undefined;
+    try {
+      if (!existsSync(path) && lstatSync(path, { throwIfNoEntry: false }))
+        why = 'a link to a file that does not exist, and FigCraft saves nothing through one';
+    } catch (error) {
+      why = (error as Error).message;
+    }
+    if (why !== undefined) {
+      io.stderr(`${flag} ${file}: ${why}; nothing was written\n`);
       return 1;
     }
   }

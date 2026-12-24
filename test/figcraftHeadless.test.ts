@@ -186,6 +186,7 @@ describe('a headless run into a .figcraft file', () => {
       [[...sync, file, '--library', join(missing, 'ds.figcraft')], noFolder],
       [[...sync, link], noFile],
       [[...sync, file, '--library', link], noFile],
+      [[...sync, 'fixtures/sample.resolver.json/design.figcraft'], /design\.figcraft: ENOTDIR: [^\n]*; nothing was written\n$/],
     ] as const) {
       let stderr = '';
       const code = await main([...argv], {

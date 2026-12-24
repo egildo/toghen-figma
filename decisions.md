@@ -2072,7 +2072,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A component file refused for a breaking step names the flag that takes it**, `--allow-breaking`, where it named the option of the code.
 - **A file's warning says the word once**, `warning: <file>:<line>:<column> …`. `check` prints it after the place, as before.
 - **One mistake gives one line**: an `across` with several empty names, or a name written three times, and `textTruncation` into FigCraft, whose line says why.
-- **A FigCraft file that is a link to a file not there yet is refused at the start**, as one in a missing folder is, for the target and for a library the run builds. The run went whole and failed at the save.
+- **A FigCraft file that is a link to a file not there yet is refused at the start**, as one in a missing folder is, for the target and for a library the run builds, and so is a path in a folder the command may not open. The run went whole and failed at the save.
 - **A command named `toString`** is an unknown command, not a stack trace.
 - **`ws` is 8.23.0 or later**, for an advisory on pings, and Figma's typings are 1.143.0.
 - **The build ships its notices.** `dist/THIRD-PARTY-LICENSES.txt` holds the licence of every package esbuild lists in the bundles, and the build stops on one with none. The build keeps the `/*! … */` comments of the design system's stylesheet, where its fonts will carry theirs. The leak check fails when either is missing.
