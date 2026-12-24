@@ -71,7 +71,7 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 
 | Message Type | Payload | Description |
 |---|---|---|
-| `DOCUMENT_LOADED` | `DocumentStatePayload & { report?: PlanPayload }` | A document was loaded. `report`, `planType: 'load'`, holds the load's rows, one per collision and per unused key of the map; absent when there are none |
+| `DOCUMENT_LOADED` | `DocumentStatePayload & { report?: PlanPayload; changed?: string[] }` | A document was loaded. `report`, `planType: 'load'`, holds the load's rows, one per collision and per unused key of the map; absent when there are none. `changed` is there only when the document already loaded is loaded again (the same name, or, with no name, the same file): the paths of the tokens that changed, or that refer to one that did, at any distance, and of those added and removed. The screen takes them out of the Tokens pane's last look and keeps the rest |
 | `DOCUMENT_STATE` | `DocumentStatePayload` | Answer to `GET_DOCUMENT_STATE`. `loaded: false` when there is none |
 | `SYNC_STATE` | `SyncStatePayload` | What the file records about being synced |
 | `CORRESPONDENCE` | `InspectionPayload` | Where every token stands, as of `checkedAt` |
@@ -642,7 +642,7 @@ Why, and the rules in full, are in [specs.md](https://codeberg.org/Toghen/figma/
 |---|---|
 | `CREATE_STYLE` | Create a new text, effect, or paint style; optional `bindings` bind its fields to existing variables. |
 | `UPDATE_STYLE` | Update an existing style's properties; a text style's bindable fields are unbound first, then optional `bindings` are made. `changes` names the fields that differ, for `--verbose` |
-| `RENAME_STYLE` | `{ styleId, name, path }`: give a style a person renamed its token's name again. First in the plan, since it may free a name another style takes; a `WARNING` on its token says so: `The style of "Demo.lead" was renamed "Intro" in Figma; it is named "lead" again.` Counted as `renames` |
+| `RENAME_STYLE` | `{ styleId, name, path, message }`: give a style a person renamed its token's name again. First in the plan, since it may free a name another style takes. `message` says so: `The style of "Demo.lead" was renamed "Intro" in Figma; it is named "lead" again.` The screen draws it on the step's one row, and the command line prints it as a warning. Counted as `renames`, and not among the `warnings` |
 | `DELETE_STYLE` | `{ styleId, styleName, tokenPath, strip? }`: remove a style no token has any more. Planned only with `prune: 'remove'`, beside its `BREAKING` row, `The text style "lead" has no token any more; it is removed at the end of the run.` `strip` as for `DELETE_VARIABLE` |
 
 `bindings` is `Array<{ field: string; variableId: string; index?: number }>`, beside `props`, which still carry every resolved value. `field` is a `VariableBindableTextField`, or a `VariableBindableEffectField` on effect layer `index`. Every `variableId` is a real Figma id, never symbolic: a style plan binds only to variables that already exist. When a variable is missing at execute time, the operation fails before the style is touched.

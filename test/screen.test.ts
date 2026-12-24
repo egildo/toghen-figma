@@ -414,6 +414,116 @@ describe('the picture of the tokens survives a run, and says when it was taken (
     assert.equal(state.getState().inspection, null);
   });
 
+  describe('the document that is already loaded, loaded again', () => {
+    const again = (changed: string[]) =>
+      receive('DOCUMENT_LOADED', { name: 'ds', tokenCount: 2, modifiers: {}, modes: ['light'], changed });
+    const graph = (value: string) => ({
+      modes: ['light'],
+      tokens: ['ds.color.c0', 'ds.color.c1'].map((path) => ({
+        path,
+        type: 'color',
+        valueByMode: { light: value },
+        references: [],
+        referencedBy: [],
+      })),
+    });
+
+    it('unchanged, keeps the picture with its time, and what is open in it', () => {
+      const inspection = stage('sync');
+      state.setState({ tokensTrail: ['ds', 'ds.color'], inspectOpenPath: 'ds.color.c0' });
+      again([]);
+      assert.equal(state.getState().inspection, inspection);
+      assert.equal(state.getState().inspectOpenPath, 'ds.color.c0');
+      assert.deepEqual(state.getState().tokensTrail, ['ds', 'ds.color']);
+      assert.equal(looks(), 0);
+    });
+
+    it('takes a token that changed out of it, so no old value stands beside the new one', () => {
+      stage('sync');
+      state.setState({ tokensTrail: ['ds', 'ds.color'], inspectOpenPath: 'ds.color.c0' });
+      again(['ds.color.c0']);
+      receive('TOKEN_GRAPH', graph('#333333'));
+      const { inspection } = state.getState();
+      assert.equal(inspection.checkedAt, at('10:00'));
+      assert.deepEqual(
+        inspection.tokens.map((token: any) => token.path),
+        ['ds.color.c1'],
+      );
+      assert.equal(inspection.counts.drifted, 1);
+      const pane = words(draw('tg-pane-tokens', state.getState()));
+      assert.match(pane, /#333333 not looked/);
+      assert.match(pane, /1 not inspected/);
+      assert.doesNotMatch(pane, /#111111/);
+      assert.match(pane, /bound to not looked/, 'nobody has looked for its variable, so none is said to be missing (R11)');
+    });
+
+    it('a token a whole look has no answer for, a folded part, has no variable, and is not said to be unlooked at', () => {
+      const inspection = stage('sync');
+      state.setState({
+        inspection: { ...inspection, tokens: inspection.tokens.slice(1) },
+        tokensTrail: ['ds', 'ds.color'],
+        inspectOpenPath: 'ds.color.c0',
+        tokenGraph: graph('#333333'),
+      });
+      const none = /bound to no variable to be bound to/;
+      assert.match(words(draw('tg-pane-tokens', state.getState())), none);
+      // One the look did answer for, such as a style's token, has none whatever else has left the picture.
+      state.setState({ inspection: { ...inspection, tokens: inspection.tokens.slice(0, 1), partial: true } });
+      assert.match(words(draw('tg-pane-tokens', state.getState())), none);
+    });
+
+    it('and the Differences filter does not say that nothing differs', () => {
+      stage('sync');
+      const [kept, gone] = lookedAt('10:00', 2).tokens;
+      state.setState({
+        inspection: { ...lookedAt('10:00', 1), tokens: [{ ...kept, state: 'current', modes: [mode(true)] }, gone] },
+        inspectOnlyDifferences: true,
+      });
+      again(['ds.color.c1']);
+      receive('TOKEN_GRAPH', graph('#333333'));
+      const pane = words(draw('tg-pane-tokens', state.getState()));
+      state.setState({ inspectOnlyDifferences: false });
+      assert.match(pane, /Nothing differs among the tokens inspected\./);
+    });
+
+    it('and gives no all-clear for what is no longer in it (R11, R16)', () => {
+      stage('sync');
+      const [kept, gone] = lookedAt('10:00', 2).tokens;
+      state.setState({
+        inspection: { ...lookedAt('10:00', 1), tokens: [{ ...kept, state: 'current', modes: [mode(true)] }, gone] },
+        docCollections: [{ name: 'ds', modes: ['light'], variableCount: 2 }],
+      });
+      receive('DOCUMENT_LOADED', {
+        name: 'ds',
+        tokenCount: 2,
+        modifiers: {},
+        modes: ['light'],
+        collections: [{ name: 'ds', modes: ['light'], variableCount: 2 }],
+        changed: ['ds.color.c1'],
+      });
+      receive('FIGMA_COLLECTIONS', [{ id: '1', name: 'ds', modes: [], variableCount: 2 }]);
+      const html = draw('tg-pane-sync', state.getState());
+      assert.doesNotMatch(words(html), /no drift/);
+      assert.match(html.match(/<table class="tg-table collections">.*?<\/table>/)?.[0] ?? '', /data-state="unread"/);
+      again([]);
+      assert.doesNotMatch(words(draw('tg-pane-sync', state.getState())), /no drift/, 'nor after one more load');
+    });
+
+    it('clears it when nothing in it is left', () => {
+      stage('sync');
+      again(['ds.color.c0', 'ds.color.c1']);
+      assert.equal(state.getState().inspection, null);
+    });
+
+    it('looks again with Tokens in front, and the picture stays until the answer', () => {
+      const inspection = stage('tokens');
+      again([]);
+      assert.equal(looks(), 1);
+      assert.equal(state.getState().inspection, inspection);
+      state.setState({ inspecting: false });
+    });
+  });
+
   it("Sync says its time beside the collections' own", () => {
     const s = loaded({ inspection: lookedAt('10:00', 2), collectionsAt: at('10:05') });
     const time = `looked ${clock(at('10:05'))} · tokens inspected ${clock(at('10:00'))}`;
@@ -694,9 +804,13 @@ describe("a plan's rows and counts say each thing once (R14)", () => {
     }
   });
 
-  it('a style renamed reads as a variable renamed', () => {
-    const [row] = viewOf([{ kind: 'RENAME_STYLE', styleId: 'S:1', name: 'text/body', path: 'text.body' }]).rows;
+  it('a style renamed by hand is one row, as a variable is, with the sentence on it (R4)', () => {
+    const message = 'The style of "ds.text.body" was renamed "Copy" in Figma; it is named "text/body" again.';
+    const view = viewOf([{ kind: 'RENAME_STYLE', styleId: 'S:1', name: 'text/body', path: 'text.body', message }]);
+    assert.equal(view.rows.length, 1);
+    const [row] = view.rows;
     assert.deepEqual([row.kind, row.filter, row.path, row.detail], ['UPDATE', 'update', 'text.body', 'renamed text/body']);
+    assert.deepEqual([row.message, row.problem], [message, 'warn']);
   });
 
   it('a style that could not be deleted has a row of its own, as a variable has', () => {

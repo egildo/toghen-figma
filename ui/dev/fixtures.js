@@ -140,9 +140,13 @@ const CONTEXT_OF_MODE = {
   'light/default/active': 'active',
 };
 
-/** The document as a graph: values per mode of the sum, and the edges. */
-function tokenGraph() {
-  const tokens = T.map(([path, type, home, doc, extra = {}]) => {
+/** The token one scene loads with another value, drifted in the picture before it. */
+const CHANGED = 'color.step.active.bg';
+
+/** The document as a graph: values per mode of the sum, and the edges. `changed`: the values of `CHANGED`, when it has others. */
+function tokenGraph(changed) {
+  const tokens = T.map(([path, type, home, written, extra = {}]) => {
+    const doc = (path === CHANGED && changed) || written;
     const first = Object.values(doc)[0] ?? null;
     const valueByMode = {};
     for (const mode of SUM_MODES) {
@@ -783,6 +787,13 @@ export const scenes = {
     { type: 'RECENTS', payload: recents },
     { type: 'FIGMA_COLLECTIONS', payload: figmaCollections },
   ],
+  // After Correspondence: the picture stays, without the token whose value changed.
+  'Loaded again, a token changed': [
+    { type: 'DOCUMENT_LOADED', payload: { ...documentState, changed: [`${DS}.${CHANGED}`] } },
+    { type: 'TOKEN_GRAPH', payload: tokenGraph({ light: '#7a1fa2', dark: '#c77dff' }) },
+    { type: 'SYNC_STATE', payload: syncWithDocument },
+    { type: 'FIGMA_COLLECTIONS', payload: figmaCollections },
+  ],
   'Token files loaded': [
     { type: 'DOCUMENT_LOADED', payload: tokenFiles() },
     {
@@ -799,6 +810,25 @@ export const scenes = {
     { type: 'TEMPLATES', payload: templates() },
     { type: 'LOCK', payload: lock },
     { type: 'NEEDS', payload: needs() },
+  ],
+  'Style plan, a rename': [
+    {
+      type: 'PLAN_READY',
+      payload: {
+        planType: 'style_sync',
+        operations: [
+          {
+            kind: 'RENAME_STYLE',
+            styleId: 'S:1',
+            name: 'text/body',
+            path: `${DS}.text.body`,
+            message: `The style of "${DS}.text.body" was renamed "Copy" in Figma; it is named "text/body" again.`,
+          },
+          { kind: 'SKIP', reason: 'unchanged', path: `${DS}.text.body`, cause: 'unchanged' },
+        ],
+        summary: { creates: 0, updates: 0, renames: 1, skips: 1 },
+      },
+    },
   ],
   'Relink plan': [{ type: 'PLAN_READY', payload: relinkPlan }],
   'Build plan, breaking': [{ type: 'COMPONENT_RUN', payload: buildPlan }],

@@ -82,7 +82,7 @@ export type SumCell =
   | { kind: 'value'; value: unknown; refused?: string; computed?: true }
   /** `from`: the lookup path lib gave the value for, the token's own, a chain link's, or that of a part a fold took in. `to`: a token, or the link of a chain that holds a rest without its parts. */
   | { kind: 'reference'; to: string; from: string; value?: unknown; refused?: string }
-  /** The next link of a chain: always the same token, so always the same variable type. */
+  /** The next link of a chain, of the same token, or the variable a folded part keeps, of the part's. Always the same variable type. */
   | { kind: 'link'; to: string };
 
 export interface SumVariable {
