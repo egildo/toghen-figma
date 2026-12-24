@@ -165,6 +165,33 @@ FRAME Label {
     assert.ok(order.indexOf('textTruncation') < order.indexOf('maxLines'));
   });
 
+  it('refuses maxLines without textTruncation=ENDING, which Figma drops, in a dry run too, and takes it with it', async () => {
+    const mock = await loaded();
+    const label = (fields: string, when = '') => `component Label
+properties { VARIANT Tone calm loud; }
+guard loud { is (input)Tone loud }
+FRAME Label {
+    TEXT Text characters="Ready" ${fields} {
+        ${when}
+    }
+}
+`;
+    const line = /"Label": TEXT "Text" has maxLines, which Figma drops without textTruncation=ENDING \(line 5\)/;
+    const writes = mock.writes().length;
+    for (const dryRun of [true, false]) {
+      await assert.rejects(runFile(mock, label('maxLines=(literal)2'), { dryRun }), line);
+      await assert.rejects(runFile(mock, label('maxLines="{font.lines}" textTruncation=DISABLED'), { dryRun }), line);
+      await assert.rejects(
+        runFile(mock, label('maxLines=(literal)2 textTruncation=ENDING', 'when loud textTruncation=DISABLED'), { dryRun }),
+        line,
+      );
+    }
+    assert.equal(mock.writes().length, writes);
+    await runFile(mock, label('maxLines=(literal)2 textTruncation=ENDING'));
+    const artboard = 'artboard Board\nFRAME Board {\n    TEXT Note characters="Ready" maxLines=(literal)2\n}\n';
+    await assert.rejects(runFile(mock, artboard, {}, 'board.artboard.kdl'), /TEXT "Note" has maxLines, which Figma drops/);
+  });
+
   it('plans nothing on a second run: the receipts read the bound fields and the written values', async () => {
     const mock = await loaded();
     const first = await runFile(mock, LABEL);

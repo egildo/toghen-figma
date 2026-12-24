@@ -57,7 +57,7 @@ function refuseUnbuilt(desired: Desired, steps: Step[], resolved: Resolved): voi
  * whether it takes a resolved component's key, a local one's included, waits for a measurement in the desktop app. Two
  * layers in one cell of a grid, which FigCraft holds and Figma throws at (typed). A size below 0.01, which Figma throws
  * at too, and FigCraft takes and rounds to two decimals: 0.005 becomes 0.01, and 0.001 becomes 0 (measured 24 December
- * 2026, 0.21.0).
+ * 2026, 0.21.0). `maxLines` on a text that does not end in an ellipsis, which Figma drops with no error (measured §14).
  */
 function refusedInFigma(desired: Desired): string[] {
   const lines: string[] = [];
@@ -79,6 +79,8 @@ function refusedInFigma(desired: Desired): string[] {
       if (size?.kind === 'literal' && (size.value as number) < 0.01)
         say(layer, field, `${what} has ${field}=(literal)${size.value}, and Figma holds no size below 0.01`);
     }
+    if (layer.fields.maxLines !== undefined && (layer.fields.textTruncation as { value?: unknown } | undefined)?.value !== 'ENDING')
+      say(layer, 'maxLines', `${what} has maxLines, which Figma drops without textTruncation=ENDING`);
     const cells = layer.children.map(({ fields }) => fields.grid && { rowSpan: 1, columnSpan: 1, ...(fields.grid as GridPlacement) });
     layer.children.forEach((child, index) => {
       const cell = cells[index];
