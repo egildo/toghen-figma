@@ -30,6 +30,7 @@
  */
 
 import type { Resolver } from '@toghen/lib';
+import type { Operation } from '../../shared/operations.js';
 import type { SyncStatePayload } from '../../shared/protocol.js';
 import { defaultTokenTypeMap, type TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { indexFigmaCollections, type FigmaCollectionIndex } from './figmaCollectionIndex.js';
@@ -115,6 +116,54 @@ function coverageOfToken(token: SumToken, figmaIndex: FigmaCollectionIndex): Cov
   return each.some((coverage) => coverage !== 'none') ? 'partial' : 'none';
 }
 
+/** Whether a collection may be a base collection, under this `--collection` name or another: one mode, `default`. */
+export const looksLikeBase = ({ modes }: { modes: ReadonlyArray<{ name: string }> }): boolean =>
+  modes.length === 1 && modes[0].name === 'default';
+
+/** The document a token is of: the first segment of its lookup path, or nothing where it has only one. */
+export const documentOf = (token: string): string => token.slice(0, Math.max(token.indexOf('.'), 0));
+
+/**
+ * One warning for each other document whose variables or styles a plan takes by their names. `token` is what the
+ * object's stamp names, before the plan writes this document's: so it is said once, and again when the other sync takes
+ * the object back.
+ */
+export function takenFromOthers(noun: string, taken: ReadonlyArray<{ token: string; collection?: string }>, dsName: string): Operation[] {
+  const others = new Map<string, { count: number; collections: Set<string> }>();
+  for (const { token, collection } of taken) {
+    const other = documentOf(token);
+    if (other === '' || other === dsName) continue;
+    const held = others.get(other) ?? { count: 0, collections: new Set() };
+    others.set(other, held);
+    held.count += 1;
+    if (collection !== undefined) held.collections.add(`"${collection}"`);
+  }
+  return [...others].map(([other, { count, collections }]) => {
+    const [were, them, they] = count === 1 ? [`${noun} here was`, 'it', 'it holds'] : [`${noun}s here were`, 'them', 'they hold'];
+    return {
+      kind: 'WARNING',
+      message:
+        `${count} ${were} written by the document "${other}"${collections.size > 0 ? `, in ${[...collections].join(', ')}` : ''}; ` +
+        `this sync takes ${them}, and ${they} this document's values from now on. ` +
+        `If both documents are synced into this file, each run takes ${them} back.`,
+    };
+  });
+}
+
+/** How many variables or styles no token has any more, said on every sync; what lists and removes them, unless this plan does. */
+export function leftOverNote(noun: string, count: number, listed: boolean): Operation[] {
+  if (count === 0) return [];
+  const [are, them] = count === 1 ? [`${noun} is`, 'it'] : [`${noun}s are`, 'them'];
+  return [
+    {
+      kind: 'NOTE',
+      message:
+        `${count} ${are} left over: no token of the document has ${them} any more` +
+        (listed ? '.' : `; --prune lists ${them}, and with --allow-breaking removes ${them}.`),
+    },
+  ];
+}
+
 /**
  * Whose stamps they are: the leading segment of every token they name, each
  * once, in the order first met.
@@ -126,8 +175,8 @@ function coverageOfToken(token: SumToken, figmaIndex: FigmaCollectionIndex): Cov
 function recordNamesOf(tokens: readonly string[]): string[] {
   const names = new Set<string>();
   for (const path of tokens) {
-    const dot = path.indexOf('.');
-    if (dot > 0) names.add(path.slice(0, dot));
+    const document = documentOf(path);
+    if (document !== '') names.add(document);
   }
   return [...names];
 }

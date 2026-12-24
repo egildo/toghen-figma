@@ -33,6 +33,7 @@ import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@tog
 import { buildSum, type Sum } from '../utils/sum.js';
 import { keyIn, loadLock } from '../utils/lockStore.js';
 import { withoutAbandoned } from '../utils/moves.js';
+import { looksLikeBase } from '../utils/syncState.js';
 import type { Lock, LockedLibrary, Overrides } from '../../shared/protocol.js';
 import { styleTargetOf } from '../utils/styleTarget.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
@@ -487,7 +488,8 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   };
 
   // Among the variables of one token's name, the one the sync stamped for it in the collection it lives in, and one
-  // stamped for it in another: written by an earlier sync, before the token moved.
+  // stamped for it in another: written by an earlier sync, before the token moved. Two in base collections are one
+  // token synced under two `--collection` names, and a component run is not told which is the one in use.
   const olderFrom = (path: string, matches: { collection: VariableCollection; variable: Variable }[]): string => {
     const { resolver, conversionMap } = getState();
     if (!resolver || matches.length < 2) return '';
@@ -505,6 +507,8 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       const stamp = getStamp(m.variable);
       return stamp?.is.token === lookup && isOwn(m.variable, stamp);
     };
+    if (matches.filter((m) => stamped(m) && looksLikeBase(m.collection)).length > 1)
+      return '; both were written for this token, one under another --collection name: delete the one you no longer sync into';
     const current = matches.find((m) => stamped(m) && m.collection.name === home);
     const older = matches.find((m) => m !== current && stamped(m));
     return current && older

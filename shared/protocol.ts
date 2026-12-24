@@ -471,14 +471,23 @@ export type Command =
    * modifier no longer has). Left out, they are listed and not carried: the plugin's own screen never sets it.
    * `overwriteDrift` writes the document's value over a mode Figma holds another value for than the last sync wrote,
    * instead of leaving it as a local edit. The screen never sets it either.
+   * `prune` is the command line's `--prune`: `list` adds a `BREAKING` row for each variable no token has any more, and
+   * `remove` answers with those rows and their removals alone, a plan run at the end. Left out, they are counted in a note.
    */
-  | { type: 'PLAN_VARIABLE_SYNC'; payload: { collectionName?: string; allowBreaking?: boolean; overwriteDrift?: boolean } }
+  | {
+      type: 'PLAN_VARIABLE_SYNC';
+      payload: { collectionName?: string; allowBreaking?: boolean; overwriteDrift?: boolean; prune?: 'list' | 'remove' };
+    }
   | { type: 'EXECUTE_VARIABLE_SYNC'; payload: Record<string, never> }
   /**
    * `overwriteDrift` writes the document's value over a style changed in Figma since the last sync wrote it, as for a variable.
    * `pending`, a dry run's: the variables its variable plan would create, which a member then refers to without a warning.
+   * `prune` as for a variable.
    */
-  | { type: 'PLAN_STYLE_SYNC'; payload: { collectionName?: string; overwriteDrift?: boolean; pending?: Pending } }
+  | {
+      type: 'PLAN_STYLE_SYNC';
+      payload: { collectionName?: string; overwriteDrift?: boolean; pending?: Pending; prune?: 'list' | 'remove' };
+    }
   | { type: 'EXECUTE_STYLE_SYNC'; payload: Record<string, never> }
   | { type: 'AUDIT_SELECTION'; payload: { scope: QueryScope } }
   | { type: 'PLAN_SCAFFOLD'; payload: { query: string; scope: QueryScope } }

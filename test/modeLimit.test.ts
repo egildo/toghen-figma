@@ -22,7 +22,8 @@ import { getState, resetState } from '../main/runtimeState.js';
 import { readBlueprint, readComponentFile } from '../shared/components/index.js';
 import { defaultTokenTypeMap } from '../shared/tokenTypeMap.js';
 import type { Operation } from '../shared/operations.js';
-import { createFigmaMock, useFigmaMock } from './support/figmaMock.js';
+import { runOperations } from '../main/engines/batchRunner.js';
+import { createFigmaMock, useFigmaMock, type FigmaMockHandle } from './support/figmaMock.js';
 
 const px = (value: number) => ({ value, unit: 'px' });
 const srgb = (...components: number[]) => ({ colorSpace: 'srgb', components });
@@ -341,6 +342,108 @@ describe('a context taken out of the list, or put in', () => {
       result.operations.filter((op) => op.kind === 'BREAKING' || op.kind === 'ADD_MODE'),
       [],
     );
+  });
+});
+
+describe('one of ten modes replaced by another', () => {
+  useFigmaMock();
+
+  /** `document(14)` with ten contexts for Figma, `c9` or `c10` the last of them. */
+  const ten = (last: 'c9' | 'c10') => new Resolver(document(14, [...names(9), last]));
+  const settled = async (resolver: Resolver) => {
+    const mock = createFigmaMock().install();
+    const summary = await runOperations((await plan(resolver)).operations, { onProgress: () => {} });
+    assert.equal(summary.failed, 0);
+    return mock;
+  };
+  const modes = (mock: FigmaMockHandle) => mock.collection('hue')!.modes.map((mode) => mode.name);
+  const modeSteps = (result: VariablePlan) =>
+    result.operations.flatMap((op) => (op.kind === 'ADD_MODE' || op.kind === 'DELETE_MODE' ? [`${op.kind} ${op.modeName}`] : []));
+
+  it('goes before the new one is added, at the limit, and the run settles it', async () => {
+    const mock = await settled(ten('c9'));
+
+    const result = await plan(ten('c10'), { allowBreaking: true });
+    assert.deepEqual(modeSteps(result), ['DELETE_MODE c9', 'ADD_MODE c10']);
+    assert.deepEqual(
+      result.operations.flatMap((op) => (op.kind === 'BREAKING' ? [op.message] : [])),
+      [
+        'the mode "c9" of collection "hue" is gone: values in it are lost, and a frame or variant pinned to it falls back to "c0"; ' +
+          'it is deleted before "c10" is added, since Figma allows 10 modes',
+      ],
+    );
+
+    const summary = await runOperations(result.operations, { onProgress: () => {} });
+    assert.equal(summary.failed, 0, JSON.stringify(summary.results.filter((each) => each.status === 'failed')));
+    assert.deepEqual(modes(mock), [...names(9), 'c10']);
+    const fill = mock.valueFor('hue', 'swatch/fill', 'c10') as RGBA;
+    assert.equal(fill.r, Math.fround(0.5));
+    assert.deepEqual(modeSteps(await plan(ten('c10'))), []);
+  });
+
+  it('goes first with a variable to create in the same plan', async () => {
+    const mock = await settled(ten('c9'));
+    mock.variable('hue', 'swatch/fill')!.remove();
+
+    const result = await plan(ten('c10'), { allowBreaking: true });
+
+    assert.deepEqual(modeSteps(result), ['DELETE_MODE c9', 'ADD_MODE c10']);
+    assert.equal((await runOperations(result.operations, { onProgress: () => {} })).failed, 0);
+    assert.equal((mock.valueFor('hue', 'swatch/fill', 'c10') as RGBA).r, Math.fround(0.5));
+  });
+
+  it('is only listed without allowBreaking', async () => {
+    await settled(ten('c9'));
+
+    const result = await plan(ten('c10'));
+
+    assert.deepEqual(modeSteps(result), ['ADD_MODE c10']);
+    assert.equal(result.operations.filter((op) => op.kind === 'BREAKING').length, 1);
+  });
+
+  it('stays last under the limit', async () => {
+    await settled(new Resolver(document(14, names(9))));
+
+    const result = await plan(new Resolver(document(14, [...names(8), 'c10'])), { allowBreaking: true });
+
+    assert.deepEqual(modeSteps(result), ['ADD_MODE c10', 'DELETE_MODE c8']);
+    assert.equal(result.operations.at(-1)!.kind, 'DELETE_MODE');
+    assert.ok(result.operations.every((op) => op.kind !== 'BREAKING' || !op.message.includes('deleted before')));
+  });
+
+  it('is finished by the next run when the first stopped after the deletion', async () => {
+    const mock = await settled(ten('c9'));
+    const { operations } = await plan(ten('c10'), { allowBreaking: true });
+    const deletion = operations.findIndex((op) => op.kind === 'DELETE_MODE');
+    await runOperations(operations.slice(0, deletion + 1), { onProgress: () => {} });
+    assert.deepEqual(modes(mock), names(9));
+
+    const next = await plan(ten('c10'));
+
+    assert.deepEqual(modeSteps(next), ['ADD_MODE c10']);
+    assert.ok(!next.operations.some((op) => op.kind === 'BREAKING'));
+    assert.equal((await runOperations(next.operations, { onProgress: () => {} })).failed, 0);
+    assert.deepEqual(modes(mock), [...names(9), 'c10']);
+  });
+
+  it('stops the screen’s own Sync, which cannot allow breaking, before its first write', async () => {
+    const mock = await settled(ten('c9'));
+    resetState();
+    await LOAD_DOCUMENT(oneFile(JSON.stringify(document(14, [...names(9), 'c10']))));
+    await PLAN_VARIABLE_SYNC({});
+    const before = mock.writes().length;
+
+    await EXECUTE_VARIABLE_SYNC();
+
+    const last = mock.calls('ui.postMessage').at(-1)!.args[0] as { type: string; payload: { message: string } };
+    assert.equal(last.type, 'ERROR');
+    assert.equal(
+      last.payload.message,
+      'Nothing was written: "hue" would hold 11 modes, and Figma allows 10. The mode "c9" has to go first, which loses its values: ' +
+        'run toghen-figma with --allow-breaking, or delete the mode in Figma and plan again.',
+    );
+    assert.equal(mock.writes().length, before);
+    assert.deepEqual(modes(mock), [...names(9), 'c9']);
   });
 });
 

@@ -24,6 +24,7 @@ export async function PLAN_VARIABLE_SYNC(payload: PlanVariableSyncCommand['paylo
   const engine = new VariableSyncEngine();
   const { operations } = await engine.buildPlan(state.resolver, collectionName, state.conversionMap, {
     allowBreaking: payload.allowBreaking === true,
+    ...(payload.prune ? { prune: payload.prune } : {}),
     overwriteDrift: payload.overwriteDrift === true,
   });
   operations.push(...danglingSymbolWarnings(operations));

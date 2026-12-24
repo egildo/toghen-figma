@@ -2310,3 +2310,47 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 - **A layer the file moves out of a full slot** in the run that puts another in: FigCraft refuses the new one, since it is made first.
 - **A `set` text that is also a component's name** is still written on every run.
 - **A set with slot limits, in FigCraft 0.20.0**, costs each run one refused batch and a second reading of the file.
+
+## Ruled and built: a renamed style, a full collection, a second document, and what no token has (24 December 2026)
+
+**Status:** done, not released.
+
+**Where it comes from.** The review of 0.2.1 left open questions, and Egildo ruled on them the same day, by number: 36a, 15a, 16a, 17a and 30f. Three faults of the same review are fixed with them.
+
+**Ruled and built:**
+
+- **A style gets its name back, as a variable does** (36a). A `RENAME_STYLE` puts back the name of its token, first in the plan, with a warning that says which name went. `frees` on `CREATE_STYLE` is gone: it was the same step for one case. A name chosen by hand is lost.
+- **A full collection gives up the old mode first** (15a). One context replaced by another in a modifier of ten made Figma refuse the eleventh mode, after everything before it was written. With `--allow-breaking`, and only where the collection would pass ten, the old mode is now deleted before the new one is added. If the run stops in between, the next finishes. The screen never deletes a mode, so it refuses such a plan before its first write and names the mode.
+- **A sync that takes what another document wrote says so** (16a): one warning for each other document, with its name, the count and the collections. Nothing else changes: the two can still take the same variables from each other on every run, in plain sight.
+- **`--prune` covers variables and styles** (17a). Every sync says how many no token has any more. `--prune` lists them, and with `--allow-breaking` removes them at the end of the run, after the components.
+- **The lock entry of `--use` stays when the check stops the run** (30f), and the documents say so. No code changed.
+
+**Breaks:**
+
+- A style renamed by hand in Figma loses that name on the next sync.
+- `sync --prune` used to look at sets and artboards alone. It now lists variables and styles too: a dry run that passed may exit 1, a real run without `--allow-breaking` may stop, and one with it removes them.
+- `variables` takes `--prune`.
+
+**Fixed:**
+
+- **`lock` refuses a FigCraft library whose file is not there**, in a dry run too, before it reaches FigCraft, as `--use` does.
+- **The base collection of another `--collection` name is said to be that.** The plan said that a modifier of that name was gone. A component file that found a token in both was told that the wrong one of the two was the older: it is now told that both were written for the token, and to delete the one no longer synced into.
+- **A run that stops while it opens its files says what was not written**: a target that is the library itself gave the error alone, with nothing of the lock, the library or the file.
+
+**Decided in the build:**
+
+- A token that is in the document and that the plan skips keeps its variable or style, however wrong its value is. So does a style whose token only a context other than the default defines. So does what is in a collection the plan may not write to.
+- A document with no token removes nothing: more often a wrong path than a wish.
+- The rows of a removal say *at the end of the run*, and the removal is a plan of its own. *Not chosen:* to delete within the two plans, which would take a variable from a component the same run is about to bind to another.
+- A real run without `--allow-breaking` asks for the styles' rows before it writes the variables. The style plan comes after them, and its gate would have stopped a run half done.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, on synthetic files, the same in both: two documents taking a variable and a style from each other; a deleted token and a deleted style listed, refused, removed after the component let go of them, and a second run with nothing to say; a style renamed by hand, named back; one mode of ten replaced; a second `--collection` name; `lock` with no file; a target that is its own library.
+
+**Not measured:** Figma itself. There, a style given a name another style holds, a mode deleted and one added at the limit of ten, and what a layer shows when its style or variable is removed, rest on the typings and on the tests' stand-in. Nor was the running FigCraft app.
+
+**Closes**, in the entry *Fixed: the engines, the lock and a sync into FigCraft* of 23 December 2026: under *Noticed, not fixed*, the lines on a style renamed in Figma and on two hand renames in a chain; and its rejection of a `RENAME_STYLE` operation.
+
+**Noticed, not fixed:**
+
+- **A document given another name** leaves its old base collection, and no run mentions it: its stamps carry the old name, as another document's would.
+- **A folded token that is itself refused** leaves the old variables of its parts counted as left over.

@@ -851,8 +851,9 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
     const held = op.kind === 'UPDATE_STYLE' ? listing!.styles.find((style) => style.id === op.styleId) : undefined;
     const translation = translate(op, held);
     if (translation.steps.length === 0) return translation.idOf([]);
-    // A deleted variable's id may be given to the next one made: its entry goes with it.
+    // A deleted variable's or style's id may be given to the next one made: its entry goes with it.
     if (op.kind === 'DELETE_VARIABLE' && record.delete(op.variableId)) changed = true;
+    if (op.kind === 'DELETE_STYLE' && record.delete(op.styleId)) changed = true;
     try {
       return translation.idOf(await inFile(control, pin, labelForOperation(op), translation.steps));
     } finally {

@@ -1,7 +1,7 @@
 import type { Resolver } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { countSkipsByCause, type Operation, type SkipCounts, type StyleBinding, type SyncPlan } from '../../shared/operations.js';
-import { getStamp, type Stamp } from '../components/stamp.js';
+import { getStamp, keepsNoStamp, type Stamp } from '../components/stamp.js';
 import { getIndexedVariableByCollectionAndName, indexFigmaCollections, type IndexedVariable } from '../utils/figmaCollectionIndex.js';
 import { fontStack, numbersEqual } from '../utils/figmaTokenAdapter.js';
 import { chooseFamily, fallbackNote, listFonts, noFamilyReason, weightOf } from '../utils/fontStack.js';
@@ -13,6 +13,7 @@ import { ownerOf, skippedTokens } from '../utils/correspondence.js';
 import { figmaCollectionNameFor, resolveSumModes, snapshotModes, type SnapshotToken } from '../utils/resolverModes.js';
 import { closedBecause, standingOf } from '../utils/standing.js';
 import { buildSum } from '../utils/sum.js';
+import { leftOverNote, takenFromOthers } from '../utils/syncState.js';
 import { referencePath } from '@toghen/lib';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import type { Pending } from '../../shared/components/steps.js';
@@ -27,6 +28,10 @@ export interface StylePlanSummary {
   /** Styles Figma holds something else in than the last sync wrote: a subset of `skips`, as for variables. */
   drifted: number;
   warnings: number;
+  /** Styles a person renamed, given their token's name again. */
+  renames: number;
+  /** Styles no token has any more, listed with `prune`. */
+  breaking: number;
   [key: string]: number | SkipCounts;
 }
 
@@ -35,6 +40,8 @@ export interface StylePlanOptions {
   overwriteDrift?: boolean;
   /** A dry run's: the variables the same run's variable plan would create, counted as there. Only `variables` is read. */
   pending?: Pending;
+  /** The styles no token has any more: counted in a note, listed too, or alone with their removals (`PlanOptions.prune`). */
+  prune?: 'list' | 'remove';
 }
 
 interface IndexedStyle {
@@ -48,6 +55,8 @@ interface StyleIndex {
   /** By kind and the token its stamp names. A copy is not among them. */
   byToken: Record<string, IndexedStyle>;
   byNameAndType: Record<string, IndexedStyle>;
+  /** Every style Toghen wrote, with the token its stamp names. A copy is not among them. */
+  ours: Array<{ style: BaseStyle; styleType: StyleKind; token: string }>;
   /** The copies a person made of a style Toghen wrote, each with the original and the token its stamp names. */
   copies: Array<{ copy: BaseStyle; of: BaseStyle; token: string }>;
 }
@@ -64,15 +73,19 @@ function tokenPathToStyleName(path: string): string {
 async function indexStyles(): Promise<StyleIndex> {
   const byToken: Record<string, IndexedStyle> = {};
   const byNameAndType: Record<string, IndexedStyle> = {};
+  const ours: StyleIndex['ours'] = [];
   const copies: StyleIndex['copies'] = [];
   for (const { style, styleType, stamp, moved, copyOf } of await localStyles()) {
     const indexed: IndexedStyle = { id: style.id, style, ...(stamp ? { stamp } : {}), ...(moved ? { moved } : {}) };
     byNameAndType[keyOf(styleType, style.name)] = indexed;
-    if (stamp?.is.token !== undefined) byToken[keyOf(styleType, stamp.is.token)] = indexed;
+    if (stamp?.is.token !== undefined) {
+      byToken[keyOf(styleType, stamp.is.token)] = indexed;
+      ours.push({ style, styleType, token: stamp.is.token });
+    }
     const token = copyOf ? getStamp(copyOf)?.is.token : undefined;
     if (copyOf && token !== undefined) copies.push({ copy: style, of: copyOf, token });
   }
-  return { byToken, byNameAndType, copies };
+  return { byToken, byNameAndType, ours, copies };
 }
 
 /**
@@ -314,7 +327,8 @@ export class StyleSyncEngine {
    * A style is found by its stamp, and by name only to adopt one, never one that
    * is another token's: an adopted style is written whole, whatever its stamp
    * says, since that receipt is not this token's. A stamped style whose fields Figma reports otherwise than the
-   * receipt was changed in Figma: drift, kept and said unless `overwriteDrift`.
+   * receipt was changed in Figma: drift, kept and said unless `overwriteDrift`. One a person renamed is given its
+   * token's name back before anything is written, drifted or not, as a variable is: a component file finds it by that name.
    */
   async buildPlan(
     resolver: Resolver,
@@ -323,6 +337,8 @@ export class StyleSyncEngine {
     options: StylePlanOptions = {},
   ): Promise<SyncPlan> {
     const operations: Operation[] = [];
+    // Apart, since they all run first: a new style may take a name one of them frees.
+    const renames: Operation[] = [];
 
     // The sum, as the variable plan reads it: the default mode is the defaults of every modifier.
     const resolution = resolveSumModes(resolver);
@@ -387,6 +403,10 @@ export class StyleSyncEngine {
       if (!pathOfName.has(name)) pathOfName.set(name, path);
     }
 
+    /** The styles the plan takes by their names, and those of them it writes, by the token their stamps name until then. */
+    const adopted = new Set<string>();
+    const taken: { token: string }[] = [];
+
     for (const [path, token] of snapshot.pathToToken) {
       const route = conversionMap[token.type];
       if (!route || route.target === 'skip') {
@@ -426,6 +446,28 @@ export class StyleSyncEngine {
         });
         continue;
       }
+
+      const stamped = styleIndex.byToken[keyOf(route.styleType, path)];
+      if (stamped && stamped.style.name !== styleName) {
+        renames.push({ kind: 'RENAME_STYLE', styleId: stamped.id, name: styleName, path });
+        operations.push({
+          kind: 'WARNING',
+          message: `The style of "${path}" was renamed "${stamped.style.name}" in Figma; it is named "${styleName}" again.`,
+          path,
+        });
+      }
+
+      const named = styleIndex.byNameAndType[keyOf(route.styleType, styleName)];
+      // The style of another token of the document, renamed in Figma to this one's name, is still that token's, and is
+      // named back first: this one gets its own.
+      const owner = named?.stamp?.is.token;
+      const owned =
+        owner !== undefined &&
+        styleIndex.byToken[keyOf(route.styleType, owner)] === named &&
+        pathOfName.get(keyOf(route.styleType, tokenPathToStyleName(owner))) === owner;
+      const found = stamped ?? (owned ? undefined : named);
+      const styleId = found?.id;
+      if (found && !stamped) adopted.add(found.id);
 
       // References nested inside a composite value — a typography token's
       // fontFamily, a shadow's colour — are already expanded: @toghen/lib owns
@@ -471,7 +513,7 @@ export class StyleSyncEngine {
           props.fontFamily = choice.family;
           // The first family's spelling of the weight is not known here: the style's own is taken where it is that
           // weight, or the Regular a family without one gets.
-          const held = (styleIndex.byToken[keyOf('TEXT', path)]?.style as TextStyle | undefined)?.fontName.style;
+          const held = (stamped?.style as TextStyle | undefined)?.fontName.style;
           if (weight !== undefined && held !== undefined && (held === 'Regular' || weightOf(held) === weight)) asked.fontStyle = held;
           operations.push({ kind: 'WARNING', message: fallbackNote(path, choice), path });
         }
@@ -492,16 +534,6 @@ export class StyleSyncEngine {
         ({ field }) => !(fellBack && field === 'fontFamily') && !(faceless && weightNamesFace && field === 'fontWeight'),
       );
 
-      const stamped = styleIndex.byToken[keyOf(route.styleType, path)];
-      const named = styleIndex.byNameAndType[keyOf(route.styleType, styleName)];
-      // The style of another token of the document, renamed in Figma to this one's name, is still that token's: this one gets its own.
-      const owner = named?.stamp?.is.token;
-      const owned =
-        owner !== undefined &&
-        styleIndex.byToken[keyOf(route.styleType, owner)] === named &&
-        pathOfName.get(keyOf(route.styleType, tokenPathToStyleName(owner))) === owner;
-      const found = stamped ?? (owned ? undefined : named);
-      const styleId = found?.id;
       if (stamped) {
         const reported = reportOf(stamped.style);
         const edited = editedFields(stamped.style, stamped.stamp?.receipt ?? {});
@@ -532,6 +564,8 @@ export class StyleSyncEngine {
       }
 
       if (styleId) {
+        const other = stamped ? undefined : found.stamp?.is.token;
+        if (other !== undefined) taken.push({ token: other });
         operations.push({
           kind: 'UPDATE_STYLE',
           styleId,
@@ -541,19 +575,10 @@ export class StyleSyncEngine {
           changes: changedFields(reportOf(found.style), wantedOf(route.styleType, props, written, reportOf(found.style))),
         });
       } else {
-        // Two styles of one name are ambiguous to a component file, so the other one takes its own name back first.
-        const frees = owned ? { styleId: named.id, name: tokenPathToStyleName(owner) } : undefined;
-        if (frees)
-          operations.push({
-            kind: 'WARNING',
-            message: `The style of "${owner}" was renamed "${styleName}" in Figma, the name of the style of "${path}", so it is named "${frees.name}" again.`,
-            path: owner,
-          });
         operations.push({
           kind: 'CREATE_STYLE',
           styleType: route.styleType,
           name: styleName,
-          ...(frees ? { frees } : {}),
           props,
           tokenPath: path,
           ...(written.length > 0 ? { bindings: written } : {}),
@@ -574,7 +599,41 @@ export class StyleSyncEngine {
         });
     }
 
-    return { operations };
+    // As a variable is left over (`variableSyncEngine.ts`): no token of the default mode has a style of this kind. One whose
+    // token only another context defines is not: the token is there. A document with no token says nothing: a mistake, more often than a wish.
+    const isStyleOf = (token: string, styleType: StyleKind): boolean => {
+      const held = snapshot.pathToToken.get(token);
+      return held ? conversionMap[held.type]?.styleType === styleType : sum.tokenByPath.has(token);
+    };
+    const left =
+      sum.tokens.length === 0
+        ? []
+        : styleIndex.ours.filter(
+            ({ style, styleType, token }) => token.startsWith(document) && !adopted.has(style.id) && !isStyleOf(token, styleType),
+          );
+    const removals = flatMap(left, ({ style, styleType, token }): Operation[] => {
+      const copies = styleIndex.copies.filter(({ of }) => of.id === style.id).map(({ copy }) => copy);
+      return [
+        {
+          kind: 'BREAKING',
+          message: `The ${styleType.toLowerCase()} style "${style.name}" has no token any more; it is removed at the end of the run${copies.length > 0 ? `; ${keepsNoStamp(copies)}` : ''}.`,
+        },
+        {
+          kind: 'DELETE_STYLE',
+          styleId: style.id,
+          styleName: style.name,
+          tokenPath: token,
+          ...(copies.length > 0 ? { strip: copies.map((copy) => copy.id) } : {}),
+        },
+      ];
+    });
+    if (options.prune === 'remove') return { operations: removals };
+
+    operations.push(...takenFromOthers('style', taken, sum.dsName));
+    operations.push(...leftOverNote('style', left.length, options.prune === 'list'));
+    if (options.prune === 'list') operations.push(...removals.filter((op) => op.kind === 'BREAKING'));
+
+    return { operations: [...renames, ...operations] };
   }
 
   summarizePlan(operations: Operation[]): StylePlanSummary {
@@ -586,6 +645,8 @@ export class StyleSyncEngine {
       skipsByCause: countSkipsByCause(operations),
       drifted: operations.filter((op) => op.kind === 'SKIP' && op.reason === 'drifted').length,
       warnings: operations.filter((op) => op.kind === 'WARNING').length,
+      renames: operations.filter((op) => op.kind === 'RENAME_STYLE').length,
+      breaking: operations.filter((op) => op.kind === 'BREAKING').length,
     };
   }
 }

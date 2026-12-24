@@ -129,6 +129,7 @@ const PARAMETERS: Record<string, string[]> = {
   'variable.setMode': ['ids', 'collection', 'mode'],
   'style.create': ['type', 'name', 'from', 'description', 'value'],
   'style.update': ['style', 'name', 'description', 'value', 'from'],
+  'style.delete': ['style'],
   'style.bind': ['style', 'field', 'variable'],
   'style.apply': ['ids', 'style', 'target', 'start', 'end'],
   'page.list': [],
@@ -952,6 +953,9 @@ export async function startFakeFigcraft(
         // Measured on 0.20.0 and 0.21.0: a name alone leaves the value. Two styles may share a name.
         if (params.name !== undefined) style(params.style).name = params.name;
         if (params.value !== undefined) style(params.style).value = params.value;
+        return { ok: true };
+      case 'style.delete':
+        f.styles = f.styles.filter((s) => s.id !== style(params.style).id);
         return { ok: true };
       case 'style.bind': {
         const s = style(params.style);

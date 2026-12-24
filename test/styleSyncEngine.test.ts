@@ -296,18 +296,42 @@ describe('StyleSyncEngine — the stamp on a style', () => {
     );
   });
 
-  it('finds a style renamed in Figma by its stamp, and writes it in place', async () => {
+  it('gives a style renamed in Figma its name back, before anything else, with one line', async () => {
     const mock = await synced();
     const style = heading(mock);
     style.name = 'Headings/Main';
 
-    const operations = forHeading((await plan()).operations);
-
+    const { operations } = await plan();
+    assert.deepEqual(operations[0], { kind: 'RENAME_STYLE', styleId: style.id, name: 'text/heading', path: HEADING });
     assert.deepEqual(
-      operations.map((op) => op.kind === 'SKIP' && op.reason),
-      ['unchanged'],
+      forHeading(operations).flatMap((op) => (op.kind === 'WARNING' ? [op.message] : op.kind === 'SKIP' ? [op.reason] : [])),
+      ['The style of "Demo.text.heading" was renamed "Headings/Main" in Figma; it is named "text/heading" again.', 'unchanged'],
       'its fields are still what was written',
     );
+    assert.equal(new StyleSyncEngine().summarizePlan(operations).renames, 1);
+
+    assert.equal((await runOperations(operations, { onProgress: () => {} })).failed, 0);
+    assert.equal(style.name, 'text/heading');
+    assert.deepEqual(
+      forHeading((await plan()).operations).map((op) => op.kind === 'SKIP' && op.reason),
+      ['unchanged'],
+      'and the next run is quiet',
+    );
+  });
+
+  it('gives a style renamed and edited in Figma its name back, and keeps the edit', async () => {
+    const mock = await synced();
+    const style = heading(mock);
+    style.name = 'Headings/Main';
+    style.fontSize = 40;
+
+    const { operations } = await plan();
+    assert.deepEqual(
+      forHeading(operations).map((op) => (op.kind === 'SKIP' ? op.reason : op.kind)),
+      ['RENAME_STYLE', 'WARNING', 'drifted'],
+    );
+    await runOperations(operations, { onProgress: () => {} });
+    assert.deepEqual([style.name, style.fontSize], ['text/heading', 40]);
   });
 
   it('reports a style edited in Figma as drifted, and writes over it only with --overwrite-drift', async () => {
@@ -403,12 +427,7 @@ describe('StyleSyncEngine — a name another token’s style or variable holds',
 
       assert.deepEqual(
         operations.flatMap((op) => (op.kind === 'WARNING' ? [[op.path, op.message]] : [])),
-        [
-          [
-            'Demo.fx.low',
-            'The style of "Demo.fx.low" was renamed "fx/high" in Figma, the name of the style of "Demo.fx.high", so it is named "fx/low" again.',
-          ],
-        ],
+        [['Demo.fx.low', 'The style of "Demo.fx.low" was renamed "fx/high" in Figma; it is named "fx/low" again.']],
       );
       assert.equal(style.name, 'fx/low');
       assert.deepEqual(
@@ -423,6 +442,35 @@ describe('StyleSyncEngine — a name another token’s style or variable holds',
         ['unchanged', 'unchanged'],
       );
     }
+  });
+
+  it('gives two styles whose names a person exchanged their own back', async () => {
+    const tokens = { fx: { low: shadow(px(2)), high: shadow(px(8)) } };
+    const mock = createFigmaMock().install();
+    await sync(tokens);
+    const [low, high] = mock.styles('EFFECT');
+    [low.name, high.name] = [high.name, low.name];
+
+    const operations = await sync(tokens);
+
+    assert.deepEqual(
+      operations.map((op) => op.kind),
+      ['RENAME_STYLE', 'RENAME_STYLE', 'WARNING', 'SKIP', 'WARNING', 'SKIP'],
+    );
+    assert.deepEqual([low.name, high.name], ['fx/low', 'fx/high']);
+  });
+
+  it('gives a style its name back though it cannot be built', async () => {
+    const mock = createFigmaMock().install();
+    await sync({ fx: { low: shadow(px(2)) } });
+    const style = mock.styles('EFFECT')[0];
+    style.name = 'Lows';
+
+    const { $type, $value } = shadow(px(2));
+    const operations = await sync({ fx: { low: { $type, $value: { ...$value, color: 'currentColor' } } } });
+
+    assert.equal(style.name, 'fx/low');
+    assert.ok(operations.some((op) => op.kind === 'SKIP' && op.cause === 'cannot-build'));
   });
 
   it('still adopts one whose token is gone', async () => {
