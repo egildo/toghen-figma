@@ -1067,11 +1067,15 @@ export async function startFakeFigcraft(
               .join(', ');
           }
           const name = params.newName ?? params.name;
+          const last = definitions[name]?.default;
           if (params.default !== undefined && definitions[name]) definitions[name].default = params.default;
-          // The instances wired to it take the new component at once (measured 23 December 2026, 0.20.0 and 0.21.0).
-          if (params.default !== undefined && definitions[name]?.type === 'instanceSwap')
+          // The instances wired to it take the new component at once (measured 23 December 2026, 0.20.0 and 0.21.0), but
+          // for one that shows another than the last default, or one whose component is gone (measured 24 December 2026).
+          const shown = allLayers(f).find((held) => held.node.id === last)?.node;
+          if (params.default !== undefined && definitions[name]?.type === 'instanceSwap' && shown)
             for (const { node } of walk(member.children ?? []))
-              if (node.propertyReferences?.mainComponent === name) showComponent(f, node, usualOf(layer(f, params.default)));
+              if (node.propertyReferences?.mainComponent === name && node.mainComponent === usualOf(shown).id)
+                showComponent(f, node, usualOf(layer(f, params.default)));
           if (params.default !== undefined && definitions[name]?.type === 'text')
             for (const { node } of walk(member.children ?? []))
               if (node.propertyReferences?.characters === name) setProps(node, { characters: params.default });

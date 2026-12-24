@@ -2205,3 +2205,17 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 
 - **The conventions audit** still takes the first variable of a name it finds, one left in an abandoned collection included.
 - **A stroke style that is a keyword** (`dashed`) on `dashPattern` passes the check, and the run refuses it.
+
+## Fixed: what 0.2.0 left wrong in component runs and the command line (24 December 2026)
+
+**Status:** done, in 0.2.1.
+
+**Where it comes from.** The same patch round, on component and artboard runs, FigCraft and the command line. Each fault was reproduced with a file of its own before it was fixed.
+
+**Fixed:**
+
+- **An instance that takes its component from a property is relinked when that component is deleted and built again.** It reports the property whatever it shows, so nothing had changed for the run, and the instance kept a component that was gone, with `--overwrite-drift` too. The run now swaps it to the property's default, as it did one whose component the file names, in both targets. A file left so by an earlier run is put right by the next.
+
+**What the build found.**
+
+- Measured headless with `figcraft-cli` 0.20.0 and 0.21.0: `component.editProperty` with a new default moves the instances that show the old one, and none whose component is gone, nor one in a set that shows a third component.

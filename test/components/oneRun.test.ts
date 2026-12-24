@@ -810,6 +810,50 @@ describe('an instance that takes another component', () => {
     });
 });
 
+describe('an instance whose component someone deleted and a run makes again', () => {
+  useFigmaMock();
+  const DOT = 'component Dot\nproperties {\n    VARIANT Size small large\n}\nFRAME Dot width=(literal)8\n';
+  for (const [how, properties, layer] of [
+    ['its own', '', '    INSTANCE Mark component=Dot'],
+    ['a property', '    INSTANCE_SWAP Icon default=Dot\n', '    INSTANCE Mark component=(property)Icon opacity=(literal)0.5'],
+  ]) {
+    it(`takes the new one in one run, in Figma: ${how}`, async () => {
+      const mock = createFigmaMock().install();
+      const dot = await runFile(mock, DOT);
+      const { setId } = await write(mock, 'set', layer, properties);
+      (mock.node(dot.setId!) as Node).remove();
+      const again = await runFile(mock, DOT);
+      const report = await write(mock, 'set', layer, properties);
+      assert.deepEqual(report.notes, []);
+      const mark = byAddress(rootOf(mock, 'set', setId!)).get('Mark') as Node;
+      assert.equal((await mark.getMainComponentAsync()).parent.id, again.setId);
+      assert.equal(mark.componentPropertyReferences?.mainComponent !== undefined, how === 'a property', 'wired as it was');
+      assert.deepEqual(planned(await write(mock, 'set', layer, properties)), []);
+    });
+
+    it(`takes the new one in one run, in FigCraft: ${how}`, async () => {
+      const fake = await startFakeFigcraft();
+      try {
+        const files = { 'dot.component.kdl': DOT, 'card.component.kdl': card('set', layer, properties) };
+        await sendFiles(fake, files);
+        const shapes = fake.tabs[0].pages[0].children!;
+        shapes.splice(
+          shapes.findIndex((node) => node.name === 'Dot'),
+          1,
+        );
+        assert.doesNotMatch(await sendFiles(fake, files), /changed in Figma/);
+        const dot = shapes.find((node) => node.name === 'Dot')!;
+        const mark = heldRoot(fake).children![0];
+        assert.equal(mark.mainComponent, dot.children![0].id);
+        assert.equal(mark.propertyReferences?.mainComponent, how === 'a property' ? 'Icon' : undefined, 'wired as it was');
+        assert.match(await sendFiles(fake, files), /Card: 0 steps/);
+      } finally {
+        await fake.close();
+      }
+    });
+  }
+});
+
 // FigCraft turns a layer about its middle, and a text that hugs grows from the side it is aligned to (measured 23 December
 // 2026, 0.20.0 and 0.21.0).
 describe('a layer placed by its x and y that is turned, or whose words change', () => {

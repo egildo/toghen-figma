@@ -56,10 +56,13 @@ async function receiptAndReported(
   const own = await read(fields.includes('component') ? fields : [...fields, 'component']);
   const component = await node.getMainComponentAsync();
   const shown = component?.parent?.type === 'COMPONENT_SET' ? component.parent : component;
-  // Its component is gone, and with it the variant it showed: neither was changed by hand.
-  if (!shown) {
+  const wired = node.componentPropertyReferences?.mainComponent !== undefined;
+  // Its component is gone, and with it the variant it showed: neither was changed by hand. One that takes its component
+  // from a property reports the property whatever it shows. Documented: Figma may still answer with a deleted component,
+  // which has no parent.
+  if (!shown || (wired && !shown.remote && !shown.parent)) {
     const lost = Object.keys(own.receipt).filter(
-      (field) => (field === 'component' || field.startsWith('set ')) && own.reported[field] !== own.receipt[field],
+      (field) => field === 'component' || (field.startsWith('set ') && own.reported[field] !== own.receipt[field]),
     );
     return { ...own, orphaned: [...(own.orphaned ?? []), ...lost] };
   }

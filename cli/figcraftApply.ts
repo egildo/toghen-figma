@@ -1286,9 +1286,13 @@ export function figcraftWriter(to: Target) {
           const only = figcraftResets(layer, withResets(layer, fields, kept), kept);
           const id = Number(step.nodeId);
           unwire(batch, id, layer, reportedBy(held), only);
-          if (step.kind === 'SWAP_COMPONENT') {
-            const variant = await variantFor(componentOf(build, layer), held as InstanceNode, layer, [...only]);
-            batch.add('instance.swap', { ids: [id], component: Number(variant.id) });
+          // One that takes its component from a property shows the property's default, and `component.editProperty` moves none
+          // whose component is gone (measured 24 December 2026, 0.20.0 and 0.21.0).
+          if (only.has('component')) {
+            const instance = held as InstanceNode;
+            const variant = await variantFor(componentOf(build, layer), instance, layer, [...only]);
+            if (step.kind === 'SWAP_COMPONENT' || (await instance.getMainComponentAsync())?.id !== variant.id)
+              batch.add('instance.swap', { ids: [id], component: Number(variant.id) });
           }
           // Its properties, then its fields: those a variant switch may undo are among them (`withResets`).
           instanceCommands(batch, build, id, layer, only, reportedBy(held));

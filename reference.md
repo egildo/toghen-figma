@@ -1503,7 +1503,7 @@ The set is never deleted and rebuilt: that would change its key and break every 
 | a stamped layer of the same kind | it has the layer | re-parented or re-ordered if the file moved it, given the file's address as its name, and each declared field compared twice with its receipt, below |
 | a field in a layer's receipt | Figma reports something else, and what the file's value would report | agreement: nothing written or noted, the receipt taken again (`restamp`) |
 | | Figma reports something else, and a variable the stamp's `bound` lists for it is gone, or its id names a variable of another name | its binding went with the variable, which the sync removed: written, not drift (`orphanedOf`). A stamp written before `bound` was recorded has none, so such a field stays drift until `overwriteDrift` |
-| | an instance's component is gone, and Figma reports another `component` or `set <Property>` | they went with the component: written, not drift |
+| | an instance's component is gone, and the field is its `component`, named or taken from a property, or a `set <Property>` Figma reports another value of | they went with the component: written, not drift. One that takes its component from a property is swapped to that property's default |
 | | Figma reports something else | drift, edited by hand since Toghen wrote it: kept, and noted (`LEAVE`, `drift`) until someone settles it; with `overwriteDrift` the file's value is written over it, said as an `OVERWRITE` warning |
 | | the file's value would report something else | the file moved: written |
 | | both match | skipped |

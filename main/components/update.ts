@@ -17,6 +17,7 @@ import {
   artboardBuild,
   buildChildren,
   cellsOf,
+  componentOf,
   createNode,
   defaultOf,
   editProperties,
@@ -335,12 +336,7 @@ export async function variantFor(
 
 /** An instance whose component the locator now answers with another (the file named another, or the lock another key) is swapped to it. */
 async function swapComponent(build: Build, instance: InstanceNode, layer: Layer, writes: readonly string[]): Promise<void> {
-  const value = layer.fields.component as Value | undefined;
-  if (!value || value.kind === 'property') return;
-  const main =
-    value.kind === 'key'
-      ? build.resolved.component({ key: value.key })
-      : build.resolved.component({ name: String((value as { value: string }).value) });
+  const main = componentOf(build, layer.fields.component as Value | undefined, layer.address);
   const wanted = await variantFor(main, instance, layer, writes);
   const current = await instance.getMainComponentAsync();
   if (current?.id !== wanted.id) instance.swapComponent(wanted);
@@ -518,6 +514,8 @@ async function applyLayerStep(step: Step, context: LayerContext): Promise<boolea
       const only = withResets(step.layer, step.fields, step.kept);
       // Its receipt follows once the run's writes are done, or once one fails: one the file stopped declaring was reported and leaves it.
       await rewrite(b, { node: node as SceneNode, layer: step.layer, fields: [...only, ...(step.restamp ?? [])] }, step.kept, async () => {
+        // One that takes its component from a property shows the property's default, which moves none whose component is gone.
+        if (only.has('component')) await swapComponent(b, node as InstanceNode, step.layer, [...only]);
         await settle(b, node as SceneNode, step.layer, layers, only);
         await applyFields(b, node as SceneNode, step.layer, root, only, step.kept);
       });
