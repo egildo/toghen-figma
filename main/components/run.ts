@@ -99,6 +99,12 @@ function refusedInFigma(desired: Desired): string[] {
   return [...new Set(lines)];
 }
 
+/** Stops a real run whose plan holds a step it refuses. A dry run says it (`describe`). */
+function stopOnRefusal(name: string, steps: Step[]): void {
+  const lines = steps.filter(refusal).map((step) => step.message);
+  if (lines.length > 0) throw new ComponentRunError(`will not build "${name}": nothing was written`, lines);
+}
+
 /** What a plan says about what it leaves alone, what it overwrites and what it breaks, for the report. */
 function describe(steps: Step[]): Pick<Report, 'notes' | 'breaking' | 'warnings' | 'drifted'> {
   const notes: string[] = [];
@@ -262,13 +268,7 @@ export async function run(desired: Desired, options: RunOptions = {}): Promise<R
     return report;
   }
 
-  const refused = steps.filter(refusal);
-  if (refused.length > 0) {
-    throw new ComponentRunError(
-      `will not build "${desired.component.name}": nothing was written`,
-      refused.map((step) => step.message),
-    );
-  }
+  stopOnRefusal(desired.component.name, steps);
 
   // Breaking steps are advisory in a dry run and a gate in a real one: only someone who read them and said so takes them.
   if (report.breaking.length > 0 && !options.allowBreaking) {
@@ -304,7 +304,7 @@ export async function run(desired: Desired, options: RunOptions = {}): Promise<R
 /**
  * An artboard: snapshot its frame by stamp, plan the difference, and apply it.
  *
- * The gate is the set's: a layer the file stopped producing is removed, which is a breaking step, so a real run
+ * The gates are the set's: a layer the file stopped producing is removed, which is a breaking step, so a real run
  * that has one stops before its first write unless it was told to take it. A layer without our stamp is never touched.
  */
 async function runArtboard(
@@ -335,6 +335,7 @@ async function runArtboard(
     return report;
   }
 
+  stopOnRefusal(member.name, steps);
   if (report.breaking.length > 0 && !options.allowBreaking) {
     throw new ComponentRunError(
       `will not change "${member.name}": ${report.breaking.length} step${report.breaking.length === 1 ? '' : 's'} would remove layers, and nothing was written; pass --allow-breaking to take ${report.breaking.length === 1 ? 'it' : 'them'}`,

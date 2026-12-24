@@ -163,6 +163,11 @@ export async function stampedTree(root: SceneNode & ChildrenMixin, slots: boolea
     }));
 }
 
+const layoutOf = (node: FrameNode): NonNullable<LayerSnapshot['layout']> => {
+  const grid = node.layoutMode === 'GRID';
+  return { mode: node.layoutMode, rows: grid ? node.gridRowSizes.length : 0, columns: grid ? node.gridColumnSizes.length : 0 };
+};
+
 /**
  * A member, or an artboard's frame, as plain data: its layers by the address in their stamps, with their receipts, the
  * copies a person made of them, and the nodes in it that carry no stamp. The root is the node itself: one node is the
@@ -189,6 +194,7 @@ async function snapshotTree(root: ComponentNode | FrameNode, name: string, slots
         kind: entry.kind,
         index: entry.index,
         ...(await receiptAndReported(node, entry.stamp, libraryOf)),
+        ...(entry.kind === 'FRAME' || entry.kind === 'SLOT' ? { layout: layoutOf(node as FrameNode) } : {}),
         ...parent,
         ...(entry.moved ? { moved: true } : {}),
       });
