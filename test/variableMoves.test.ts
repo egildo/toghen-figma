@@ -376,6 +376,13 @@ describe('a collection the document no longer names', () => {
 
       await LOAD_DOCUMENT(oneFile(after));
       await PLAN_VARIABLE_SYNC({});
+      assert.deepEqual(
+        plan().flatMap((op) => (op.kind === 'WARNING' ? [op.message] : [])),
+        [
+          `Collection "${left}" holds variables this document wrote, but nothing in the document is named "${left}" any more ` +
+            `(a modifier or a folded part axis of that name is gone). It is left alone.`,
+        ],
+      );
       const pending = pendingNames(
         plan(),
         mock.collections().map((c) => ({ id: c.id, name: c.name })),

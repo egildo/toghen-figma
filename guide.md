@@ -710,7 +710,7 @@ After, the `VARIANT State (modifier)"state"` line goes. The axes come from the p
   `VARIANT "State" takes its values from the modifier "state", which the design system does not have`
 - **The `state` collection is reconciled, not left alone.** The folded axis makes a collection named `state`, so the plan matches the collection in the file by that name and updates it. Its modes are `rest` and the part keys the file uses. A mode the new layout no longer has is a breaking step, deleted only with `--allow-breaking`. Variables are matched by name within the collection. No collection is deleted, and no variable but one whose token now lives in another collection (see [A token that moves or goes](#a-token-that-moves-or-goes)). This is read from the code: no test covers it, and it has not been run in a real file.
 - **Without a collection of that name, the old one stays.** If the file lays the component out with `layout=parts`, no collection named `state` is made. A collection that the earlier sync wrote, and that no collection of the document is named for, is left alone, and the plan says so:
-  `Collection "state" holds variables this document wrote, but nothing in the document is named "state" any more (a modifier of that name is gone). It is left alone.`
+  `Collection "state" holds variables this document wrote, but nothing in the document is named "state" any more (a modifier or a folded part axis of that name is gone). It is left alone.`
 - **The component changes too.** The `State` property is removed, and the members named by it go with it. Both are breaking: a real run lists them and does not build the set, unless you pass `--allow-breaking`. Figma keeps an instance pointing at a removed member, so someone must swap it.
 
 ---

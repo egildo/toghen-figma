@@ -218,7 +218,7 @@ export class VariableSyncEngine {
     }
 
     // A collection holding variables stamped for this document's tokens, which no collection of the sum is named for
-    // any more: its modifier is gone. Removing a whole collection is not designed, so it is left alone.
+    // any more: its modifier, or the last part of its axis, is gone. Removing a whole collection is not designed, so it is left alone.
     const named = new Set(sum.collections.map((collection) => collection.name));
     const vanished = new Set<string>();
     for (const [token, stamped] of Object.entries(figmaIndex.variablesByToken)) {
@@ -233,7 +233,7 @@ export class VariableSyncEngine {
         kind: 'WARNING',
         message:
           `Collection "${name}" holds variables this document wrote, but nothing in the document is named ` +
-          `"${name}" any more (a modifier of that name is gone). It is left alone.`,
+          `"${name}" any more (a modifier or a folded part axis of that name is gone). It is left alone.`,
       });
     }
 

@@ -2191,3 +2191,4 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Fixed:**
 
 - **A modifier, or the last part of an axis, can be taken out of a file already built.** Its collection is left on purpose, and each component file that names a token that lived there then stopped with *is ambiguous*, on every run. The lookup, and Apply's, now pass over what the sync wrote in a collection the document no longer has, where the token has its own variable. Two collections that both count are refused as before, a person's among them.
+- **The warning for a collection left behind says that a part axis may be what is gone.** It named a modifier in every case: `(a modifier or a folded part axis of that name is gone)`. Nothing in the file tells the two apart.
