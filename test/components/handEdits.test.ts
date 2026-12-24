@@ -630,6 +630,22 @@ FRAME Card layoutMode=VERTICAL {
       });
   }
 
+  it('is kept, and an instance in it that takes another value stays where the layout has it', async () => {
+    const fake = await startFakeFigcraft();
+    const files = (label: string) => ({
+      'badge.component.kdl':
+        'component Badge\nproperties {\n    TEXT Label default=One\n}\nFRAME Badge {\n    TEXT Text characters=(property)Label\n}\n',
+      'card.component.kdl': `component Card\nFRAME Card layoutMode=NONE {\n    INSTANCE A component=Badge x=(literal)0 y=(literal)0 {\n        set Label=${label}\n    }\n}\n`,
+    });
+    try {
+      await sendFiles(fake, files('Two'));
+      fake.tabs[0].pages[0].children!.find((node) => node.name === 'Card')!.children![0].layout = { mode: 'horizontal' };
+      assert.match(await sendFiles(fake, files('Three')), /Card: 2 steps · 0 created · 1 updated · 0 deleted · 1 drifted/);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('stops the run in FigCraft, which would leave the layer in no cell and write it again each time', async () => {
     const fake = await startFakeFigcraft();
     try {

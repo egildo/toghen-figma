@@ -201,7 +201,9 @@ function textsOf(resolved: Resolved, component: Value | undefined): string[] {
   const ref: ComponentRef = component.kind === 'key' ? { key: component.key } : { name: String((component as { value: unknown }).value) };
   try {
     const definitions = definitionsOf(resolved.component(ref));
-    return Object.keys(definitions).flatMap((key) => (definitions[key].type === 'TEXT' ? [nameOf(key)] : []));
+    return Object.keys(definitions)
+      .filter((key) => definitions[key].type === 'TEXT')
+      .map(nameOf);
   } catch (_notFound) {
     return [];
   }

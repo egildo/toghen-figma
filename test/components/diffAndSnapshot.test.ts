@@ -90,8 +90,8 @@ FRAME Card layoutMode=VERTICAL paddingLeft=(literal)8 {
     return { set: { id: '9', definitions: [], properties: [], members: [member], unstamped: [] }, foreign: [] };
   };
   /** The file's values as the receipts have them, but for one field that moved in the file. */
-  const patches = (snapshot: Snapshot, moved = ''): string[] =>
-    diff(members, component, snapshot, {
+  const patches = (snapshot: Snapshot, moved = '', of = component): string[] =>
+    diff(members, of, snapshot, {
       expected: (layer) =>
         Object.fromEntries(fieldNames(layer).map((field) => [field, `${layer.address} ${field}${field === moved ? ' new' : ''}`])),
     }).flatMap((step) => (step.kind === 'PATCH_LAYER' ? [`${step.layer.address}: ${step.fields.join(' ')}`] : []));
@@ -99,6 +99,15 @@ FRAME Card layoutMode=VERTICAL paddingLeft=(literal)8 {
   it('is written again after the member’s other steps, parents first, and not where nothing is written', () => {
     assert.deepEqual(patches(held()), []);
     assert.deepEqual(patches(held(), 'paddingLeft'), ['Card: paddingLeft', 'Badge: width x y', 'Dot: width x']);
+  });
+
+  it('is written again after a new default, which a layer of the component may grow with', () => {
+    const snapshot = held();
+    snapshot.set!.properties = ['Label'];
+    snapshot.set!.definitions = [{ key: 'Label#1:0', name: 'Label', type: 'TEXT', defaultValue: 'Old' }];
+    const label = (text: string): typeof component => ({ ...component, properties: [{ type: 'TEXT', name: 'Label', default: text }] });
+    assert.deepEqual(patches(snapshot, '', label('Old')), []);
+    assert.deepEqual(patches(snapshot, '', label('New')), ['Badge: width x y', 'Dot: width x']);
   });
 
   it('has both its sizes and both its places written again where it is turned: one follows the other', () => {

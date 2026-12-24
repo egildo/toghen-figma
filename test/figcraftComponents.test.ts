@@ -1858,11 +1858,13 @@ FRAME ${name} layoutMode=HORIZONTAL {
       const page = fake.tabs[0].pages[0];
       const own = structuredClone(named(fake, 'INSTANCE', 'One'));
       Object.assign(own, { id: 900, name: 'Theirs', pluginData: {}, children: [] });
-      page.children!.push(own);
+      const copy = { ...structuredClone(named(fake, 'INSTANCE', 'One')), id: 901, name: 'Copy' };
+      page.children!.push(own, copy);
       const changed = files(part('Badge', 'New', '#false', 'Star'));
       await sendFiles(fake, changed);
       for (const name of ['One', 'Inner']) assert.deepEqual(shows(fake, name), usual(fake, 'New', false, 'Star'), name);
-      assert.deepEqual(shows(fake, 'Theirs'), usual(fake, 'Badge', true, 'Mark'), 'a person’s instance is a person’s');
+      for (const name of ['Theirs', 'Copy'])
+        assert.deepEqual(shows(fake, name), usual(fake, 'Badge', true, 'Mark'), 'a person’s instance is a person’s');
       const again = await sendFiles(fake, changed);
       for (const name of ['Badge', 'Holder', 'Board']) assert.match(again, new RegExp(`${name}: 0 steps`));
     } finally {
