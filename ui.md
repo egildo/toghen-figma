@@ -248,8 +248,7 @@ of modes (document beside Figma, swatches, the drifted value in amber), and
 the edges: the variable it lives in, what it points to and what points to it
 (each a link that moves the browser there), its CSS name,
 and how many layers on this page are bound to it (*could not count* when the
-count failed, until the next look; *not looked* for a token the last look does
-not hold). The count is asked again after a run, a
+count failed, until the next look; *no variable to be bound to* for a token that has none, such as a folded part; *not looked* when nothing has looked, or when tokens have left the last look and it does not hold this one). The count is asked again after a run, a
 component build and a change of page. Then **Select bound layers**,
 **Copy path**, and the words "revert needs a pin", since putting a value back
 needs the pin model, which is not built (R8: no dead button). Narrow, when the

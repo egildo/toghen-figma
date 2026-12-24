@@ -457,6 +457,21 @@ describe('the picture of the tokens survives a run, and says when it was taken (
       assert.match(pane, /bound to not looked/, 'nobody has looked for its variable, so none is said to be missing (R11)');
     });
 
+    it('a token a whole look has no answer for, a folded part, has no variable, and is not said to be unlooked at', () => {
+      const inspection = stage('sync');
+      state.setState({
+        inspection: { ...inspection, tokens: inspection.tokens.slice(1) },
+        tokensTrail: ['ds', 'ds.color'],
+        inspectOpenPath: 'ds.color.c0',
+        tokenGraph: graph('#333333'),
+      });
+      const none = /bound to no variable to be bound to/;
+      assert.match(words(draw('tg-pane-tokens', state.getState())), none);
+      // One the look did answer for, such as a style's token, has none whatever else has left the picture.
+      state.setState({ inspection: { ...inspection, tokens: inspection.tokens.slice(0, 1), partial: true } });
+      assert.match(words(draw('tg-pane-tokens', state.getState())), none);
+    });
+
     it('and the Differences filter does not say that nothing differs', () => {
       stage('sync');
       const [kept, gone] = lookedAt('10:00', 2).tokens;

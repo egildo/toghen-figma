@@ -523,6 +523,16 @@ describe('loading the document that is already loaded says which tokens changed'
     assert.deepEqual(await changed([documentOf(TOKENS)], [documentOf({ ...rest, line: color(1) })]), ['line', 'paper']);
   });
 
+  it('a token with a folded part that keeps a variable of its own, when that part changes: its mode is an alias to it', async () => {
+    const vocabulary = { 'com.toghen': { css: { parts: { pointer: { hover: ':hover' } } } } };
+    const chip = (dark: number) => ({ ui: { chip: { hover: { bg: color(dark) } } } });
+    const tokens = { ...TOKENS, ui: { $extensions: vocabulary, chip: { bg: color(1), hover: { bg: color(0.5) } } } };
+    assert.deepEqual(await changed([documentOf(tokens, 'Demo', chip(0.2))], [documentOf(tokens, 'Demo', chip(0.3))]), [
+      'ui.chip.bg',
+      'ui.chip.hover.bg',
+    ]);
+  });
+
   it('nothing for another document: another name, or, with no name, another file', async () => {
     assert.equal(await changed([documentOf(TOKENS)], [documentOf(TOKENS, 'Other')]), undefined);
     resetState();

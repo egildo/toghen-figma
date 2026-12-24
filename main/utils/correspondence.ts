@@ -194,7 +194,8 @@ export function changedTokens(before: Sum, after: Sum): string[] {
   const referrers = new Map<string, string[]>();
   for (const { path, variables } of after.tokens) {
     for (const cell of flatMap(variables, ({ cells }) => [...cells.values()])) {
-      const target = cell.kind === 'reference' ? tokenOfKey(after, cell.to)?.path : undefined;
+      // A link too: a folded part that contexts vary keeps a variable of its own, and the mode of its rest links to that.
+      const target = cell.kind === 'value' ? undefined : tokenOfKey(after, cell.to)?.path;
       if (target !== undefined) referrers.set(target, [...(referrers.get(target) ?? []), path]);
     }
   }

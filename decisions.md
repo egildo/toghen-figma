@@ -2499,3 +2499,14 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Measured** on the tests' stand-in for Figma: 14,000 random pairs of documents, one an edit of the other, with hand edits and renames in the file. Of 92,291 tokens kept in the picture, a fresh look said something else of 33. In 31 the state and the document's values were the same, and only the reason or what Figma holds differed. Of the other two, one was blocked in both looks, for another reason, and one read as current where it is now outdated: the same colour, a value before and an alias now. The picture says when it was taken. The screen was driven in the preview page in both themes, at the three window sizes, and by keyboard. Headless in `figcraft-cli` 0.21.0 and 0.20.0: a style renamed by hand gives the `warning:` line in a dry run and a real one, and the run after has nothing to do.
 
 **Not measured:** Figma itself.
+
+## Found in review: the kept picture and folded parts (24 December 2026)
+
+**Status:** fixed, not released. A second reading of the entry above, on random documents with folded parts, two modifiers and computed values.
+
+- **A token with a folded part could keep an old answer.** A part that contexts vary keeps a variable of its own, and the mode of its rest links to that one. A change to the part took only the part out of the picture, and the rest could still read as agreeing with Figma, or show a mode the document no longer gives it. `changed` now follows those links too, as it follows references.
+- **A folded part said *not looked* beside *bound to* right after a look.** It has no variable, so a look has no answer for it. After a whole look it says *no variable to be bound to* again; *not looked* is for when nothing has looked, or when tokens have left the picture.
+
+**Measured** on the tests' stand-in, a fresh look against the kept picture: before, of 62,378 tokens kept over 5,218 pairs of documents, 41 showed the document's side otherwise and 25 more had another state. Now, of 112,649 over 9,557 pairs, one differs: blocked in both looks, for another reason. Of the tokens taken out, about a quarter would have read the same. For 8,000 tokens the comparison takes 57 ms, beside the 0.6 s it takes to read the document.
+
+**Not measured:** Figma itself, and the running FigCraft app.
