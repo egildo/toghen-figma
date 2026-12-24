@@ -12,8 +12,8 @@ importers:
         specifier: ^0.4.0
         version: 0.4.1
       '@toghen/lib':
-        specifier: ^0.3.0
-        version: 0.3.0
+        specifier: ^0.4.0
+        version: 0.4.0
       kdlet:
         specifier: ^0.1.0
         version: 0.1.1
@@ -34,8 +34,8 @@ importers:
         specifier: ^1.143.0
         version: 1.143.0
       '@toghen/ui':
-        specifier: ^0.2.1
-        version: 0.2.1
+        specifier: ^0.3.0
+        version: 0.3.0
       '@types/node':
         specifier: ^24.1.0
         version: 24.19.2
@@ -411,12 +411,12 @@ packages:
   '@figma/plugin-typings@1.143.0':
     resolution: {integrity: sha512-7oP0XwTiuAuQPRNmuPX4PeRP5fjLMnRZ6Ed7Ybr61JoW9Os04Eml/XqYE3kyvohcFQfYXsRK5sqCLaKzc8qnZg==}
 
-  '@toghen/lib@0.3.0':
-    resolution: {integrity: sha512-2F/GirAiflRpb5+PClmxNg7J+QwCGdjgHonT5oc0FqMdlOs9Uc7HHv7V6lJOzE/2qiDlpa9t6ChsHx+AQ7n95A==}
+  '@toghen/lib@0.4.0':
+    resolution: {integrity: sha512-ANfmfP/o4X3AcdFUtITy4sRvr43zapUInYkExJIfbjHHTxVFaduYgoXTbfJKfZw2BkcFTxX/n8BeanpZ5r1svg==}
     engines: {node: '>=24'}
 
-  '@toghen/ui@0.2.1':
-    resolution: {integrity: sha512-lMxlmleSYFtMRtkukffOrdAH/oKFgdJpjrXPPlTAgx9p3EZcrmQcdZbGeGQsNhZdEh1cJypJghdJ7ojDAJV8Uw==}
+  '@toghen/ui@0.3.0':
+    resolution: {integrity: sha512-kew+zgbZNN9rkVPzyPNfhTHkepTj9v01zKZtfUMpjeJzYvLPyccgQzlWIzR7WJCMVDh/6zCbMl4wriBU+FkLtg==}
     engines: {node: '>=24'}
 
   '@types/node@24.19.2':
@@ -681,11 +681,11 @@ snapshots:
 
   '@figma/plugin-typings@1.143.0': {}
 
-  '@toghen/lib@0.3.0':
+  '@toghen/lib@0.4.0':
     dependencies:
       culori: 4.0.2
 
-  '@toghen/ui@0.2.1': {}
+  '@toghen/ui@0.3.0': {}
 
   '@types/node@24.19.2':
     dependencies:
