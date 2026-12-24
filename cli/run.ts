@@ -391,6 +391,13 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
       return 1;
     }
   }
+  // In FigCraft a library the files use is a file, which a dry run does not open: its names are read through the lock.
+  if (args.figcraft !== undefined || args.figcraftFile !== undefined)
+    for (const use of args.uses ?? [])
+      if (!existsSync(resolve(io.cwd, use))) {
+        io.stderr(`--use ${use}: there is no file ${resolve(io.cwd, use)}; nothing was written\n`);
+        return 1;
+      }
 
   // 2. Wait for the plugin, or both with a library, or reach FigCraft, which needs no plugin.
   let bridge: Bridge;

@@ -307,6 +307,8 @@ describe('a library run into FigCraft', () => {
 
 describe('a run that uses a library in FigCraft', () => {
   const library = join(folder, 'kit.figcraft');
+  // What the run looks for on disk; the fake holds what is in it.
+  before(() => writeFileSync(library, ''));
   const GALLERY = join(folder, 'gallery.artboard.kdl');
   const gallery = `artboard Gallery
 
@@ -382,6 +384,33 @@ FRAME Gallery layoutMode=VERTICAL layoutSizingHorizontal=HUG layoutSizingVertica
       assert.doesNotMatch(after.stdout, /pending: (token|text style|component)/);
       // The library's component is found as its copy too, so nothing is pending and the fingerprint answers.
       assert.match((await use(fake, ['--dry-run', '--skip-unchanged'])).stdout, /Gallery \(dry run\): unchanged, its fingerprint the same/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('refuses at the start, in a dry run too, a library whose file is not there, whatever the lock holds for it', async () => {
+    const fake = await startFakeFigcraft(['app']);
+    const gone = join(folder, 'gone.figcraft');
+    try {
+      assert.equal((await build(fake)).code, 0);
+      assert.equal((await use(fake)).code, 0);
+      const labels = fake.labels.length;
+      for (const where of [
+        ['--figcraft', String(fake.port)],
+        ['--figcraft-file', join(folder, 'app.figcraft')],
+      ])
+        for (const flags of [['--dry-run'], []]) {
+          const result = await command(['components', GALLERY, ...where, '--use', library, '--use', relative(here, gone), ...flags], {
+            [GALLERY]: gallery,
+          });
+          assert.deepEqual(result, {
+            code: 1,
+            stdout: '',
+            stderr: `--use ${relative(here, gone)}: there is no file ${gone}; nothing was written\n`,
+          });
+        }
+      assert.equal(fake.labels.length, labels, 'FigCraft was not asked');
     } finally {
       await fake.close();
     }
@@ -618,6 +647,7 @@ describe('a library run headless', () => {
         (await command(['sync', 'fixtures/sample.resolver.json', ...COMPONENTS, '--figcraft-file', target, '--library', library])).code,
         0,
       );
+    writeFileSync(library, '');
     const first = await use();
     assert.equal(first.code, 0, first.stdout + first.stderr);
     assert.match(first.stdout, /Shelf: 1 step · 2 created/);
