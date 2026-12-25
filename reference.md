@@ -6,6 +6,94 @@
 
 ---
 
+## Contents
+
+- [Words used here](#words-used-here)
+- [Message protocol](#message-protocol)
+  - [UI → Main (Requests)](#ui--main-requests)
+  - [Main → UI (Responses)](#main--ui-responses)
+  - [The payload shapes](#the-payload-shapes)
+  - [Document state and sync state are different questions](#document-state-and-sync-state-are-different-questions)
+  - [The load](#the-load)
+  - [The token graph](#the-token-graph)
+  - [What the selection is bound to](#what-the-selection-is-bound-to)
+  - [Bound layers](#bound-layers)
+  - [The window's two sizes](#the-windows-two-sizes)
+  - [Templates kept in the file](#templates-kept-in-the-file)
+  - [The lock](#the-lock)
+  - [Recently loaded design systems](#recently-loaded-design-systems)
+  - [Coverage rules](#coverage-rules)
+  - [The check before a run](#the-check-before-a-run)
+  - [The end of a run](#the-end-of-a-run)
+  - [Running from the command line](#running-from-the-command-line)
+- [The command line: `toghen-figma`](#the-command-line-toghen-figma)
+  - [The entry](#the-entry)
+  - [Commands](#commands)
+  - [Options](#options)
+  - [A mistake in the command line](#a-mistake-in-the-command-line)
+  - [Order of component steps](#order-of-component-steps)
+  - [A run](#a-run)
+  - [Into FigCraft](#into-figcraft)
+  - [Headless](#headless)
+  - [Libraries in Figma](#libraries-in-figma)
+  - [Libraries in FigCraft](#libraries-in-figcraft)
+- [Operation types](#operation-types)
+  - [Variable sync operations](#variable-sync-operations)
+  - [Style sync operations](#style-sync-operations)
+  - [Binding operations](#binding-operations)
+  - [Plan-only operations](#plan-only-operations)
+  - [Plan consistency](#plan-consistency)
+  - [Drift](#drift)
+  - [One comparison, two readers — `main/utils/correspondence.ts`](#one-comparison-two-readers--mainutilscorrespondencets)
+  - [Correspondence states](#correspondence-states)
+  - [Operation summary](#operation-summary)
+  - [One row per thing that happened](#one-row-per-thing-that-happened)
+- [Conventions JSON schema](#conventions-json-schema)
+  - [Field reference](#field-reference)
+  - [Pattern tokens](#pattern-tokens)
+  - [Variable type values](#variable-type-values)
+  - [Validation rules](#validation-rules)
+- [Supported node properties](#supported-node-properties)
+  - [Spacing & layout](#spacing--layout)
+  - [Radius](#radius)
+  - [Stroke & opacity](#stroke--opacity)
+  - [Color](#color)
+  - [Text](#text)
+  - [Custom properties](#custom-properties)
+- [Token type → Figma target map](#token-type--figma-target-map)
+- [Figma token adapter](#figma-token-adapter)
+  - [What an export is, and is not](#what-an-export-is-and-is-not)
+  - [`toFigmaValue(value, type, unit?)` → Figma-compatible value](#tofigmavaluevalue-type-unit--figma-compatible-value)
+  - [`fromFigmaValue(figmaValue, type, resolveAliasName?)` → token-compatible value](#fromfigmavaluefigmavalue-type-resolvealiasname--token-compatible-value)
+- [Figma style adapter](#figma-style-adapter)
+- [Permutation utilities](#permutation-utilities)
+- [Stamps on variables and styles](#stamps-on-variables-and-styles)
+- [The stamp](#the-stamp)
+- [Component files](#component-files)
+  - [`readComponentFile(text, source?, inputs?): ComponentFile`](#readcomponentfiletext-source-inputs-componentfile)
+  - [The model](#the-model)
+  - [The field table](#the-field-table)
+  - [The field writer](#the-field-writer)
+  - [The file](#the-file)
+  - [`readBlueprint(text, source?, inputs?): Blueprint`](#readblueprinttext-source-inputs-blueprint)
+  - [`blueprintNeeds(blueprint): BlueprintNeeds`](#blueprintneedsblueprint-blueprintneeds)
+  - [`run(desired, options): Promise<Report>`](#rundesired-options-promisereport)
+
+---
+
+## Words used here
+
+Each is said in full where the link goes. The component model's own words, component, part, modifier, are [lib's](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
+
+- **The sum**: the collections a document builds in Figma, one for its base and one per modifier and per folded part axis, whose modes add up instead of multiplying into every combination ([specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#variables-per-modifier-the-sum)).
+- **To fold**: to keep a part axis of the components, such as `state`, in a collection of its own with a mode per part, so that one variable carries every part. An axis that does not fold stays in the path, one variable per part ([Axis collections](#axis-collections-and-a-components-layout)).
+- **A chain**: the variables of a token two or more modifiers define, each in one modifier's collection and pointing at the next. The earlier ones are its links ([Variable sync operations](#variable-sync-operations)).
+- **A stamp**: the mark Toghen keeps on each object it writes, saying what the object is, so that a run finds it again whatever its name ([The stamp](#the-stamp)).
+- **A receipt**: the part of a stamp that holds, for each field Toghen wrote, a hash of what Figma reported right after. A field that reports something else since was changed by hand, which is drift ([Drift](#drift)).
+- **A stray**: a stamped member of a component that is outside any set ([The end of a run](#the-end-of-a-run)).
+
+---
+
 ## Message protocol
 
 All messages between the UI thread and main thread follow this structure:
