@@ -244,7 +244,7 @@ A token is an opacity when its last key is `opacity`, when its list names `OPACI
 
 - An opacity must be a number from 0 to 1. A token holding `55`, already a percentage, is skipped and named, never guessed.
 - A primitive used both by an opacity and by something else cannot hold two units. It stays plain, and the opacity is written as its own value with a warning instead of an alias.
-- A component file that binds `opacity` to a token that is not an opacity is refused, and so is one that binds an opacity to another field. A token bound to a field outside its scopes still draws, since scopes only filter the pickers; the run report notes it.
+- A component file that binds `opacity` to a token that is not an opacity is refused, by `check` and by a run, and so is one that binds an opacity to another field. A token bound to a field outside its scopes still draws, since scopes only filter the pickers; the run report notes it.
 - A literal `opacity=(literal)0.8` in a component file stays `0.8`: a layer's own opacity is 0 to 1.
 
 Scopes you change by hand in Figma are kept, as drifted values are: see [Drift](#drift). A file synced before scopes existed has every variable at all scopes; the next run narrows those, and only those.

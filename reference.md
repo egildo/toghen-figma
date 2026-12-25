@@ -831,12 +831,19 @@ The names are held against the sum the variable sync makes, built once after eve
 |---|---|
 | a part folded into its rest's variable, which has no variable of its own | `token {chip.solid.hover.ink} is the "hover" part of "chip.solid.ink", which is one variable with a mode per "interaction": name {chip.solid.ink}; the member pins the mode (a tokens= axis, or modes interaction=hover)` |
 | its variable is of another type than the field binds: a duration in FigCraft too, where its variable is a number | `token {motion.quick} is a TIMING variable, but a dimension or opacity needs a FLOAT one` |
+| its type is none the field takes: a shadow on `fills`, a colour on `effects`, a dimension on `textStyle`, `dashPattern` or `maxLines` | `token {elevation.low} is a shadow, and "fills" takes a color or a gradient` |
+| on `dashPattern`, a stroke style that is a keyword | `token {edge.dashed} is "dashed", and "dashPattern" takes lengths` |
+| on `opacity`, it is not an opacity | `token {scale.half} is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it` |
+| on another field, it is an opacity | `token {fade.half} is an opacity, bound to width` |
+| it has no value at the defaults, on a field that takes a style or the token's value | `token {glow} has no value in roomy, which the file is built from` |
 | the sync skips it | `token {s.a.b} is skipped by the sync: …`, with the sync's reason |
 | a gradient, a shadow or a style Figma cannot take, such as one that holds `currentColor` | `… is skipped by the sync: "Kit.lift" cannot be built in default: it holds currentColor, which Figma cannot hold.` |
 
 **What the sync skips** has nothing to bind. A token whose value or type no variable holds (`currentColor` with no `figma.value`, a colour computed from it, a number written as text, a token with no value in some context, a `strokeStyle`) has no variable. The second of two tokens with one name in Figma has none of its own, nor a style, and the name would find the other's.
 
 **What passes.** A part a modifier varies keeps its own variable. A token the sync skips passes where the run reads it at the design system's defaults and needs no variable or style of it, whatever its type is in another context: a gradient on `fills` or `strokes`, a shadow on `effects`, a line height or a letter spacing written as its value, a field Figma cannot bind.
+
+A token is held against every field a file writes it on, by the types of the field table. A run holds it against the same ones, so what `check` passes, no run refuses for its type.
 
 What only Figma knows, such as a variable that is ambiguous between collections, stays the dry run's.
 
@@ -2306,7 +2313,7 @@ Every name is looked up and none falls back: a name that matches nothing stops t
 | `modes Scale=small` | the local collection named `Scale`, and its mode named `small`; or the collection a declared library holds (`RunOptions.libraries`, `--use`), found through the lock as the one whose variables' ids begin `Scale/`. A name found in both, or in two libraries, stops the build. A library's collection is pinned in FigCraft only, which checks the mode name itself; Figma refuses it until measured (the messages are under *The lock*) |
 | `options.page` | the page of that name |
 
-**A token's purpose must match the field.** `opacity` bound to a token that is not an opacity stops the build (`token ds.button.alpha in member "…" is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it`), and so does an opacity bound to another field (`… is an opacity, bound to width`).
+**A token's purpose must match the field.** `opacity` bound to a token that is not an opacity stops the build, and `check` refuses it (`token ds.button.alpha in member "…" is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it`), and so does an opacity bound to another field (`… is an opacity, bound to width`).
 
 A field outside the token's scopes still binds, and the report's `left` lines note it: `ds.surface.edge is bound to fills but is offered to STROKE_COLOR only; declare figma.scopes to widen it.`
 

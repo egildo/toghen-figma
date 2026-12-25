@@ -22,6 +22,7 @@ import { getState } from '../runtimeState.js';
 import { buildStyleProps } from '../engines/styleSyncEngine.js';
 import { compareToken, describeRouting, unwritableCells } from '../utils/correspondence.js';
 import { designSourceOf } from '../utils/designSource.js';
+import { PIXELS_ONLY_FIELDS } from '../../shared/components/fields.js';
 import { defaultTokenTypeMap } from '../../shared/tokenTypeMap.js';
 import { setUnfolded } from '../utils/folds.js';
 import type { FigmaCollectionIndex } from '../utils/figmaCollectionIndex.js';
@@ -30,7 +31,7 @@ import { standingOf } from '../utils/standing.js';
 import { buildSum, type Sum } from '../utils/sum.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import { ComponentRunError } from './errors.js';
-import { coreAtDefaults, metricOf, namedComponents, namedTokens } from './resolve.js';
+import { coreAtDefaults, metricOf, misuse, namedComponents, namedTokens, wrongType, type Wanted } from './resolve.js';
 import { run } from './run.js';
 
 // kdlet reads a record's fields with Object.hasOwn (ES2022), and the plugin sandbox is built for ES2017: make sure it is there.
@@ -48,6 +49,9 @@ export function describe(fileName: string, problem: Problem, kind = ''): string 
   const place = problem.line !== undefined ? `${fileName}:${problem.line}:${problem.column ?? 1}` : fileName;
   return `${place} ${kind}${problem.member !== undefined ? `[${problem.member}] ` : ''}${problem.message}`;
 }
+
+/** Where a file writes a reference: `<file>:<line>:<column>`. */
+const placeOf = (fileName: string, { loc }: Wanted): string => (loc ? `${fileName}:${loc.line}:${loc.column}` : fileName);
 
 /**
  * Reads a file against the loaded design system, when there is one. An artboard file (an `artboard` node at the top) is
@@ -256,14 +260,17 @@ export function checkComponents(
   // of a paint, a shadow of `effects`, a line height or a letter spacing in another unit than pixels, and a field Figma
   // cannot bind.
   const core = coreAtDefaults(resolver);
-  const isWritten = (path: string, field?: string): boolean => {
+  const isMetric = (field = ''): boolean => PIXELS_ONLY_FIELDS.includes(field);
+  /** The unit a line height or a letter spacing has, or undefined where the token gives none the field can take. */
+  const unitOf = (path: string, field = ''): string | undefined => {
     try {
-      return field !== undefined && metricOf(field, core?.raw(path)).unit !== 'PIXELS';
+      return core?.valueOf(path) && metricOf(field, core.raw(path)).unit;
     } catch {
-      return false;
+      return undefined;
     }
   };
-  // A field Figma cannot bind takes the token's value at the defaults. A stroke style that is a keyword has no dashes, which the run says.
+  const isWritten = (path: string, field?: string): boolean => isMetric(field) && !['PIXELS', undefined].includes(unitOf(path, field));
+  // A field Figma cannot bind takes the token's value at the defaults. A stroke style that is a keyword has no dashes, which is said below.
   const isTaken = (path: string): boolean => {
     const answer = core?.valueOf(path);
     return answer?.value !== undefined || answer?.type === 'strokeStyle';
@@ -308,51 +315,84 @@ export function checkComponents(
   };
   for (const { fileName, read } of reads) {
     const named = namedTokens(read.members, read.component?.properties);
+    const values = [...named.values.values()].map((where) => [where.path, where] as const);
+    const refused = new Set<string>();
     for (const [what, names, isRead, variable] of [
-      ['token', named.floats, never, ['FLOAT', 'a dimension or opacity']],
-      ['token', named.colors, (path: string) => core?.valueOf(path)?.type === 'gradient', ['COLOR', 'a fill or stroke']],
+      ['token', named.floats, never, [['FLOAT'], 'a dimension or opacity']],
+      ['token', named.colors, (path: string) => core?.valueOf(path)?.type === 'gradient', [['COLOR'], 'a fill or stroke']],
       ['token', named.effects, (path: string) => core?.valueOf(path)?.type === 'shadow'],
       ['token', named.others, isWritten],
-      ['token', named.values, isTaken],
+      ['token', values, isTaken],
       ['text style', named.textStyles, never],
       ['effect style', named.effectStyles, never],
     ] as const) {
       for (const [path, where] of names) {
-        const place = where.loc ? `${fileName}:${where.loc.line}:${where.loc.column}` : fileName;
+        const { field } = where;
+        const say = (why: string): void => {
+          refused.add(path);
+          problems.push(`${placeOf(fileName, where)} ${what} {${path}}${why}`);
+        };
         const via = where.via ? ` (${where.via})` : '';
-        const field = 'field' in where ? where.field : undefined;
+        const read = isRead(path, field);
+        const given = core?.valueOf(path);
         // A name the overrides map replaces is looked for by the other one, once the run has read what it must of the token itself.
-        const replaced = options.overrides?.[path] !== undefined;
+        const own =
+          read ||
+          names === values ||
+          (names === named.effects && given?.type !== 'dimension') ||
+          (isMetric(field) && unitOf(path, field) !== 'PIXELS');
+        if (options.overrides?.[path] !== undefined && !own) continue;
         // A token in any mode: the core says what a name is.
         if (tokens.getNodeKind(path) !== 'token') {
-          if (replaced && names !== named.effects && field === undefined) continue;
-          problems.push(`${place} ${what} {${path}} is not in the design system "${dsCollectionName}"${via}`);
+          say(` is not in the design system "${dsCollectionName}"${via}`);
           continue;
         }
-        const read = isRead(path, field);
-        const reason = read ? unbuilt(path) : replaced ? undefined : skipped(path);
+        const reason = read ? unbuilt(path) : skipped(path);
         if (reason) {
-          problems.push(`${place} ${what} {${path}}${via} is skipped by the sync: ${reason}`);
+          say(`${via} is skipped by the sync: ${reason}`);
           continue;
         }
-        if (read || replaced) continue;
         // A run refuses a variable of another type than the field binds. A line height or a letter spacing binds a number.
-        const bound = 'type' in where ? where.type : names === named.others && field !== undefined ? 'FLOAT' : undefined;
-        const needed = variable ?? (bound && ([bound, `a field bound to a ${bound} variable`] as const));
+        const bound = 'type' in where && where.type ? where.type : isMetric(field) ? 'FLOAT' : undefined;
+        const needed =
+          variable ??
+          (bound
+            ? ([[bound], `a field bound to a ${bound} variable`] as const)
+            : names === named.others
+              ? ([['BOOLEAN', 'STRING'], "an instance's property"] as const)
+              : undefined);
         const routing = sum?.tokenByPath.get(`${sum.dsName}.${path}`)?.routing;
-        if (needed && routing?.kind === 'variable' && routing.variableType !== needed[0]) {
-          problems.push(
-            `${place} ${what} {${path}}${via} is a ${routing.variableType} variable, but ${needed[1]} needs a ${needed[0]} one`,
-          );
-          continue;
+        let why: string | undefined;
+        if (needed && routing?.kind === 'variable' && !read) {
+          if (!(needed[0] as readonly string[]).includes(routing.variableType))
+            why = `is a ${routing.variableType} variable, but ${needed[1]} needs a ${needed[0].join(' or ')} one`;
+          else if (isMetric(field) && given && unitOf(path, field) === undefined)
+            why = wrongType(given.type, where) ?? `has no value "${field}" can take`;
+        } else if ((!needed || routing) && core && !isWritten(path, field)) {
+          // What binds no variable is held by the token's own type: a style, an effect, a value the run writes, a type no variable holds.
+          if (!given) why = `has no value in ${core.context}, which the file is built from`;
+          else
+            why =
+              wrongType(given.type, where) ??
+              // Its lengths are what the field takes, and a keyword names none.
+              (names === values && given.value === undefined
+                ? `is ${JSON.stringify(core.raw(path))}, and "${field}" takes lengths`
+                : undefined);
         }
-        const part = foldedPart(path);
-        if (part) {
-          problems.push(
-            `${place} ${what} {${path}}${via} is the "${part.key}" part of "${part.twin}", which is one variable with a mode per "${part.axis}": name {${part.twin}}; the member pins the mode (a tokens= axis, or modes ${part.axis}=${part.key})`,
-          );
-        }
+        const part = why || read ? undefined : foldedPart(path);
+        if (part)
+          why = `is the "${part.key}" part of "${part.twin}", which is one variable with a mode per "${part.axis}": name {${part.twin}}; the member pins the mode (a tokens= axis, or modes ${part.axis}=${part.key})`;
+        if (why) say(`${via} ${why}`);
       }
+    }
+    // What a bound token is for, by every field that binds it, where its name and its type have no fault.
+    if (!sum) continue;
+    const binds: { path: string; field: string; where: Wanted }[] = [];
+    for (const where of named.metrics.values()) if (!isWritten(where.path, where.field)) binds.push({ ...where, where });
+    for (const [path, fields] of named.bound) for (const [field, { where }] of fields) binds.push({ path, field, where });
+    for (const { path, field, where } of binds) {
+      const why = refused.has(path) || options.overrides?.[path] !== undefined ? undefined : misuse(sum, path, field);
+      if (why) problems.push(`${placeOf(fileName, where)} token {${path}}${where.via ? ` (${where.via})` : ''} ${why}`);
     }
   }
   return { errors: problems, warnings, components, artboards };
