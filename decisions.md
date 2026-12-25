@@ -2587,3 +2587,7 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Measured:** 54,946 random documents of two to four modifiers, 10,247 of them with colours, `$extends`, folded parts, `currentColor` and `figma.include`: no value wrong at one context or at two without a warning, and no context or pair named that is right in every combination. This closes the last clause of *Not covered* above. The times of the entry above did not change. Values that only three contexts change are still not looked for.
 
 **Measured again, 25 December 2026.** A size that is a token, outside a literal limit, settles: 0 steps on the second and third run, headless on figcraft-cli 0.20.0 and 0.21.0. Only a literal size outside a limit that is a token is written on every run, so *or the reverse* in the entry on files that never settle is wrong.
+
+## Released: 0.3.1 (25 December 2026)
+
+The entries above marked *not released* since the last release are in this version.
