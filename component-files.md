@@ -5,7 +5,7 @@
 
 **In this page:**
 
-- Writing a file: [the skeleton](#the-skeleton), [top-level nodes](#top-level-nodes), [properties](#properties), [a segment from an axis](#a-segment-of-a-reference-from-an-axis), [layers](#layers) with [the fields each kind takes](#fields-by-layer-kind), [values](#values), [conditions](#conditions-as-a-component-file-uses-them), [an instance's properties](#an-instances-properties), [exclusions and inclusions](#exclusions-and-inclusions)
+- Writing a file: [the skeleton](#the-skeleton), [top-level nodes](#top-level-nodes), [properties](#properties), [a segment from an axis](#a-segment-of-a-reference-from-an-axis), [layers](#layers) with [the fields each kind takes](#fields-by-layer-kind), [values](#values), [conditions](#conditions-as-a-component-file-uses-them), [an instance's properties](#an-instance-s-properties), [exclusions and inclusions](#exclusions-and-inclusions)
 - Taking axes and bindings [from the tokens](#from-the-tokens)
 - What comes of it: [expansion and names](#expansion-and-names), [what is checked](#what-is-checked), [worked examples](#worked-examples), [from the file to Figma](#from-the-file-to-figma)
 - The other two kinds of file: [artboard files](#artboard-files), [blueprints](#blueprints)
@@ -226,8 +226,8 @@ In the tables, *all* is every kind of layer. A field sits under the subject it b
 | Layers | Field | Value |
 |---|---|---|
 | `INSTANCE` | `component` | a component's name, `(key)"…"`, or `(property)` to an `INSTANCE_SWAP` property; required |
-| `INSTANCE` | `set` | structured: the instance's properties by display name, see [below](#an-instances-properties) |
-| `INSTANCE` | `isExposedInstance` | `#true` or `#false`: its properties listed on the component's instances, see [below](#an-instances-properties) |
+| `INSTANCE` | `set` | structured: the instance's properties by display name, see [below](#an-instance-s-properties) |
+| `INSTANCE` | `isExposedInstance` | `#true` or `#false`: its properties listed on the component's instances, see [below](#an-instance-s-properties) |
 
 The format narrows Figma in a few places, on purpose. The wrap fields and `cornerSmoothing` are on `FRAME` and `SLOT`, as the other auto-layout and corner fields are. The stroke fields are on the kinds that take `strokes`. `strokeCap` is on a `LINE` only: a frame's outline has no open end to cap. `x` and `y` are refused where Figma would ignore them, so a run never writes a position the next run reads back as moved.
 
@@ -428,7 +428,7 @@ A file written before parts moves in [the guide](https://codeberg.org/Toghen/fig
 
 ### Axes from the parts
 
-`component Button tokens="{button}"` brings in one axis for each axis of the vocabulary that the group's subgroups use. Each takes the vocabulary's name, with `rest` as its first value and then the part keys the subgroups use, in the vocabulary's order. The [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#take-a-components-axes-from-its-parts) shows the task.
+`component Button tokens="{button}"` brings in one axis for each axis of the vocabulary that the group's subgroups use. Each takes the vocabulary's name, with `rest` as its first value and then the part keys the subgroups use, in the vocabulary's order. The [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#take-a-component-s-axes-from-its-parts) shows the task.
 
 - A part nested in another, such as `selected.hover`, is one value on each of two axes.
 - Inferred axes come after the declared ones, in the vocabulary's order.
@@ -710,7 +710,7 @@ pnpm toghen-figma sync tokens/ds.resolver.json property-row.component.kdl defini
 ```
 
 - **The header is `artboard <Name>`** in place of `component <Name>`, and it takes no `properties`, `exclude`, `include` or `description`; there are no axes and no members. The root `FRAME` is an ordinary frame on the run's page (`--page`, else the current page), found again by its stamp wherever a person moved it, and reconciled in place by address and key. A stamped layer the file stops producing is removed, a breaking step that stops a real run unless `--allow-breaking` is given; what it holds goes with it, in the same step. A layer with no stamp is never touched and is reported.
-- **`set <Name>=<value>…` on an `INSTANCE`** gives the instance's properties, as in a component file ([above](#an-instances-properties)); here a value may also come from the inputs, `set Name=(p)name`.
+- **`set <Name>=<value>…` on an `INSTANCE`** gives the instance's properties, as in a component file ([above](#an-instance-s-properties)); here a value may also come from the inputs, `set Name=(p)name`.
 - **An `INSTANCE` takes its size:** `width`, `height`, the four limits, `layoutSizingHorizontal` and `layoutSizingVertical`, as in a component file. Its properties are written first and its sizing after, and again whenever a run switches its variant or its component, since either resizes an instance: `INSTANCE Stage component=Panel width=(literal)480 layoutSizingVertical=HUG { set Tone=calm }` stays 480 wide whichever tone it shows. Measured in FigCraft; in Figma it is written the same way and not measured.
 - **`slot <Name> { … }` on an `INSTANCE`** fills the instance's slot with layers written inside it. A slot the component does not have is refused. `each` and `when` work inside it.
 - **Inputs.** `--input <document>` is a resolver document or a token file, read by `@toghen/lib` and resolved at the default contexts. A template reads its resolved tokens by path with `(input)`, and a token whose `$value` is a list of records is a list `each` repeats over. Records are flat, because kdlet reads no dotted path: write `(p)width`, not `(p)size.width`. A reference inside a record resolves like any other, so the data can point at the system's tokens. A reference to something the document lacks is an error with the line. A doubled brace in the data, `"{{size.sm}}"`, is the text `{size.sm}`; but a value that arrives as exactly one reference and lands on `characters` is then read as a token reference, a limit still open.
@@ -767,8 +767,8 @@ artboard "Button reference" {
 - two `component` bodies of one name, or two `artboard` bodies of one name;
 - inside a body, whatever its file refuses, such as `each` in a component body.
 
-**What a blueprint needs** is listed from what it reads: the `tokens` line, the `library` names, and every component its bodies name, once each, with where it is first named: `component=` on an `INSTANCE`, an `INSTANCE_SWAP` property's default, and a `(key)"…"` on either or in a `set`, listed as a key. A name a `component` body of the same blueprint defines is satisfied by it. A body that does not read names nothing. The shape is the [reference's](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#blueprintneedsblueprint-blueprintneeds).
+**What a blueprint needs** is listed from what it reads: the `tokens` line, the `library` names, and every component its bodies name, once each, with where it is first named: `component=` on an `INSTANCE`, an `INSTANCE_SWAP` property's default, and a `(key)"…"` on either or in a `set`, listed as a key. A name a `component` body of the same blueprint defines is satisfied by it. A body that does not read names nothing. The shape is the [reference's](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#blueprintneeds-blueprint-blueprintneeds).
 
 ## From the file to Figma
 
-The plugin reads and checks the file, compares it with what Figma holds, and changes the difference. Two ways bring it the file: `toghen-figma sync` or `components` from the repository, and the Build pane, which keeps a component file or a blueprint in the Figma file; an artboard file is built from the command line only. To try a file with no plugin, `check` reads it against the tokens, and `--figcraft-file <path>` builds it into a FigCraft file with no app open. The drill is in the [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#from-the-repository-to-figma), and the engine's contract (what it resolves, the steps, the stamps, what breaks instances) is in the [reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#rundesired-options-promisereport).
+The plugin reads and checks the file, compares it with what Figma holds, and changes the difference. Two ways bring it the file: `toghen-figma sync` or `components` from the repository, and the Build pane, which keeps a component file or a blueprint in the Figma file; an artboard file is built from the command line only. To try a file with no plugin, `check` reads it against the tokens, and `--figcraft-file <path>` builds it into a FigCraft file with no app open. The drill is in the [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#from-the-repository-to-figma), and the engine's contract (what it resolves, the steps, the stamps, what breaks instances) is in the [reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#run-desired-options-promise-report).

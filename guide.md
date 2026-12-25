@@ -514,7 +514,7 @@ Read it top to bottom:
 - **`(property)Label`** wires a field to a component property: the caption's text follows `Label`.
 - **A round shape needs no special field.** Give it a large radius token (`radius.full`, `9999px`): Figma draws a radius larger than half the shorter side as half of it, so the same token makes a pill or a dot at any size, as it does in CSS.
 
-With no `VARIANT` property, the button builds as one member. Its states come from its tokens instead; see [Take a component's axes from its parts](#take-a-components-axes-from-its-parts).
+With no `VARIANT` property, the button builds as one member. Its states come from its tokens instead; see [Take a component's axes from its parts](#take-a-component-s-axes-from-its-parts).
 
 ### One look per value of a property
 
@@ -1111,7 +1111,7 @@ properties {
 }
 ```
 
-After, the `VARIANT State (modifier)"state"` line goes. The axes come from the parts, as in [Take a component's axes from its parts](#take-a-components-axes-from-its-parts).
+After, the `VARIANT State (modifier)"state"` line goes. The axes come from the parts, as in [Take a component's axes from its parts](#take-a-component-s-axes-from-its-parts).
 
 - **Remove the modifier in the same change.** While the document still has a `state` modifier, a file whose axis folds into `state` stops the plan with this message:
   `The part axis "state" folds into a collection of that name, and the base collection or a modifier already has it. Rename the axis in the parts vocabulary, or lay its component out as one variable per part (layout=parts).`

@@ -10,15 +10,15 @@
 
 - [Words used here](#words-used-here)
 - [Message protocol](#message-protocol)
-  - [UI → Main (Requests)](#ui--main-requests)
-  - [Main → UI (Responses)](#main--ui-responses)
+  - [UI → Main (Requests)](#ui-main-requests)
+  - [Main → UI (Responses)](#main-ui-responses)
   - [The payload shapes](#the-payload-shapes)
   - [Document state and sync state are different questions](#document-state-and-sync-state-are-different-questions)
   - [The load](#the-load)
   - [The token graph](#the-token-graph)
   - [What the selection is bound to](#what-the-selection-is-bound-to)
   - [Bound layers](#bound-layers)
-  - [The window's two sizes](#the-windows-two-sizes)
+  - [The window's two sizes](#the-window-s-two-sizes)
   - [Templates kept in the file](#templates-kept-in-the-file)
   - [The lock](#the-lock)
   - [Recently loaded design systems](#recently-loaded-design-systems)
@@ -44,7 +44,7 @@
   - [Plan-only operations](#plan-only-operations)
   - [Plan consistency](#plan-consistency)
   - [Drift](#drift)
-  - [One comparison, two readers — `main/utils/correspondence.ts`](#one-comparison-two-readers--mainutilscorrespondencets)
+  - [One comparison, two readers — `main/utils/correspondence.ts`](#one-comparison-two-readers-main-utils-correspondence-ts)
   - [Correspondence states](#correspondence-states)
   - [Operation summary](#operation-summary)
   - [One row per thing that happened](#one-row-per-thing-that-happened)
@@ -54,30 +54,30 @@
   - [Variable type values](#variable-type-values)
   - [Validation rules](#validation-rules)
 - [Supported node properties](#supported-node-properties)
-  - [Spacing & layout](#spacing--layout)
+  - [Spacing & layout](#spacing-layout)
   - [Radius](#radius)
-  - [Stroke & opacity](#stroke--opacity)
+  - [Stroke & opacity](#stroke-opacity)
   - [Color](#color)
   - [Text](#text)
   - [Custom properties](#custom-properties)
-- [Token type → Figma target map](#token-type--figma-target-map)
+- [Token type → Figma target map](#token-type-figma-target-map)
 - [Figma token adapter](#figma-token-adapter)
   - [What an export is, and is not](#what-an-export-is-and-is-not)
-  - [`toFigmaValue(value, type, unit?)` → Figma-compatible value](#tofigmavaluevalue-type-unit--figma-compatible-value)
-  - [`fromFigmaValue(figmaValue, type, resolveAliasName?)` → token-compatible value](#fromfigmavaluefigmavalue-type-resolvealiasname--token-compatible-value)
+  - [`toFigmaValue(value, type, unit?)` → Figma-compatible value](#tofigmavalue-value-type-unit-figma-compatible-value)
+  - [`fromFigmaValue(figmaValue, type, resolveAliasName?)` → token-compatible value](#fromfigmavalue-figmavalue-type-resolvealiasname-token-compatible-value)
 - [Figma style adapter](#figma-style-adapter)
 - [Permutation utilities](#permutation-utilities)
 - [Stamps on variables and styles](#stamps-on-variables-and-styles)
 - [The stamp](#the-stamp)
 - [Component files](#component-files)
-  - [`readComponentFile(text, source?, inputs?): ComponentFile`](#readcomponentfiletext-source-inputs-componentfile)
+  - [`readComponentFile(text, source?, inputs?): ComponentFile`](#readcomponentfile-text-source-inputs-componentfile)
   - [The model](#the-model)
   - [The field table](#the-field-table)
   - [The field writer](#the-field-writer)
   - [The file](#the-file)
-  - [`readBlueprint(text, source?, inputs?): Blueprint`](#readblueprinttext-source-inputs-blueprint)
-  - [`blueprintNeeds(blueprint): BlueprintNeeds`](#blueprintneedsblueprint-blueprintneeds)
-  - [`run(desired, options): Promise<Report>`](#rundesired-options-promisereport)
+  - [`readBlueprint(text, source?, inputs?): Blueprint`](#readblueprint-text-source-inputs-blueprint)
+  - [`blueprintNeeds(blueprint): BlueprintNeeds`](#blueprintneeds-blueprint-blueprintneeds)
+  - [`run(desired, options): Promise<Report>`](#run-desired-options-promise-report)
 
 ---
 
@@ -86,7 +86,7 @@
 Each is said in full where the link goes. The component model's own words, component, part, modifier, are [lib's](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
 
 - **The sum**: the collections a document builds in Figma, one for its base and one per modifier and per folded part axis, whose modes add up instead of multiplying into every combination ([specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#variables-per-modifier-the-sum)).
-- **To fold**: to keep a part axis of the components, such as `state`, in a collection of its own with a mode per part, so that one variable carries every part. An axis that does not fold stays in the path, one variable per part ([Axis collections](#axis-collections-and-a-components-layout)).
+- **To fold**: to keep a part axis of the components, such as `state`, in a collection of its own with a mode per part, so that one variable carries every part. An axis that does not fold stays in the path, one variable per part ([Axis collections](#axis-collections-and-a-component-s-layout)).
 - **A chain**: the variables of a token two or more modifiers define, each in one modifier's collection and pointing at the next. Each is a link; the last has the token's own name, the earlier ones `<path>--<modifier>` ([Variable sync operations](#variable-sync-operations)).
 - **A stamp**: the mark Toghen keeps on each object it writes, saying what the object is, so that a run finds it again whatever its name ([The stamp](#the-stamp)).
 - **A receipt**: the part of a stamp that holds, for each field Toghen wrote, a hash of what Figma reported right after. A field that reports something else since was changed by hand, which is drift ([Drift](#drift)).
@@ -121,7 +121,7 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 | `GET_CONVENTIONS` | — | Ask how many conventions are loaded |
 | `PLAN_VARIABLE_SYNC` | `{ collectionName?: string, allowBreaking?: boolean, overwriteDrift?: boolean, prune?: 'list' \| 'remove' }` | Generate variable sync plan. `allowBreaking` lets the plan carry the steps that lose something in Figma (a removed context's mode); `overwriteDrift` plans each drifted mode as a `SET_VARIABLE_VALUE` with the document's value, and reports no drift. `prune: 'list'` adds a `BREAKING` row for each variable of this document's sync that no token has any more; `prune: 'remove'` answers with those rows and a `DELETE_VARIABLE` for each, and nothing else. The screen sets none of them; the command line's `--allow-breaking`, `--overwrite-drift` and `--prune` do |
 | `EXECUTE_VARIABLE_SYNC` | — | Execute variable sync plan. A plan that would leave a collection with more modes than Figma allows is an error before the first write: `Nothing was written: "hue" would hold 11 modes, and Figma allows 10. The mode "c9" has to go first, which loses its values: run toghen-figma with --allow-breaking, or delete the mode in Figma and plan again.` |
-| `PLAN_STYLE_SYNC` | `{ collectionName?: string, overwriteDrift?: boolean, pending?: Pending, prune?: 'list' \| 'remove' }` | Generate style sync plan. `collectionName` is the base collection's name, the one `PLAN_VARIABLE_SYNC` was given, so a style's members are bound to the variables that plan put there; the document's name when absent. `overwriteDrift` plans a style changed in Figma since the sync wrote it as an `UPDATE_STYLE`, and reports no drift. `pending`, sent by a dry run, holds the variables its variable plan would create ([`Pending`](#rundesired-options-promisereport); only `variables` is read): a member that refers to one is checked for its type and planned with no binding, and no warning says the variable is missing. `prune` as for the variables, with a `DELETE_STYLE` for each style |
+| `PLAN_STYLE_SYNC` | `{ collectionName?: string, overwriteDrift?: boolean, pending?: Pending, prune?: 'list' \| 'remove' }` | Generate style sync plan. `collectionName` is the base collection's name, the one `PLAN_VARIABLE_SYNC` was given, so a style's members are bound to the variables that plan put there; the document's name when absent. `overwriteDrift` plans a style changed in Figma since the sync wrote it as an `UPDATE_STYLE`, and reports no drift. `pending`, sent by a dry run, holds the variables its variable plan would create ([`Pending`](#run-desired-options-promise-report); only `variables` is read): a member that refers to one is checked for its type and planned with no binding, and no warning says the variable is missing. `prune` as for the variables, with a `DELETE_STYLE` for each style |
 | `EXECUTE_STYLE_SYNC` | — | Execute style sync plan |
 | `AUDIT_SELECTION` | `{ scope }` | Hold the bindings of every layer in scope, at any depth, against the conventions. Needs conventions loaded |
 | `PLAN_SCAFFOLD` | `{ query, scope }` | Plan the variables the conventions name and the file has not, and their bindings, on the layers `query` matches. Needs conventions loaded. A new variable goes in the file's first local collection; in a file with none, in a new one named for the document (`resolved` with none loaded), with one mode, `default` |
@@ -144,7 +144,7 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 | `LOCK_PICK` | `{ library }` | Write what the one selected layer holds from a library under `library`: an instance's component (its set, for a variant) and the layer's text and effect styles, each only when remote. Answered by `LOCK`, or `ERROR` with `INVALID_PICK` |
 | `LOCK_FORGET` | `{ library }` | Drop a library's entry. Answered by `LOCK` |
 | `SET_BUILD_OVERRIDES` | `{ overrides: Overrides }` | Replace Build's overrides map; an empty name or value is dropped, and an empty map removes it. Answered by `LOCK` |
-| `LOOK_UP_NEEDS` | `{ name }` | Look up one kept blueprint's needs by the locator's dry pass, which imports and writes nothing (see [*The Build pane's look*](#the-build-panes-look)). Answered by `NEEDS`, or `ERROR` with `INVALID_TEMPLATE` when no blueprint of that name is kept |
+| `LOOK_UP_NEEDS` | `{ name }` | Look up one kept blueprint's needs by the locator's dry pass, which imports and writes nothing (see [*The Build pane's look*](#the-build-pane-s-look)). Answered by `NEEDS`, or `ERROR` with `INVALID_TEMPLATE` when no blueprint of that name is kept |
 | `PLAN_RELINK` | — | A dry build of every kept file, keeping only the swaps a relink would make and a line per library they import from. Answered by `PLAN_READY` (`planType: 'relink'`). Nothing executes it: each file's Build does |
 | `LIBRARY_KEYS` | — | In a library file: its own keys and publish status (see [*The lock*](#the-lock), *From the library file*). Answered by `LIBRARY_KEYS_READ`. The command line sends it; the screen does not |
 | `LOCK_WRITE` | `{ library: string; entry: LockedLibrary }` | In a target file: write `entry` as `library`'s, replacing that library's entry whole. Answered by `LOCK`, or `ERROR` with `INVALID_PICK` for an empty name or an entry not in `LockedLibrary`'s shape. The command line sends it |
@@ -182,7 +182,7 @@ Where nothing matches, the plan is one `SKIP`, `no nodes matched query`.
 | `PLAN_READY` | `PlanPayload`: `{ planType, operations, summary? }` | Plan ready for review, for any of the five planning commands, the rows of a discovery (`planType: 'discovery'`), and a relink plan (`planType: 'relink'`) |
 | `OPERATION_PROGRESS` | `{ completed, total, currentLabel }` | Execution progress update |
 | `OPERATION_COMPLETE` | `OperationSummary` | Execution completed |
-| `AUDIT_RESULT` | `{ nodes: NodeAuditResult[] }` | What each layer in scope is bound to, against the conventions ([The audit's answer](#the-audits-answer)) |
+| `AUDIT_RESULT` | `{ nodes: NodeAuditResult[] }` | What each layer in scope is bound to, against the conventions ([The audit's answer](#the-audit-s-answer)) |
 | `SELECTION_BINDINGS` | `SelectionBindingsPayload` | Answer to `READ_SELECTION_BINDINGS` |
 | `BOUND_LAYERS` | `{ variableName, ids, pageName }` | Answer to `COUNT_BOUND_LAYERS`: the bound layers on the current page |
 | `WINDOW_MODE` | `{ mode }` | Which of the two remembered sizes the window is at, `narrow` or `wide`. Posted when the window opens and after the switch |
@@ -516,7 +516,7 @@ it plans a patch only for a field a receipt says to write. The screen therefore
 says *not compared* rather than guessing.
 
 A file whose name ends in `.blueprint.kdl` is a blueprint, read with
-[`readBlueprint`](#readblueprinttext-source-inputs-blueprint) and kept under its
+[`readBlueprint`](#readblueprint-text-source-inputs-blueprint) and kept under its
 page's name; one with errors is refused the same way. A blueprint and a component
 file cannot be kept under one name: the second is refused with `INVALID_TEMPLATE`,
 naming the first. Its row has no axes, properties or token groups, and `members`
@@ -862,7 +862,7 @@ To standard output, one JSON array: per file, in the order given, `{ file, compo
 | `--allow-breaking` | all three | `RunOptions.allowBreaking` for components, and `PLAN_VARIABLE_SYNC`'s `allowBreaking` | Without it a real run with a breaking step exits 1. In the variable plan: `Variable sync will not run: N step(s) would lose something in Figma, and nothing was written; pass --allow-breaking to take it` |
 | `--prune` | all three | The files given are the whole system: what no file declares, and what no token has, is listed as breaking, and removed at the end of the run | It removes only beside `--allow-breaking`; without it a real run that lists anything exits 1. A dry run that lists anything exits 1. See [Removing what has no source](#removing-what-has-no-source) |
 | `--skip-unchanged` | `components`, `sync` | `RunOptions.skipUnchanged`: each set and artboard whose stamp holds the fingerprint of what this run would write is left unread, `<name>: unchanged, its fingerprint the same; not read` (` (dry run)` after the name in a dry run) | A change made by hand in one left unread is not looked for. In FigCraft, a dry run with it reads a top-level frame's layers only where it compares that frame |
-| `--verbose` | all three | Lists every skip and what each write changes. See [What `--verbose` adds](#what---verbose-adds) | |
+| `--verbose` | all three | Lists every skip and what each write changes. See [What `--verbose` adds](#what-verbose-adds) | |
 | `--figcraft <port>` | all three; `lock` | Runs into the file FigCraft shows, through its control socket on `127.0.0.1:<port>`, instead of through the plugin, with no pairing ([Into FigCraft](#into-figcraft)) | Not with `--figcraft-file`. A port nothing answers on: exit 1 |
 | `--figcraft-file <path.figcraft>` | all three; `lock` | Runs the same into a `.figcraft` file with no app, through a headless `figcraft-cli mcp`, and saves it once the run has completed ([Headless](#headless)) | Not with `--figcraft`. A path not ending in `.figcraft` is refused. A run that exits 1 saves nothing |
 | `--library <library>` | all three | Builds in the library file and writes the target's lock (specs, *A run with a library*). In Figma, the library's name as Figma names it, and two plugins pair ([Libraries in Figma](#libraries-in-figma)); in FigCraft, its `.figcraft` file ([Libraries in FigCraft](#libraries-in-figcraft)) | Not with `--use`. A build that fails exits 1 and leaves the target's lock as it was |
@@ -936,7 +936,7 @@ Ties keep the typed order, so only a file with a dependency moves; a name a `--u
 
 Files that name each other in a cycle stop the run after the check and before the variable plan, on standard error, exit code 1: `the component files name each other in a cycle, so none of them can be built first: a.component.kdl → b.component.kdl → a.component.kdl; nothing was written`.
 
-A dry run passes each file the sets the files before it would create or change (a report holding a `CREATE_SET`, `ADD_PROPERTY`, `DELETE_PROPERTY`, `RENAME_AXIS`, `CREATE_MEMBER` or `DELETE_MEMBER`) as `pending.components` ([`run`](#rundesired-options-promisereport), *`pending`*), so a dry run resolves an instance of a set the same run builds, and does not refuse one that uses a value, a property or a slot the same run adds. A dry run lists an artboard's layers as created, patched, replaced, moved, removed or swapped.
+A dry run passes each file the sets the files before it would create or change (a report holding a `CREATE_SET`, `ADD_PROPERTY`, `DELETE_PROPERTY`, `RENAME_AXIS`, `CREATE_MEMBER` or `DELETE_MEMBER`) as `pending.components` ([`run`](#run-desired-options-promise-report), *`pending`*), so a dry run resolves an instance of a set the same run builds, and does not refuse one that uses a value, a property or a slot the same run adds. A dry run lists an artboard's layers as created, patched, replaced, moved, removed or swapped.
 
 A variable plan that stopped (its `WARNING` carries `stops: true`: the base collection built by an earlier sync) stops the whole run, a dry run included, with `Variable sync stopped, so nothing was written and no style or component was run.` and exit code 1.
 
@@ -964,7 +964,7 @@ With `--dry-run`, steps 4 and 5 stop after the plan. Between them the command se
 
 #### How a plan is printed
 
-1. **A summary line**, `Variable plan: 3 creates · 0 updates · 239 skips (180 unchanged · 40 cannot be written · 19 unsupported type)`: the skips by cause, most frequent first, in the words of [A skip's cause](#a-skips-cause), then `modes`, `renames`, `scopes`, `warnings` and `breaking` when not zero (`drifted` only beside a plan that gives no causes, since the causes count it).
+1. **A summary line**, `Variable plan: 3 creates · 0 updates · 239 skips (180 unchanged · 40 cannot be written · 19 unsupported type)`: the skips by cause, most frequent first, in the words of [A skip's cause](#a-skip-s-cause), then `modes`, `renames`, `scopes`, `warnings` and `breaking` when not zero (`drifted` only beside a plan that gives no causes, since the causes count it).
 2. **The rows to read**: each warning, drifted path, breaking line, reported skip as `skipped: …` and note as `note: …`.
 3. **The other skips**, cause by cause: `unchanged` is counted and not listed, and every other cause's rows are printed as `skipped: <reason>`, ten per cause, then `…and N more; --verbose lists them`: the counts are whole, only the list is cut.
 4. **After a real run**, `Variable sync: N applied · N skipped`, with `· N failed` and `· N cancelled` when not zero. Each reported skip follows a second time, as `skipped: <reason>`: it is the plan's, not another problem. Each reason a step failed for has a line of its own, `failed: <reason>`, with ` (N operations)` where several failed for it.
@@ -1474,7 +1474,7 @@ Never executed. They carry the plan's findings to the UI.
 
 - **`reason`** is the sentence, naming the token, and the context where there is one. `unchanged`: the document and Figma agree. `drifted`: **Figma holds a different value than the last sync wrote**, so the path is skipped to protect a local edit, not because nothing changed.
 - **`message`**, optional, carries detail the short reason cannot.
-- **`cause`** says why, one word of a closed set ([A skip's cause](#a-skips-cause)).
+- **`cause`** says why, one word of a closed set ([A skip's cause](#a-skip-s-cause)).
 - **`reported: true`** marks a skip the command line prints among the rows worth reading: a text style with no family Figma can load, a refused scope declaration, an opacity outside 0 to 1, a variable of another type, a copy.
 
 A person's copy of a variable or a style this document's sync wrote is one reported `SKIP` each, `path` the token its stamp names: `"color/label copy" (VariableID:1:9) is a copy of Toghen's "color/label", left alone`.
