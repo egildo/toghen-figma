@@ -693,8 +693,6 @@ The command line checks the files before it plans the variables, so the sync lea
 
 **Not covered yet.** A part token that is a style, such as typography or a shadow, keeps its own style under its full path, with no mode. A part token whose variable type differs from its rest token's keeps its own variable, and its mode falls back to the rest.
 
-**Run in a real file (13 October 2026).** The running example's button was synced into an empty file, with the sentences above. The file held the shared `variant` collection (modes `rest`, `primary`) and `state` collection (`rest`, `hover`, `pressed`, `disabled`), `button/backgroundColor` in `state` with its link `button/backgroundColor--variant` in `variant`, `button/selected/backgroundColor` in `state` (selection stays in the path), and 16 members that pin one mode of each folded axis. Each member's fill resolved to the colour the tokens give for it: hover wins over the primary variant, a disabled primary keeps the primary colour, and a hover member inside a frame set to dark takes the dark value.
-
 ### Bindings from the tokens
 
 When a component's tokens are keyed by the CSS properties they fill, the file does not have to bind them one by one. The button's caption is a text layer in the `button` group:

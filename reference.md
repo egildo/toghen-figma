@@ -938,7 +938,7 @@ Files that name each other in a cycle stop the run after the check and before th
 
 A dry run passes each file the sets the files before it would create or change (a report holding a `CREATE_SET`, `ADD_PROPERTY`, `DELETE_PROPERTY`, `RENAME_AXIS`, `CREATE_MEMBER` or `DELETE_MEMBER`) as `pending.components` ([`run`](#rundesired-options-promisereport), *`pending`*), so a dry run resolves an instance of a set the same run builds, and does not refuse one that uses a value, a property or a slot the same run adds. A dry run lists an artboard's layers as created, patched, replaced, moved, removed or swapped.
 
-A variable plan that stopped (its `WARNING` carries `stops: true`: the base collection built by an earlier sync, a modifier with no default) stops the whole run, a dry run included, with `Variable sync stopped, so nothing was written and no style or component was run.` and exit code 1.
+A variable plan that stopped (its `WARNING` carries `stops: true`: the base collection built by an earlier sync) stops the whole run, a dry run included, with `Variable sync stopped, so nothing was written and no style or component was run.` and exit code 1.
 
 ### A run
 
@@ -1090,7 +1090,7 @@ Each is read back from there where `node.get` reports nothing and its silence do
 
 The run hands its steps to the component writer (`writeComponentsWith`, `main/components/run.ts`), `figcraftWriter` in `cli/figcraftApply.ts`. Each step is one batch, `page.select` first.
 
-Before the plan is reported or written, `refuses` lists what the writer does not build and, in every member, what FigCraft never settles on, with its line in the file, and the run, a dry one too, stops with `will not build "<component>": nothing was written` and one line each. A line about a layer begins `"<component>" <address>: `, one about a property `"<component>": `:
+Before the plan is reported or written, `refuses` lists what the writer does not build and, in every member, what FigCraft never settles on, with its line in the file. That file is not built, in a dry run too: the run prints `will not build "<component>": nothing was written` and one line each, then goes on to the next file and exits 1. A line about a layer begins `"<component>" <address>: `, one about a property `"<component>": `:
 
 | The file writes | The line |
 |---|---|
