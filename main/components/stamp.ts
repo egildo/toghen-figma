@@ -87,6 +87,11 @@ export interface Stamp {
    * A run told to skip what has not changed leaves the set or artboard unread while it is the same.
    */
   fingerprint?: string;
+  /**
+   * On a set or an artboard's frame: the token document of the last run that finished it, by the name its variables' and
+   * styles' stamps start with (`documentNameOf`). Absent where no run with a document has finished it since it was recorded.
+   */
+  document?: string;
 }
 
 const IDENTITY_TEXT = ['token', 'modifier', 'component', 'member', 'address', 'artboard'] as const;
@@ -151,6 +156,7 @@ export function getStamp(object: PluginDataMixin): Stamp | undefined {
       ...(Object.keys(bound).length > 0 ? { bound } : {}),
       ...positionOf(parsed.placed),
       ...(typeof parsed.fingerprint === 'string' ? { fingerprint: parsed.fingerprint } : {}),
+      ...(typeof parsed.document === 'string' ? { document: parsed.document } : {}),
     };
   } catch (_unreadable) {
     // No stamp reads as an empty string, which does not parse; a stamp someone edited by hand is not ours to interpret.
@@ -205,12 +211,14 @@ export function updateStamp(node: Stamped, change: Partial<Stamp>): void {
   const placed = change.placed ?? held?.placed;
   const fingerprint = change.fingerprint ?? held?.fingerprint;
   const bound = change.bound ?? held?.bound;
+  const document = change.document ?? held?.document;
   const next: Stamp = {
     is: { ...held?.is, ...change.is },
     receipt: change.receipt ?? held?.receipt ?? {},
     ...(bound && Object.keys(bound).length > 0 ? { bound } : {}),
     ...(placed ? { placed } : {}),
     ...(fingerprint ? { fingerprint } : {}),
+    ...(document !== undefined ? { document } : {}),
   };
   // A stamp that names another id, or none, is written again with the node's.
   if (node.getSharedPluginData(NAMESPACE, STAMP_KEY) !== textOf(node, next)) setStamp(node, next);

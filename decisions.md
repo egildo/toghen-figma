@@ -2704,3 +2704,37 @@ In FigCraft, a dry run with `--skip-unchanged` read no top-level frame's insides
 ## Released: 0.3.2 (25 December 2026)
 
 The entries of 25 December 2026 above that no earlier release holds are in this version.
+
+## Ruled and built: a set says which token document it was built from (25 December 2026)
+
+**Status:** built, not released. Answer 1a of the nine questions of 25 December 2026. It closes *Not covered: two systems built into one file* of the entry *Ruled and built: every run says what no file of it declares*.
+
+A set's stamp held the component's name alone. So `--prune --allow-breaking` with one of two documents in one file removed the other's sets, and the note named them.
+
+**Now** the run that finishes a set or an artboard writes the token document's name in its stamp, as `document`. `--prune` and the note leave alone what another document built.
+
+- **No record** is read as before: any run may name it or list it. Its next build with a document records it.
+- **A `components` run without `--resolver`** has no document. It writes no record and keeps the one there. With `--prune` it lists and removes no set or artboard that records a document, and one `warning:` names them, the documents and the way on. The rest of the run goes on, and the warning changes no exit code. Its note, without `--prune`, leaves them out too, since `--prune` would not take them.
+- **In Figma the plugin may hold a document from an earlier load.** The command says `noDocument` when it was given none, so the two targets answer the same.
+
+**What a document is known by: its name**, as the token paths in the stamps of its variables and styles start with it (`documentNameOf`, a dot written as a hyphen). It is what `--prune` for tokens, the warning of what another document wrote and the kept picture go by. It is in the document, so it survives a moved checkout, another folder and another machine. *Rejected:* the file's path, which changes with the folder; and a hash of the contents, which changes with every edit.
+
+**Its limits,** the same as for variables:
+
+- **Two documents of one name are one.** So are two with no name, which are both `resolved`.
+- **Token files with no `--name`** take the name of their common folder. Two systems that each keep theirs in `tokens/` are one document, and a renamed folder is a renamed document.
+- **A renamed document.** What its files still declare is recorded under the new name by the next build. A set no file declares any more keeps the old name, and no run under the new one lists it. A run under the old name does.
+
+**Recording is no step.** A plan of a file built by 0.3.2 counts 0 steps, and the build writes only the stamps of the sets and artboards it was given. `--skip-unchanged` skips one only if it records the run's document, so each is read whole once and then skipped again.
+
+**Breaks:** `components --prune` without `--resolver` no longer removes a set that was built with a document. A tool that checks the exit code alone does not see it.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, the same output from both: two documents, each with two sets and an artboard, in one file; the second run of each, 0 steps; the note and `--prune` of each, naming and removing its own alone; the same tokens and files from another folder; a run without `--resolver`, dry and real. A file built by 0.3.2: any run lists the others' sets until they are built again; the first build changed two values in the whole file, the stamps of the set and the artboard it was given, by `document` alone. With 0.20.0 alone: a renamed document, and 0.3.2 run on a recorded file, which drops the record, so the sets are treated as before until the next build. On the tests' stand-in for Figma: the same cases, and a plugin that still holds a document.
+
+**Not covered:**
+
+- **Two documents that both declare a component of one name** share its set, as before, and each build takes it and records its own name. Nothing warns, as the sync does for variables.
+- **A member outside any set** (a stray) names no component and no document. A run with `--allow-breaking` removes it whoever left it, as before.
+- **A set whose first build failed partway** has no record until a build finishes it.
+
+**Not measured:** Figma itself, and the running FigCraft app.

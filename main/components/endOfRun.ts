@@ -85,6 +85,8 @@ export const strayLine = (stray: Stray): string =>
 export interface Declared {
   components: ReadonlySet<string>;
   artboards: ReadonlySet<string>;
+  /** The run's token document (`documentNameOf`); absent for a run given none. */
+  document?: string;
 }
 
 /** A set or an artboard frame Toghen made that no file of a pruning run declares (specs, *Removing what has no source*). */
@@ -102,8 +104,15 @@ export function notePruning(declared: Declared): void {
   run.declared = declared;
 }
 
-/** Toghen's sets and artboard frames on every page that no file declares, loading each page first. A copy is not one. */
-async function undeclared(declared: Declared): Promise<Array<Pick<Orphan, 'kind' | 'name' | 'node'>>> {
+/** The token document a set or an artboard frame was built from, where its stamp says it. */
+const builtFrom = (node: SceneNode): string | undefined => stampOn(node)?.document;
+
+/**
+ * Toghen's sets and artboard frames on every page that no file declares, loading each page first. A copy is not one.
+ * `ours` are the run's to remove: built from its document, or with none recorded. `others` were built from another
+ * document, or from any where the run has none.
+ */
+async function undeclared(declared: Declared): Promise<Record<'ours' | 'others', Array<Pick<Orphan, 'kind' | 'name' | 'node'>>>> {
   for (const page of figma.root.children) await page.loadAsync();
   const sets = (await sortNodes(findInEveryPage({ types: ['COMPONENT_SET'], sharedPluginData: stampedAs('component') }).filter(isStamped)))
     .ours as ComponentSetNode[];
@@ -113,17 +122,19 @@ async function undeclared(declared: Declared): Promise<Array<Pick<Orphan, 'kind'
     const is = stampOn(node)?.is;
     return (node.type === 'COMPONENT_SET' ? is?.component : is?.artboard) ?? node.name;
   };
-  return [
+  const found = [
     ...sets.filter((node) => !declared.components.has(nameOf(node))).map((node) => ({ kind: 'set' as const, name: nameOf(node), node })),
     ...frames
       .filter((node) => !declared.artboards.has(nameOf(node)))
       .map((node) => ({ kind: 'artboard' as const, name: nameOf(node), node })),
   ];
+  const isOurs = ({ node }: { node: SceneNode }): boolean => [undefined, declared.document].includes(builtFrom(node));
+  return { ours: found.filter(isOurs), others: found.filter((one) => !isOurs(one)) };
 }
 
 /** What no file declares, with its page and the person's copies of it: what `--prune` lists and removes. */
 export async function findOrphans(declared: Declared): Promise<Orphan[]> {
-  const orphans = await undeclared(declared);
+  const orphans = (await undeclared(declared)).ours;
   const copiesOf = orphans.length > 0 ? copiesFinder() : undefined;
   return orphans.map((orphan) => ({ ...orphan, id: orphan.node.id, page: pageOf(orphan.node), copies: copiesOf!(orphan.node) }));
 }
@@ -137,20 +148,44 @@ export const orphanLine = (orphan: Orphan): string =>
 /** How many names the note gives before it counts the rest. */
 const NAMED = 10;
 
-/** What a run without `--prune` says of the same sets and artboards: true of a run on some of the files too. */
-export async function undeclaredNote(declared: Declared): Promise<string | undefined> {
-  const found = await undeclared(declared);
-  if (found.length === 0) return undefined;
+/** How many sets and artboards no file declares, and their names, ten at most. */
+function countAndNames(found: ReadonlyArray<Pick<Orphan, 'kind' | 'name'>>): { count: string; names: string } {
   const counts = flatMap(['set', 'artboard'] as const, (kind) => {
     const count = found.filter((one) => one.kind === kind).length;
     return count === 0 ? [] : [`${count} ${kind}${count === 1 ? '' : 's'}`];
   });
   const names = found.slice(0, NAMED).map(({ name }) => `"${name}"`);
   const more = found.length > NAMED ? ` and ${found.length - NAMED} more` : '';
-  const [are, them] = found.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  return { count: `${counts.join(' and ')} ${found.length === 1 ? 'is' : 'are'}`, names: `${names.join(', ')}${more}` };
+}
+
+/** What a run without `--prune` says of the same sets and artboards: true of a run on some of the files too. */
+export async function undeclaredNote(declared: Declared): Promise<string | undefined> {
+  const { ours } = await undeclared(declared);
+  if (ours.length === 0) return undefined;
+  const { count, names } = countAndNames(ours);
+  const them = ours.length === 1 ? 'it' : 'them';
   return (
-    `${counts.join(' and ')} ${are} declared by no file of this run: ${names.join(', ')}${more}; ` +
+    `${count} declared by no file of this run: ${names}; ` +
     `if these files are the whole system, --prune lists ${them}, and with --allow-breaking removes ${them}.`
+  );
+}
+
+/**
+ * What a run with `--prune` and no token document leaves alone, and why: a set whose stamp names a document may be
+ * another system's, and nothing here says which document these files go with.
+ */
+export async function keptLine(declared: Declared): Promise<string | undefined> {
+  if (declared.document !== undefined) return undefined;
+  const { others } = await undeclared(declared);
+  if (others.length === 0) return undefined;
+  const { count, names } = countAndNames(others);
+  const documents = [...new Set(others.map(({ node }) => `"${builtFrom(node)}"`))];
+  const [they, are] = others.length === 1 ? ['it was', 'it is'] : ['they were', 'they are'];
+  return (
+    `${count} declared by no file of this run and ${others.length === 1 ? 'is' : 'are'} left alone: ${names}; ` +
+    `${they} built from the token document${documents.length === 1 ? '' : 's'} ${documents.join(', ')}, and this run has no token document, ` +
+    `so it cannot tell that ${are} its own; pass --resolver with that document to list or remove ${others.length === 1 ? 'it' : 'them'}.`
   );
 }
 

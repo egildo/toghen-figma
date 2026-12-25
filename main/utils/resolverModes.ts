@@ -29,6 +29,12 @@ export function figmaCollectionNameFor(resolver: Resolver, preferred?: string): 
 }
 
 /**
+ * What a document is known by in a Figma file: its name, as the token paths in its variables' and styles' stamps start
+ * with it, and as the stamps of the sets and artboards built from it hold it (`Stamp.document`).
+ */
+export const documentNameOf = (resolver: Resolver): string => resolveSumModes(resolver).dsCollectionName;
+
+/**
  * The most modes Figma lets a collection hold, for every file. Figma's limit depends on the plan of
  * the file (4, 10, 20 or 40); Toghen does not read the plan and takes no other number, so what a
  * design system syncs does not depend on who pays for the file.

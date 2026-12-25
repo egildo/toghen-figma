@@ -623,6 +623,7 @@ async function runSteps(
           dryRun: args.dryRun,
           ...(args.allowBreaking ? { allowBreaking: true } : {}),
           ...(args.prune ? { prune: true } : {}),
+          ...(source ? {} : { noDocument: true }),
         },
       },
       ['COMPONENTS_CHECKED'],
@@ -642,6 +643,8 @@ async function runSteps(
     // Without it, one note counts them: the files may be some of the system's.
     if (checked.type === 'COMPONENTS_CHECKED' && checked.payload.undeclared !== undefined)
       io.stdout(`note: ${checked.payload.undeclared}\n`);
+    // With --prune and no token document, the sets whose stamps name one are not this run's to remove.
+    if (checked.type === 'COMPONENTS_CHECKED' && checked.payload.kept !== undefined) io.stdout(`warning: ${checked.payload.kept}\n`);
   }
 
   // The component files go in dependency order, in a real run and a dry run alike (`shared/components/order.ts`):
@@ -786,6 +789,7 @@ async function runSteps(
       ...(args.allowBreaking ? { allowBreaking: true } : {}),
       ...(args.overwriteDrift ? { overwriteDrift: true } : {}),
       ...(args.skipUnchanged ? { skipUnchanged: true } : {}),
+      ...(source ? {} : { noDocument: true }),
       ...(pending ? { pending } : {}),
     };
     const response = await bridge.request(

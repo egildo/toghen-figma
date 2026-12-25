@@ -150,7 +150,7 @@ The main thread handles requests one at a time, in the order they came; `CANCEL_
 | `LOCK_WRITE` | `{ library: string; entry: LockedLibrary }` | In a target file: write `entry` as `library`'s, replacing that library's entry whole. Answered by `LOCK`, or `ERROR` with `INVALID_PICK` for an empty name or an entry not in `LockedLibrary`'s shape. The command line sends it |
 | `GET_SELECTION` | — | Request current selection info |
 | `RUN_COMPONENT` | `{ text, fileName, options, inputs? }` | Make Figma agree with one component file: the plugin reads the text, evaluates and checks it against the loaded design system, then runs the engine with the `RunOptions`. `inputs` is what an artboard file reads with `(input)`: the tokens of the document the command line resolved, nested by path, each leaf its resolved `$value`; a component file ignores it. The same entry a kept template's build uses (`main/components/file.ts`, `runComponentFile`). A problem is reported as `<fileName>:<line>:<column> <message>`. Sent by the command line |
-| `CHECK_COMPONENTS` | `{ files: { fileName, text }[], names?, inputs?, dryRun?, allowBreaking?, prune? }` | Read and check every file, writing nothing ([The check before a run](#the-check-before-a-run)). Answered by `COMPONENTS_CHECKED`, or `ERROR` with every problem. Sent by the command line before it syncs anything |
+| `CHECK_COMPONENTS` | `{ files: { fileName, text }[], names?, inputs?, dryRun?, allowBreaking?, prune?, noDocument? }` | Read and check every file, writing nothing ([The check before a run](#the-check-before-a-run)). Answered by `COMPONENTS_CHECKED`, or `ERROR` with every problem. Sent by the command line before it syncs anything |
 | `FINISH_COMPONENTS` | `{ dryRun?, allowBreaking? }` | The end of a run, once, after its last component or artboard step: removes the strays when `allowBreaking`, and, when the check had `prune`, the sets and artboards no file declares, then restacks Toghen's sets and artboards on each page the run created or changed one on (`main/components/endOfRun.ts`, the rules in `shared/components/stack.ts`). With `dryRun` it only says, per page, which sets the restack at today's sizes would move and which were moved by hand. Answered by `COMPONENTS_FINISHED`. Sent by the command line, and by a template build from the screen |
 | `CANCEL_OPERATION` | — | Abort the active operation; the plan is kept, so re-planning is the resume |
 | `RESIZE_UI` | `{ width, height, remember? }` or `{ mode }` | Resize the plugin window. With a size, a drag of the grip; `remember` ends it and persists the size under the window's current mode. With `mode` (`narrow` or `wide`), the window switch: that mode's remembered size is applied and the mode is stored |
@@ -193,7 +193,7 @@ Where nothing matches, the plan is one `SKIP`, `no nodes matched query`.
 | `LIBRARY_KEYS_READ` | `LibraryKeys` | What a library file says of its own keys. Answers `LIBRARY_KEYS` |
 | `SELECTION_CHANGED` | `{ ids, names, count, pageId }` | Selection changed, or answered by `GET_SELECTION`. A change of page raises it too, and `pageId`, the page in view, says so |
 | `COMPONENTS_FINISHED` | `{ removed: string[], moved: string[], notes: string[] }` | Answer to `FINISH_COMPONENTS`: one line for each thing removed, moved or noticed ([The end of a run](#the-end-of-a-run)) |
-| `COMPONENTS_CHECKED` | `{ files: number, strays?: string[], orphans?: string[], undeclared?: string }` | Answer to `CHECK_COMPONENTS` when no file has a problem; otherwise it is an `ERROR` with `problems`. `files` is how many were checked. `strays`, the members outside any set, one breaking line each, and `orphans`, the sets and artboards no file declares (with `prune` only), are present when there are some; unless the check was for a dry run or `allowBreaking`, they are `problems` instead. `undeclared`, without `prune` only, is one note that counts and names the same sets and artboards; absent when there are none |
+| `COMPONENTS_CHECKED` | `{ files: number, strays?: string[], orphans?: string[], undeclared?: string, kept?: string }` | Answer to `CHECK_COMPONENTS` when no file has a problem; otherwise it is an `ERROR` with `problems`. `files` is how many were checked. `strays`, the members outside any set, one breaking line each, and `orphans`, the sets and artboards no file declares (with `prune` only), are present when there are some; unless the check was for a dry run or `allowBreaking`, they are `problems` instead. `undeclared`, without `prune` only, is one note that counts and names the same sets and artboards; absent when there are none |
 | `COMPONENT_RUN` | `{ component: string, report: CompactReport }` | Answer to `RUN_COMPONENT`: the engine's `Report` with each step summarised ([`CompactReport`](#the-report-over-the-socket)). A run the engine stopped arrives as `ERROR` with `problems` |
 | `ERROR` | `{ message, code, commandType, problems? }` | Any command that could not complete. `problems` is present for `COMPONENT_RUN_FAILED`, every reason the engine stopped, and for `INVALID_TEMPLATE` from `KEEP_TEMPLATE`, every problem of the file: one per entry, with the headline in `message` |
 
@@ -709,7 +709,8 @@ A token counts as covered when the variable stamped for it, in the collection it
 | `names` | checks too that every token and style a file names is in the loaded design system |
 | `inputs` | the values an artboard file takes |
 | `dryRun`, `allowBreaking` | with either, a stray, and with `prune` a set or an artboard with no source, is no problem: it is carried in the answer, in `strays` or `orphans` |
-| `prune` | the files are the whole system: each set and artboard frame Toghen made, not a copy, that none of them declares is one breaking line, as a stray is, and the end of the run removes it |
+| `prune` | the files are the whole system: each set and artboard frame Toghen made, not a copy, that none of them declares is one breaking line, as a stray is, and the end of the run removes it. Not one whose stamp names another token document |
+| `noDocument` | the run was given no token document, whatever the plugin holds from an earlier load. With `prune`, each set or artboard whose stamp names a document is left alone, and `kept` says why |
 
 **The layout.** The payload has no layout of its own: the plugin reads each file's `layout` from its text, and remembers the token groups of the files with `layout=parts` for the loaded document (each check replaces the list), so the variable sync that follows keeps those components' axes in the path. A sync that did not check the files first lays every component out folded.
 
@@ -867,7 +868,7 @@ To standard output, one JSON array: per file, in the order given, `{ file, compo
 | `--overwrite-drift` | all three | `overwriteDrift` of both plans and of `RunOptions`: every drifted mode and style, and every component or artboard field edited by hand since Toghen wrote it, is written with the document's value | Without it a hand edit is kept and reported, and the exit code stays 0 |
 | `--allow-breaking` | all three | `RunOptions.allowBreaking` for components, and `PLAN_VARIABLE_SYNC`'s `allowBreaking` | Without it a run with a breaking step exits 1, a dry run too. In the variable plan: `Variable sync will not run: N step(s) would lose something in Figma, and nothing was written; pass --allow-breaking to take it` |
 | `--prune` | all three | The files given are the whole system: what no file declares, and what no token has, is listed as breaking, and removed at the end of the run | It removes only beside `--allow-breaking`; without it a real run that lists anything exits 1. A dry run that lists anything exits 1. See [Removing what has no source](#removing-what-has-no-source) |
-| `--skip-unchanged` | `components`, `sync` | `RunOptions.skipUnchanged`: each set and artboard whose stamp holds the fingerprint of what this run would write is left unread, `<name>: unchanged, its fingerprint the same; not read` (` (dry run)` after the name in a dry run) | A change made by hand in one left unread is not looked for. In FigCraft, a dry run with it reads an artboard's layers only where it compares that artboard |
+| `--skip-unchanged` | `components`, `sync` | `RunOptions.skipUnchanged`: each set and artboard whose stamp holds the fingerprint of what this run would write is left unread, `<name>: unchanged, its fingerprint the same; not read` (` (dry run)` after the name in a dry run). One whose stamp does not name the run's token document is read | A change made by hand in one left unread is not looked for. In FigCraft, a dry run with it reads an artboard's layers only where it compares that artboard |
 | `--verbose` | all three | Lists every skip and what each write changes. See [What `--verbose` adds](#what-verbose-adds) | |
 | `--figcraft <port>` | all three; `lock` | Runs into the file FigCraft shows, through its control socket on `127.0.0.1:<port>`, instead of through the plugin, with no pairing ([Into FigCraft](#into-figcraft)) | Not with `--figcraft-file`. A port nothing answers on: exit 1 |
 | `--figcraft-file <path.figcraft>` | all three; `lock` | Runs the same into a `.figcraft` file with no app, through a headless `figcraft-cli mcp`, and saves it once the run has completed ([Headless](#headless)) | Not with `--figcraft`. A path not ending in `.figcraft` is refused. A run that exits 1 saves nothing |
@@ -883,6 +884,7 @@ The style plan is given the same `--collection` as the variable plan, so its bin
 With `--prune` the files given are the whole system for the file the run writes (`prune` of `CHECK_COMPONENTS`).
 
 - **Sets and artboards.** Each one Toghen made there that no file declares is listed as `breaking: <line>`. A real run stops before its first write without `--allow-breaking`, and with it removes them at its end, leaving a page it empties.
+- **Another document's** are left alone, by the listing and by the note: those whose stamps name a token document other than the run's. One that names none is any run's. A `components` run without `--resolver` has no document, so it lists and removes only those that name none.
 - **Without `--prune`**, `components` and `sync` print one `note:` for the same sets and artboards, before the plans, dry or real. It counts them all and names ten, sets first, then `and N more`. It changes no exit code. The screen does not show it.
 - **Variables and styles.** `variables` and `sync` also send both plans `prune: 'list'`, which lists each variable and style no token has any more. Without `--allow-breaking` they stop the run before its first write, the styles too. A real run with it in which every step succeeded ends with a plan of each with `prune: 'remove'`, styles first.
 
@@ -893,6 +895,7 @@ With `--prune` the files given are the whole system for the file the run writes 
 | a dry run finds variables or styles | `one variable and one style have no token; a run with --prune and --allow-breaking removes them.` | 1 |
 | a step of the run failed | `… with no token were not removed: the run did not complete.` | 1 |
 | no `--prune`, and there are sets or artboards no file of the run declares | `note: 1 set and 1 artboard are declared by no file of this run: "Gone", "Old"; if these files are the whole system, --prune lists them, and with --allow-breaking removes them.` (`1 set is … lists it … removes it` for one) | unchanged |
+| `--prune` on `components` without `--resolver`, and a set or artboard no file declares names a document | `warning: 1 set is declared by no file of this run and is left alone: "Gone"; it was built from the token document "Kit", and this run has no token document, so it cannot tell that it is its own; pass --resolver with that document to list or remove it.` | unchanged |
 | each removal | `removed the style "lead"`, `removed the variable "pad" of "Demo"` | 0 |
 
 #### What `--verbose` adds
@@ -1905,6 +1908,7 @@ interface Stamp {
   bound?: Record<string, { id: string; name: string }[]>; // a layer's field Toghen bound → the variables it was bound to when written; absent on a stamp written before it was recorded
   placed?: { x: number; y: number }; // a set or an artboard's frame: where Toghen last put it
   fingerprint?: string;              // a set or an artboard's frame: what the last real run that finished it would write, hashed (`fingerprintOf`)
+  document?: string;                 // a set or an artboard's frame: the token document of the last run with one that finished it, by the name token paths start with (`documentNameOf`)
 }
 
 interface Identity {                 // one facet or more; a member's root is a member and a layer
@@ -2246,6 +2250,7 @@ interface RunOptions {
   pending?: Pending;       // names a dry run counts as present because an earlier step would create them; a real run refuses it
   libraries?: string[];    // the libraries the file declares (a blueprint's `library` lines), whose names resolve through the lock; see *The lock*
   skipUnchanged?: boolean; // leave unread a set or an artboard whose stamp holds the fingerprint of what this run would write; see specs, *Skipping what has not changed*
+  noDocument?: boolean;    // the run was given no token document: one the plugin holds from an earlier load is not recorded in the stamp
 }
 
 interface Pending {

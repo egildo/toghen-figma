@@ -323,7 +323,7 @@ note: 3 variables are left over: no token of the document has them any more; --p
 - **What counts** is what this document's sync wrote and nothing writes any more: also the variable of a part that is now a mode, one of a token only a context outside `figma.include` defines, and a style whose token is now a variable. A token the plan skips or refuses still has its variable. So does a style whose token only another context defines.
 - **What never counts:** what you made, your copies (one whose original goes loses its stamp, and the row says so), another document's, and anything in a collection the plan says it may not write to. A document with no token at all removes nothing.
 - **What you bound to one by hand** is not looked for: the run does not say a layer still uses it. A collection left empty stays.
-- **Two documents of one name** are one document to the sync: `--prune` with either lists the other's tokens. Give each its own name.
+- **Two documents of one name** are one document to the sync: `--prune` with either lists the other's tokens, sets and artboards. Give each its own name.
 
 ### Two documents in one file
 
@@ -897,7 +897,15 @@ Without it, a breaking step in the variables stops the run before anything is wr
 
 **`--prune`** takes the files you give as the whole system. Give it every file, or it takes the ones left out for gone. Each set and artboard Toghen made in the file that none of them declares is listed as breaking, and, where tokens are synced, so is [each variable and style no token has any more](#a-token-that-moves-or-goes). With `--allow-breaking` they are removed at the end of the run; without it, a real run stops before its first write. Where a library and a file of artboards are built by two runs, the `sync` into the library and the `components` run into the artboards each take it, for their own file.
 
-Without it, a run only says in a note how many there are, and names up to ten of the sets and artboards. A set does not say which token document it was built from: where two systems are built into one file, a run of either names the other's sets, and `--prune` lists them too. Do not prune such a file.
+Without it, a run only says in a note how many there are, and names up to ten of the sets and artboards.
+
+**Two systems in one file.** Each set and artboard records the token document it was built from, by the document's name. The note and `--prune` leave another document's alone.
+
+- **One built by 0.3.2 or earlier has no record,** so any run may name it and `--prune` list it. Its next build with a document records it, with `--skip-unchanged` too. Build both systems once before you prune such a file, and read the listing: a set no file declares any more is not built again, so it gets no record.
+- **`components` without `--resolver`** has no document. With `--prune` it removes no set that records one, and says so in a warning.
+- **Give each document its own name.** Two of one name count as one. Token files with no `--name` take the name of their folder, so pass `--name`.
+- **Before you rename a document, prune.** A set that no file declares any more keeps the old name, and no run under the new name lists it. To remove it later, run once with `--prune` under the old name, or delete it by hand.
+- **Give each component its own name.** Two documents that both declare a `Button` share one set, and each run takes it.
 
 ### What a dry run tells you, and the exit code
 

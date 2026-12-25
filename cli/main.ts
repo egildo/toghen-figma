@@ -64,7 +64,8 @@ a plan prints its skips counted by cause, and lists the rows of every cause but 
 it trusts the fingerprint: a change made by hand in such a set or artboard is not looked for. Without it, every one is read and compared, as before.
 --prune says the files given are the whole system: each set and artboard Toghen made in the file that none of them declares is listed as breaking,
 and, where tokens are synced, so is each variable and style the document's sync wrote that no token has any more. A real run with --allow-breaking too
-removes them at its end; a page or a collection it leaves empty stays. A dry run that lists any exits 1, for a check to fail on.
+removes them at its end; a page or a collection it leaves empty stays. What another token document built is left alone; components without --resolver
+has no document, so it removes no set or artboard whose stamp names one. A dry run that lists any exits 1, for a check to fail on.
 Without --prune a note says how many there are, names up to ten of the sets and artboards, and changes no exit code.
 `;
 

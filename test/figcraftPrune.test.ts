@@ -186,4 +186,36 @@ describe('--prune for tokens', () => {
     assert.match(real.stdout, /Note: 0 steps/);
     assert.equal(fake.tabs[0].styles.find((style) => style.id === lead.id)!.name, 'lead');
   });
+
+  it("leaves another document's set alone, and with no document says why it deletes none", async () => {
+    const other = BEFORE.replace('"Demo"', '"Other"');
+    const card = 'component Card\nFRAME Card layoutMode=VERTICAL\n';
+    await built();
+    assert.equal((await sync(other, card)).code, 0);
+    const sets = () =>
+      fake.tabs[0].pages.flatMap((page) => page.children ?? []).flatMap(({ type, name }) => (type === 'COMPONENT_SET' ? [name] : []));
+    assert.deepEqual(sets().sort(), ['Card', 'Note']);
+
+    const plain = await sync(other, card, '--dry-run');
+    assert.doesNotMatch(plain.stdout, /declared by no file/);
+    const pruned = await sync(other, card, '--prune', '--allow-breaking');
+    assert.equal(pruned.code, 0, pruned.stdout + pruned.stderr);
+    assert.deepEqual(sets().sort(), ['Card', 'Note']);
+
+    let said = '';
+    const io: Io = {
+      cwd: '/',
+      readFile: () => card,
+      stdout: (line) => (said += line),
+      stderr: (line) => (said += line),
+      pairingFile: '/never-written',
+    };
+    const code = await main(['components', 'card.component.kdl', '--figcraft', String(fake.port), '--prune', '--allow-breaking'], io);
+    assert.equal(code, 0, said);
+    assert.match(
+      said,
+      /^warning: 1 set is declared by no file of this run and is left alone: "Note"; it was built from the token document "Demo"/m,
+    );
+    assert.deepEqual(sets().sort(), ['Card', 'Note']);
+  });
 });
