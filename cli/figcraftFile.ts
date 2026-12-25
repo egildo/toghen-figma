@@ -474,7 +474,6 @@ export function translate(op: Operation, held?: FcStyle): Translation {
       };
     }
     case 'BIND_VARIABLE':
-    case 'UNBIND_VARIABLE':
     case 'APPLY_TOKEN':
       throw new Error('Binding layers is not built for FigCraft yet; the FigCraft target syncs variables and styles.');
     // Nothing to write in the file: the stamp goes into the record (`figcraftRecord.ts`).

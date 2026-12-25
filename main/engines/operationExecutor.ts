@@ -136,7 +136,7 @@ const NON_SCENE_NODE_TYPES: ReadonlySet<string> = new Set(['DOCUMENT', 'PAGE']);
  * Uses the **async** accessor deliberately. `figma.getNodeById` is deprecated
  * and, per the Plugin API typings, *"will throw an exception if the plugin
  * manifest contains `documentAccess: dynamic-page`"* — which this plugin's
- * manifest does. Every `BIND_VARIABLE` and `UNBIND_VARIABLE` therefore failed in
+ * manifest does. Every `BIND_VARIABLE` therefore failed in
  * a real Figma file, while the tests passed because no mock defined the method
  * and no test reached the binding branch.
  */
@@ -162,7 +162,7 @@ async function getVariableById(variableId: string): Promise<Variable> {
   return variable;
 }
 
-function bindPaintColor(node: SceneNode, property: 'fills[0].color' | 'strokes[0].color', variable: Variable | null): void {
+function bindPaintColor(node: SceneNode, property: 'fills[0].color' | 'strokes[0].color', variable: Variable): void {
   const key = property.startsWith('fills[') ? 'fills' : 'strokes';
   const paints = (node as unknown as Record<string, unknown>)[key];
 
@@ -176,16 +176,13 @@ function bindPaintColor(node: SceneNode, property: 'fills[0].color' | 'strokes[0
   }
 
   // Measured §8: a paint bound again on an existing node draws the colour it carries, so it is given the variable's.
-  let paint: SolidPaint = firstPaint;
-  if (variable) {
-    const { r, g, b } = variable.resolveForConsumer(node).value as RGBA;
-    paint = { ...firstPaint, color: { r, g, b } };
-  }
+  const { r, g, b } = variable.resolveForConsumer(node).value as RGBA;
+  const paint: SolidPaint = { ...firstPaint, color: { r, g, b } };
   const bound = figma.variables.setBoundVariableForPaint(paint, 'color', variable);
   (node as unknown as Record<string, unknown>)[key] = [bound, ...paints.slice(1)] as Paint[];
 }
 
-async function bindNodeProperty(node: SceneNode, property: string, variable: Variable | null): Promise<void> {
+async function bindNodeProperty(node: SceneNode, property: string, variable: Variable): Promise<void> {
   if (property === 'fills[0].color' || property === 'strokes[0].color') {
     bindPaintColor(node, property, variable);
     return;
@@ -198,7 +195,7 @@ async function bindNodeProperty(node: SceneNode, property: string, variable: Var
 
   // A field of the field table is bound by the field writer, as a build and Apply bind it: one binding path.
   // A convention names its variable, not a token, so the variable stands for the token.
-  if (variable && Object.prototype.hasOwnProperty.call(FIELDS, property) && FIELDS[property].token?.bind?.call === 'field') {
+  if (Object.prototype.hasOwnProperty.call(FIELDS, property) && FIELDS[property].token?.bind?.call === 'field') {
     await writeToken(node, property, variable.name, resolvedFor(variable));
     return;
   }
@@ -374,12 +371,6 @@ async function writeToFigma(op: Operation): Promise<string | undefined> {
       return op.variableId;
     }
 
-    case 'UNBIND_VARIABLE': {
-      const node = await getSceneNodeById(op.nodeId);
-      await bindNodeProperty(node, op.property, null);
-      return undefined;
-    }
-
     case 'APPLY_TOKEN': {
       // Answers the variable when the field was bound whole; nothing when it, or part of it, was written as the value in `op.context`.
       const node = await getSceneNodeById(op.nodeId);
@@ -545,8 +536,6 @@ export function labelForOperation(op: Operation): string {
       return `Stamping "${op.path}" with its id`;
     case 'BIND_VARIABLE':
       return `Binding ${op.property} on node ${op.nodeId}`;
-    case 'UNBIND_VARIABLE':
-      return `Unbinding ${op.property} on node ${op.nodeId}`;
     case 'APPLY_TOKEN':
       return `Applying ${op.path} to ${op.field} of "${op.nodeName}"`;
     case 'CREATE_STYLE':

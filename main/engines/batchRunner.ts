@@ -33,7 +33,6 @@ function resolveOperationIds(op: Operation, registry: SymbolicIdRegistry): Opera
     case 'SET_CODE_SYNTAX':
     case 'SET_VARIABLE_SCOPES':
       return { ...op, variableId: registry.resolve(op.variableId) };
-    case 'UNBIND_VARIABLE':
     case 'APPLY_TOKEN':
     case 'STAMP':
     case 'CREATE_COLLECTION':

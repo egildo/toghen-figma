@@ -202,7 +202,7 @@ Where nothing matches, the plan is one `SKIP`, `no nodes matched query`.
 ### The payload shapes
 
 ```typescript
-type ErrorCode = 'INVALID_DOCUMENT' | 'INVALID_CONVENTIONS' | 'NO_RESOLVER' | 'NO_PLAN' | 'FIGMA_API_ERROR' | 'COMPONENT_RUN_FAILED' | 'INVALID_TEMPLATE' | 'INVALID_PICK' | 'OPERATION_CANCELLED' | 'INVALID_QUERY';
+type ErrorCode = 'INVALID_DOCUMENT' | 'INVALID_CONVENTIONS' | 'NO_RESOLVER' | 'NO_PLAN' | 'FIGMA_API_ERROR' | 'COMPONENT_RUN_FAILED' | 'INVALID_TEMPLATE' | 'INVALID_PICK' | 'INVALID_QUERY';
 
 interface ErrorPayload { message: string; code: ErrorCode; commandType: string; problems?: string[] }
 
@@ -245,7 +245,6 @@ What each `ErrorCode` says:
 | `INVALID_TEMPLATE` | a file cannot be kept, no template of that name is kept, or a blueprint was asked to build | `KEEP_TEMPLATE`, `PLAN_BUILD`, `EXECUTE_BUILD`, `LOOK_UP_NEEDS` |
 | `INVALID_PICK` | the selected layer has nothing to pick, or the entry to write is not in the lock's shape | `LOCK_PICK`, `LOCK_WRITE` |
 | `INVALID_QUERY` | Apply was given no token or group it can write, or a field that does not go with it | `PLAN_APPLY` |
-| `OPERATION_CANCELLED` | declared, and sent by nothing: a cancelled run ends in its `OperationSummary`, with `cancelled` counted | none |
 
 #### The audit's answer
 
@@ -1019,7 +1018,7 @@ Each operation is `translate(op, held?)` in `cli/figcraftFile.ts`, run as one `c
 | `UPDATE_STYLE` | `style.bind {style, field}` for each field FigCraft lists as bound, `style.update {style, value}`, then the bindings |
 | `RENAME_STYLE` · `DELETE_STYLE` | `style.update {style, name}` · `style.delete {style}` |
 | `STAMP` | none: the stamp goes into the record |
-| `BIND_VARIABLE` · `UNBIND_VARIABLE` · `APPLY_TOKEN` | refused: `Binding layers is not built for FigCraft yet; the FigCraft target syncs variables and styles.` |
+| `BIND_VARIABLE` · `APPLY_TOKEN` | refused: `Binding layers is not built for FigCraft yet; the FigCraft target syncs variables and styles.` |
 
 The values, as FigCraft takes them:
 
@@ -1422,7 +1421,6 @@ Never one that another token of the plan takes, by the name a person gave it: it
 | Operation | Description |
 |---|---|
 | `BIND_VARIABLE` | Bind a variable to a node property (scalar or paint). A property that is a `field` binding of the field table is bound through the field writer; `fills[0].color` and `strokes[0].color` bind the first paint |
-| `UNBIND_VARIABLE` | Remove a variable binding from a node property. No plan makes one today; the executor carries it out if given one |
 | `APPLY_TOKEN` | Apply: write one token on one field of one layer, through the field writer. No stamp |
 
 #### Apply a token to layers
