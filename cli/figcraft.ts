@@ -31,6 +31,7 @@ import { setState } from '../main/runtimeState.js';
 import { defaultTokenTypeMap, figcraftTokenTypeMap, figcraftTokenTypeMapBefore021 } from '../shared/tokenTypeMap.js';
 import { writeComponentsWith } from '../main/components/run.js';
 import { pinLibraryModes } from '../main/components/resolve.js';
+import { NAMESPACE, STAMP_KEY } from '../main/components/stamp.js';
 import { loadLock } from '../main/utils/lockStore.js';
 import type { Operation } from '../shared/operations.js';
 import type { Command, Response } from '../shared/protocol.js';
@@ -49,7 +50,7 @@ import {
 } from './figcraftRecord.js';
 import { figcraftWriter } from './figcraftApply.js';
 import { lockedFrom, splitKey, type FcLibrary } from './figcraftLibrary.js';
-import { clearWrites, hasWrites, noWrites, sceneOf, writeSteps, type FcNode, type Scene } from './figcraftScene.js';
+import { clearWrites, dataKey, hasWrites, noWrites, sceneOf, writeSteps, type FcNode, type Scene } from './figcraftScene.js';
 
 /** One connection to FigCraft, its control socket or a headless session: one reply to each request, by its id. */
 export interface Control {
@@ -638,9 +639,11 @@ async function readPages(control: Control, pin: Pin, shallow = false): Promise<{
     'Read',
     list.map((page) => ({ command: 'node.get', params: { id: page.id } })),
   )) as FcNode[];
-  // Shallow, a top-level frame is read without what is inside it, which `loadAsync` reads when a run compares it: an
-  // artboard a dry run skips by its fingerprint is never read. Sets are read whole, as instances are resolved in them.
-  const tops = pages.flatMap((page) => page.children ?? []).filter((top) => !shallow || top.type !== 'FRAME');
+  // Shallow, a top-level frame Toghen stamped is read without what is inside it, which `loadAsync` reads when a run
+  // compares it: an artboard a dry run skips by its fingerprint is never read. A person's own frame may hold a set, and
+  // sets are read whole, as instances are resolved in them.
+  const stamped = (top: FcNode): boolean => Boolean(top.pluginData?.[dataKey(NAMESPACE, STAMP_KEY)]);
+  const tops = pages.flatMap((page) => page.children ?? []).filter((top) => !shallow || top.type !== 'FRAME' || !stamped(top));
   await readDown(control, pin, [{ children: tops } as FcNode]);
   return { pages, current: list.find((page) => page.current)?.id };
 }

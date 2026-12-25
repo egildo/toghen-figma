@@ -1020,7 +1020,7 @@ In FigCraft a library is a `.figcraft` file published as one. Publishing and acc
 
 - **`toghen-figma lock design/kit.figcraft --figcraft 7979`** builds nothing: it enables the library, accepts its updates and writes the lock. Use it after publishing a library by hand. A library file that is not there stops it, a dry run too, with nothing written.
 - **The lock entry of `--use` is written first**, before the files are checked, and stays if the check then stops the run: what it says of the library is true either way. Headless, a run that stops saves nothing, so the entry is not in the file either.
-- **`--prune` in the library** removes variables and styles other files may use. A file's lock holds their keys until its next `lock`, or its next run with `--use`.
+- **`--prune` in the library** removes sets, variables and styles other files may use. A file's lock holds their keys until its next `lock`, or its next run with `--use`.
 - **A moved library is the same library.** It keeps its id in its file. Give `--library` or `--use` its new path, and the file that uses it points there again, keeping every instance. A dry run says it would.
 - **Headless**, the same with `--figcraft-file design/app.figcraft` in place of `--figcraft 7979`. Both files are opened in one session, and the file that uses the library is saved last.
 - **Team libraries**, kept on a `figcraft-server`, are not built: a share link is refused.

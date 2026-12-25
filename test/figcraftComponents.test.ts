@@ -1272,6 +1272,35 @@ FRAME Nest layoutMode=VERTICAL {
     }
   });
 
+  it("finds a set in a person's own frame in a dry run with --skip-unchanged too", async () => {
+    const fake = await startFakeFigcraft();
+    try {
+      assert.equal((await sync(fake)).code, 0);
+      const set = named(fake, 'COMPONENT_SET', 'Button');
+      const page = fake.tabs[0].pages.find((one) => one.children?.includes(set))!;
+      const mine = { ...structuredClone(named(fake, 'FRAME', 'Showcase')), id: 900001, name: 'Mine', pluginData: {}, children: [set] };
+      page.children = [...page.children!.filter((node) => node !== set), mine] as typeof page.children;
+      const noteOf = async (flags: string[]) => {
+        let stdout = '';
+        const io: Io = {
+          cwd: here,
+          readFile: (path) => readFileSync(path, 'utf8'),
+          stdout: (text) => (stdout += text),
+          stderr: () => {},
+          pairingFile: join(here, 'never-written'),
+        };
+        await main(['sync', 'fixtures/sample.resolver.json', FILES[0], '--figcraft', String(fake.port), '--dry-run', ...flags], io);
+        return stdout.match(/^note: .* no file of this run.*$/m)?.[0];
+      };
+      const whole = await noteOf([]);
+      assert.match(whole ?? '', /^note: 1 set and 1 artboard are declared by no file of this run: "Button", "Showcase"; /);
+      assert.equal(await noteOf(['--skip-unchanged']), whole);
+      assert.match((await sync(fake, ['--dry-run', '--skip-unchanged'])).stdout, /Button \(dry run\): unchanged/);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('skips, with --skip-unchanged, a set or artboard whose fingerprint is the same, unread, and reads and plans one that changed', async () => {
     const fake = await startFakeFigcraft();
     const run = (note: string, flags: string[] = []) => sync(fake, flags, boards(note), boardFiles);

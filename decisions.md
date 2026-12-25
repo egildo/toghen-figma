@@ -2688,3 +2688,15 @@ A component renamed in its file built a new set beside the old one, and no run s
 **Not covered:** two systems built into one file. A set's stamp does not name its token document, so a run of either names the other's sets, and `--prune` lists them, as it did before (measured).
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+### Found in review: a set in a person's own frame (25 December 2026)
+
+In FigCraft, a dry run with `--skip-unchanged` read no top-level frame's insides, so it did not see a set or an artboard a person had put in a frame of their own. The note counted one fewer than the same run without the flag, `--prune` did not list it, and a set its file declares was planned as `2 would create`. Only `--prune` and the plan had this before.
+
+**Now** the frames left unread are those Toghen stamped, its artboards. A person's own frame is read whole.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0: a set and an artboard moved into a person's frame; the note, the listing and the plan are the same with the flag and without. With 0.20.0 alone: a page duplicated by hand, whose copies are not named, also after the original of one is deleted, when its copy counts as the original moved; and one file given twice.
+
+**Not covered:** a set a person put inside an artboard is still not seen by that dry run (measured with 0.21.0). A set pasted in from another file, whose original is not in this one, is taken for Toghen's own set moved, so the note and `--prune` name it (read in the code, not run).
+
+**Not measured:** the time the change adds in a file with many large frames of a person's.
