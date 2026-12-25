@@ -277,6 +277,39 @@ function unsettled(
       ]);
   }
 
+  // A limit that is a variable, beside a size that is not: FigCraft keeps the limit where a layout holds the layer, its own
+  // (an instance's is its component's) or the one it stands in, where a hidden layer settles on the second run. A size
+  // that is a variable settles, whatever its limit (measured 25 December 2026, 0.20.0).
+  const laidOut = (of?: Layer): boolean => of !== undefined && !['NONE', undefined].includes(said(of, 'layoutMode') as string | undefined);
+  const instanceLaidOut = (): boolean => {
+    try {
+      return !['NONE', undefined].includes(componentOf({ resolved, spec: { properties } }, layer).layoutMode);
+    } catch (_notHereYet) {
+      return false;
+    }
+  };
+  if (
+    laidOut(layer) ||
+    (layer.kind === 'INSTANCE' && instanceLaidOut()) ||
+    (laidOut(parent) && shown(layer, properties) && said(layer, 'layoutPositioning') !== 'ABSOLUTE')
+  )
+    for (const [size, limit, side, least] of [
+      ['width', 'minWidth', 'under', 'least'],
+      ['width', 'maxWidth', 'over', 'most'],
+      ['height', 'minHeight', 'under', 'least'],
+      ['height', 'maxHeight', 'over', 'most'],
+    ] as const) {
+      const given = layer.fields[size] as Value | undefined;
+      const token = layer.fields[limit] as Value | undefined;
+      if (given?.kind !== 'literal' || token?.kind !== 'token') continue;
+      const held = resolved.numberOf(token.path);
+      if (held === undefined || (side === 'under' ? (given.value as number) >= held : (given.value as number) <= held)) continue;
+      out.push([
+        size,
+        `${size} is ${given.value}, ${side} its ${limit} {${token.path}}, which is ${held}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${least} ${held}, or drop one of the two`,
+      ]);
+    }
+
   if (layer.fields.maxLines && layer.fields.maxHeight && said(layer, 'maxHeight') !== null)
     out.push(['maxLines', `it has maxLines and maxHeight, and FigCraft keeps one of the two, ${changed}; drop one`]);
   return out;
@@ -769,7 +802,7 @@ function componentNamed(build: Build, name: string): string | undefined {
 }
 
 /** The component an instance layer shows: as the file names it, or a swap property's default. */
-function componentOf(build: Build, layer: Layer): ComponentNode {
+function componentOf(build: { resolved: Resolved; spec: { properties: readonly Property[] } }, layer: Layer): ComponentNode {
   const value = layer.fields.component as Value | undefined;
   if (value?.kind === 'plain' && typeof value.value === 'string') return build.resolved.component({ name: value.value });
   if (value?.kind === 'property') {

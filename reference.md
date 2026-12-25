@@ -1106,6 +1106,7 @@ Before the plan is reported or written, `refuses` lists what the writer does not
 | `rotation=-180` | `rotation is -180, which FigCraft keeps as 180, so every run would write it again; write rotation=180` |
 | a turned layer (no multiple of 180) the file shows, that fills one axis, with a `(literal)` size on the other | `it is turned, has layoutSizingHorizontal=FILL and gives its height, which FigCraft changes as the layer fills, so every run would write it again; give it a width in place of FILL, or drop the height or the rotation` |
 | a layer that fills the axis its frame hugs, along the flow or in a grid | `it fills the width of "<frame>", which hugs it, and FigCraft fixes one of the two, so every run would find it changed; give "<frame>" a width in place of HUG, or "<address>" in place of FILL` |
+| a `(literal)` `width` or `height` outside its `minWidth`, `maxWidth`, `minHeight` or `maxHeight`, that limit a token, read at its default, on a layer a layout holds: its own, or the one it stands in where the file shows it and does not place it by hand | `width is 30, under its minWidth {space.lg}, which is 40, and FigCraft keeps the limit, so every run would write it again; write a width of at least 40, or drop one of the two` |
 | `maxLines` beside `maxHeight` | `it has maxLines and maxHeight, and FigCraft keeps one of the two, so every run would find it changed; drop one` |
 
 #### What each step sends

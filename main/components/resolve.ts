@@ -81,6 +81,8 @@ export interface Resolved {
   textValue(field: string, path: string): { value: LineHeight | LetterSpacing; context: string } | undefined;
   /** The families of a `fontFamily` token that is a stack of more than one, as the core gives it; its variable holds the first. */
   stack(path: string): string[] | undefined;
+  /** What a token bound to a number's field is at the declared defaults; with no design system loaded, or where the overrides map names another, what its variable holds in its collection's default mode. */
+  numberOf(path: string): number | undefined;
   /** What a `string` or `boolean` variable holds in its collection's default mode: what a layer wired to a property whose default it is shows. */
   shows(path: string): string | boolean;
 }
@@ -1137,6 +1139,10 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     stack: (path) => {
       const families = core?.valueOf(path)?.type === 'fontFamily' ? fontStack(core.raw(path)) : [];
       return families.length > 1 ? families : undefined;
+    },
+    numberOf: (path) => {
+      const value = (overrides[path] === undefined ? core?.valueOf(path)?.value : undefined) ?? atDefault(floats.get(path));
+      return typeof value === 'number' ? value : undefined;
     },
     shows: (path) => atDefault(found(strings.has(path) ? strings : booleans, path, `token ${pathKey(path)}`)) as string | boolean,
   };
