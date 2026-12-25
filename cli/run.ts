@@ -608,6 +608,9 @@ async function runSteps(
   // The plugin reads every file before anything is written: a design half applied is worse than none. A sync also has the
   // names each file writes checked against the design system it is about to build.
   let orphans = 0;
+  /** What a dry run met that stops the real run: a breaking step nothing allows, and each file whose plan holds a refusal. */
+  let breaks = false;
+  const refused: string[] = [];
   if (components.length > 0) {
     const checked = await bridge.request(
       {
@@ -628,7 +631,10 @@ async function runSteps(
       return 1;
     }
     // Members outside any set are breaking: a dry run lists them, a run with --allow-breaking removes them at its end.
-    if (checked.type === 'COMPONENTS_CHECKED') for (const line of checked.payload.strays ?? []) io.stdout(`breaking: ${line}\n`);
+    if (checked.type === 'COMPONENTS_CHECKED') {
+      for (const line of checked.payload.strays ?? []) io.stdout(`breaking: ${line}\n`);
+      breaks = (checked.payload.strays ?? []).length > 0;
+    }
     // With --prune, so are the sets and artboards no file declares; a dry run that lists any fails, for a check to catch it.
     if (checked.type === 'COMPONENTS_CHECKED') orphans = checked.payload.orphans?.length ?? 0;
     for (const line of (checked.type === 'COMPONENTS_CHECKED' && checked.payload.orphans) || []) io.stdout(`breaking: ${line}\n`);
@@ -728,7 +734,7 @@ async function runSteps(
         io.stderr(`${step.label} sync stopped, so nothing was written and no style or component was run.\n`);
         return 1;
       }
-      // Breaking steps are advisory in a dry run and a gate in a real one, as a component's are: nothing is written before someone who read them says so.
+      // Breaking steps are a gate, as a component's are: nothing is written before someone who read them says so. A dry run goes on, to list the rest, and exits 1.
       describeRows(step.label === 'Variable' ? styleRows : [], io);
       const breaking = response.payload.operations.filter((operation) => operation.kind === 'BREAKING').length + styleRows.length;
       if (breaking > 0 && !args.dryRun && !args.allowBreaking) {
@@ -737,7 +743,10 @@ async function runSteps(
         );
         return 1;
       }
-      if (args.dryRun) continue;
+      if (args.dryRun) {
+        breaks ||= breaking > 0;
+        continue;
+      }
       const done = await ask(step.execute, 'OPERATION_COMPLETE');
       if (done.type !== 'OPERATION_COMPLETE') continue;
       const { applied, skipped, failed, cancelled } = done.payload;
@@ -791,6 +800,9 @@ async function runSteps(
         continue;
       }
       if (report.dryRun && report.steps.some((step) => RESHAPES.has(step.kind))) reshaped.push(name);
+      breaks ||= report.breaking.length > 0;
+      // A real run stops at a refusal, whatever is allowed (`stopOnRefusal`).
+      if (report.dryRun && report.steps.some((step) => step.kind === 'REFUSE_FOREIGN')) refused.push(name);
       // A dry run applies nothing, so what it would do is counted from its steps, as the real run would count it: for a set,
       // the members it would make, write to and delete; for an artboard, the layers it would make, patch or swap, and remove.
       const of = (...kinds: string[]) => report.steps.filter((step) => kinds.includes(step.kind));
@@ -854,6 +866,15 @@ async function runSteps(
       for (const line of [...finished.payload.removed, ...finished.payload.moved]) io.stdout(`${line}\n`);
       for (const line of finished.payload.notes) io.stdout(`  note: ${line}\n`);
     }
+  }
+  // A dry run exits as the run after it would.
+  if (args.dryRun && breaks && !args.allowBreaking) {
+    io.stderr('A run without --allow-breaking stops at what is listed as breaking.\n');
+    exit = 1;
+  }
+  if (refused.length > 0) {
+    io.stderr(`A run does not build ${refused.join(', ')}: ${refused.length === 1 ? 'its' : 'their'} warnings say why.\n`);
+    exit = 1;
   }
   if (args.dryRun && orphans > 0) {
     io.stderr(

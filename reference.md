@@ -857,9 +857,9 @@ To standard output, one JSON array: per file, in the order given, `{ file, compo
 | `--resolver <entry.json>` | `components` | The entry, loaded into the plugin first, that a file's `(modifier)` axes and `tokens=` are answered from | A file that needs one and gets none stops with a problem, exit 1 |
 | `--page <name>` | `components`, `sync` | `RunOptions.page`: the page a new set or artboard goes on; the current page when absent | A page the file does not have stops each component, exit 1: `no page named "<name>" in this file` |
 | `--input <document>` | `components`, `sync`, `check`, `members` | The resolver document an artboard file's `(input)` is answered from, bundled by lib's `load` and resolved at the default contexts, its tokens nested by path with each leaf its resolved `$value`. See [artboard files](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md#artboard-files) | Refused when no artboard file is among the files. A document that does not resolve stops the run before it waits for the plugin, exit 1 |
-| `--dry-run` | all three; `lock` in FigCraft | Plans every step and writes nothing. Its `LOAD_DOCUMENT` carries `dryRun`, so an older build's root record is read in memory and left in the file. See [What a dry run is told](#what-a-dry-run-is-told) | A breaking step alone leaves the exit code 0. It is 1 when a check fails, a plan or a component stops, or `--prune` lists something |
+| `--dry-run` | all three; `lock` in FigCraft | Plans every step and writes nothing. Its `LOAD_DOCUMENT` carries `dryRun`, so an older build's root record is read in memory and left in the file. See [What a dry run is told](#what-a-dry-run-is-told) | The exit code is the real run's: 1 when a check fails, a plan or a component stops, a breaking step is listed without `--allow-breaking`, or a component's plan holds a `REFUSE_FOREIGN`. It is 1 too when `--prune` lists something, with `--allow-breaking` or not. See [The exit code of a dry run](#the-exit-code-of-a-dry-run) |
 | `--overwrite-drift` | all three | `overwriteDrift` of both plans and of `RunOptions`: every drifted mode and style, and every component or artboard field edited by hand since Toghen wrote it, is written with the document's value | Without it a hand edit is kept and reported, and the exit code stays 0 |
-| `--allow-breaking` | all three | `RunOptions.allowBreaking` for components, and `PLAN_VARIABLE_SYNC`'s `allowBreaking` | Without it a real run with a breaking step exits 1. In the variable plan: `Variable sync will not run: N step(s) would lose something in Figma, and nothing was written; pass --allow-breaking to take it` |
+| `--allow-breaking` | all three | `RunOptions.allowBreaking` for components, and `PLAN_VARIABLE_SYNC`'s `allowBreaking` | Without it a run with a breaking step exits 1, a dry run too. In the variable plan: `Variable sync will not run: N step(s) would lose something in Figma, and nothing was written; pass --allow-breaking to take it` |
 | `--prune` | all three | The files given are the whole system: what no file declares, and what no token has, is listed as breaking, and removed at the end of the run | It removes only beside `--allow-breaking`; without it a real run that lists anything exits 1. A dry run that lists anything exits 1. See [Removing what has no source](#removing-what-has-no-source) |
 | `--skip-unchanged` | `components`, `sync` | `RunOptions.skipUnchanged`: each set and artboard whose stamp holds the fingerprint of what this run would write is left unread, `<name>: unchanged, its fingerprint the same; not read` (` (dry run)` after the name in a dry run) | A change made by hand in one left unread is not looked for. In FigCraft, a dry run with it reads a top-level frame's layers only where it compares that frame |
 | `--verbose` | all three | Lists every skip and what each write changes. See [What `--verbose` adds](#what-verbose-adds) | |
@@ -952,9 +952,22 @@ In this order, each step printing what it did:
 6. **Each component file**, one at a time, in the order above, with `RUN_COMPONENT` carrying its text, name and options, and its [report](#how-a-report-is-printed) printed. After a run the engine stopped, the command goes on to the next file, with the exit code set to 1.
 7. **The end of the run.** `FINISH_COMPONENTS`, once: strays removed when `--allow-breaking`, then the restack; a line each for what was removed, moved and noted. The check in step 3 lists the strays as `breaking:` lines, and stops the run without the flag.
 8. **What no token has any more**, with `--prune` and `--allow-breaking` when no step failed: `PLAN_STYLE_SYNC` and `PLAN_VARIABLE_SYNC` again, each with `prune: 'remove'` and executed.
-9. **Exit.** The socket is closed with the normal code, and the plugin, which retries, finds the next run by itself. Any other connection to the port, such as a browser tab's, is dropped, so it does not keep the command from ending. The exit code is 0 when every step succeeded and 1 when a check failed, Figma refused a step, or the plugin went away.
+9. **Exit.** The socket is closed with the normal code, and the plugin, which retries, finds the next run by itself. Any other connection to the port, such as a browser tab's, is dropped, so it does not keep the command from ending. The exit code is 0 when every step succeeded and 1 when a check failed, a breaking step was not allowed, Figma refused a step, or the plugin went away.
 
 With `--dry-run`, steps 4 and 5 stop after the plan. Between them the command sends `GET_FIGMA_COLLECTIONS`, once, and gives the style plan `pending` from `pendingNames` over the variable plan; step 6 gives each component's dry run `pending` over both plans.
+
+#### The exit code of a dry run
+
+A dry run goes through every step whatever it finds, and exits as the run after it would. It ends with a line on standard error for each reason of its own:
+
+| When | The line | Exit code |
+|---|---|---|
+| a `breaking:` line, of a plan, a set, an artboard or a stray, without `--allow-breaking` | `A run without --allow-breaking stops at what is listed as breaking.` | 1 |
+| the same with `--allow-breaking` | none | 0 |
+| a set or an artboard whose plan holds a `REFUSE_FOREIGN`, such as a file that drops its `layoutMode`, with `--allow-breaking` or not | `A run does not build Chip: its warnings say why.` (`Chip, Badge: their warnings…` for more) | 1 |
+| `--prune` lists something | [its own lines](#removing-what-has-no-source) | 1 |
+
+With `--library`, a dry run that exits 1 says no more of the target, as a build that did not complete.
 
 #### What is loaded and checked
 

@@ -270,7 +270,7 @@ export async function run(desired: Desired, options: RunOptions = {}): Promise<R
 
   stopOnRefusal(desired.component.name, steps);
 
-  // Breaking steps are advisory in a dry run and a gate in a real one: only someone who read them and said so takes them.
+  // Breaking steps are listed in a dry run and a gate in a real one: only someone who read them and said so takes them.
   if (report.breaking.length > 0 && !options.allowBreaking) {
     throw new ComponentRunError(
       `will not change "${desired.component.name}": ${report.breaking.length} step${report.breaking.length === 1 ? '' : 's'} would break instances, and nothing was written; pass --allow-breaking to take ${report.breaking.length === 1 ? 'it' : 'them'}`,

@@ -557,7 +557,7 @@ breaking step, the twin of a deleted member.
   "rest"`), and carries the deletion only when the request allows breaking.
 - **A real run without `allowBreaking` stops before its first write** and lists
   every such mode, exit code 1 on the command line, as a component's gate does.
-  A dry run lists them and writes nothing. With `allowBreaking`
+  A dry run lists them, writes nothing and exits 1 too. With `allowBreaking`
   (`--allow-breaking`, passed to the variable plan as well as to components),
   each mode is deleted, after the values of the remaining modes are written.
 - **The plugin's own screen** plans without `allowBreaking`: the plan shows the
@@ -1398,7 +1398,7 @@ Today a token reaches a field by `setBoundVariable` (sizes, the dimensions, opac
 
 A breaking step is one that loses something instances depend on: a member deleted, a property deleted or turned into another type, a layer replaced by another kind. Until this was built a run reported such steps and then took them, so only a dry run protected instances, and only if someone read it. From an npm script the warning scrolls past after the damage.
 
-So a real run that would take a breaking step stops before its first write and lists those steps, the way it already stops for a set of the same name that Toghen did not make. `RunOptions.allowBreaking` lets it through; the command line spells it `--allow-breaking`. A dry run is unchanged: it lists the breaking steps and takes none.
+So a real run that would take a breaking step stops before its first write and lists those steps, the way it already stops for a set of the same name that Toghen did not make. `RunOptions.allowBreaking` lets it through; the command line spells it `--allow-breaking`. A dry run lists the breaking steps and takes none. The command line exits 1 on one, as the real run would, unless it was given `--allow-breaking` too (*ruled 25 December 2026*): a job that runs the check before the build must not pass the first and fail the second. So does a dry run of a file the run would refuse, whatever is allowed.
 
 The engine cannot narrow the gate to members that have instances. It sees the instances in this file, not those in files that use it as a library, so "nothing uses this" is never something it can check.
 

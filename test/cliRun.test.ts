@@ -566,7 +566,7 @@ FRAME Tag layoutMode=VERTICAL {
     const dry = start(['components', 'ui/badge.component.kdl', '--dry-run'], text);
     await pair(dry, mock);
     const planned = await dry.done;
-    assert.equal(planned.code, 0, planned.stderr);
+    assert.equal(planned.code, 1, planned.stdout);
     assert.match(planned.stdout, new RegExp(`^breaking: ${sentence.replace(/[().]/g, '\\$&')}$`, 'm'));
     assert.equal(strays(), 1, 'a dry run removes none');
 
@@ -728,7 +728,7 @@ describe('toghen-figma variables: a context removed from the document', () => {
 
     const result = await again(['variables', 'tokens/resolver.json', '--dry-run'], pairingFile, mock);
 
-    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.code, 1, result.stdout);
     assert.match(result.stdout, /Variable plan: .* 1 breaking/);
     assert.match(result.stdout, new RegExp(`  breaking: ${GONE.source}`));
     assert.equal(withoutClientStorage(mock), writes);
@@ -828,7 +828,7 @@ describe('toghen-figma variables: a token that moved to another collection', () 
 
     const result = await again(['variables', 'tokens/resolver.json', '--dry-run'], pairingFile, mock);
 
-    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.code, 1, result.stdout);
     assert.match(result.stdout, /Variable plan: .* 1 breaking/);
     assert.match(result.stdout, new RegExp(`  breaking: ${MOVES.source}`));
     assert.equal(withoutClientStorage(mock), writes);
@@ -943,7 +943,7 @@ describe('toghen-figma: artboard files and --input', () => {
     connectFakePlugin(port, readFileSync(build.pairingFile, 'utf8').trim(), mock);
     const result = await dry.done;
 
-    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.code, 1, result.stdout);
     assert.match(result.stdout, /Docs \(dry run\): 3 steps/);
     assert.match(result.stdout, /^ {2}create Row\["c"\]$/m);
     assert.match(result.stdout, /^ {2}patch Row\["a"\]$/m);
@@ -1132,7 +1132,7 @@ describe('toghen-figma variables: the mode limit and figma.include', () => {
 
       const result = await again(['variables', 'tokens/resolver.json', '--dry-run'], pairingFile, mock);
 
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.code, 1, result.stdout);
       assert.match(result.stdout, GONE);
       assert.equal(withoutClientStorage(mock), writes);
       assert.deepEqual(modeNames(mock), ['c0', 'c1', 'c2']);
@@ -1762,7 +1762,7 @@ describe('toghen-figma: skips by cause, and --verbose', () => {
     assert.match(built.stdout, /^Badge: \d+ steps? · 2 created · 0 updated · 0 deleted$/m);
 
     const changed = await again([...argv, '--dry-run'], files({ 'ui/badge.component.kdl': badge('hot warm') }, true), first, mock);
-    assert.equal(changed.code, 0, `${changed.stdout}\n${changed.stderr}`);
+    assert.equal(changed.code, 1, `${changed.stdout}\n${changed.stderr}`);
     assert.match(changed.stdout, /^Badge \(dry run\): \d+ steps · 1 would create · 0 would update · 1 would delete · 1 breaking$/m);
   });
 });

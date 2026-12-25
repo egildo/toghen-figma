@@ -96,7 +96,7 @@ The command reads the resolver document, the token files it names and every comp
 
 In the plugin, type the code into the Source card at the foot of the Load pane and press **Connect**; the status bar then shows a green dot and the time. The plugin loads the document and checks every component file before anything is written: a token or text style a file names that the design system does not define is reported with its file, line and column, and the run stops.
 
-The command then plans the variables, plans the styles, and dry-runs each component. For each plan it prints how many things it would create and update, then the rows that want a look: warnings, drift, skips with a cause, and **breaking** steps. The plugin's result surface shows the same plans, headed *from the command line*, and lists each created and updated thing too. The document the run loaded is now the one on the Load and Sync panes. Read the breaking rows above all (a member removed, a property removed or retyped, a removed context's mode): the dry run exits 0 even when it lists one. Then:
+The command then plans the variables, plans the styles, and dry-runs each component. For each plan it prints how many things it would create and update, then the rows that want a look: warnings, drift, skips with a cause, and **breaking** steps. The plugin's result surface shows the same plans, headed *from the command line*, and lists each created and updated thing too. The document the run loaded is now the one on the Load and Sync panes. Read the breaking rows above all (a member removed, a property removed or retyped, a removed context's mode): the dry run exits 1 when it lists one, since the real run would stop there. Then:
 
 ```sh
 pnpm figma:sync
@@ -898,7 +898,9 @@ An instance of a set that an earlier file of the run creates or changes is check
 
 Each set's line says how many members the real run would create, write to and delete, and each artboard's how many layers, so a dry run also tells whether the file is up to date. It imports nothing from a library; what an earlier run imported is found in the file and compared.
 
-The exit code is 0 when every step succeeded, and 1 when a check failed, a variable plan stopped, Figma refused a step, the plugin went away, or another program holds port 3055, the only one the plugin may reach. A file with an error builds nothing; a warning stops nothing. **A dry run that lists a breaking step still exits 0**, except for what `--prune` lists. So a green check does not promise that the real run goes through: look for `breaking:` in its output.
+The exit code is 0 when every step succeeded, and 1 when a check failed, a variable plan stopped, Figma refused a step, the plugin went away, or another program holds port 3055, the only one the plugin may reach. A file with an error builds nothing; a warning stops nothing.
+
+**A dry run exits as the real run would.** It exits 1 when it lists a breaking step, or meets a file the run would refuse, such as one that drops its layout. Give the check the flags of the run after it: with `--allow-breaking` a breaking step no longer fails it, and a refusal still does. What `--prune` lists fails a dry run with or without `--allow-breaking`. What only the writing shows, such as a step Figma refuses, a dry run cannot foresee.
 
 ### A library and the files that use it
 
@@ -1035,7 +1037,7 @@ In a job, as a step:
 ```
 
 - **All or nothing.** A dry run saves nothing. A run that stops partway (a check that fails, a breaking step without `--allow-breaking`) saves nothing either, and exits 1: the file stays as it was.
-- **A check does not fail on a breaking step.** The dry run lists it as `breaking:` and exits 0; the build then stops and exits 1. Look for `breaking:` in the output of the check. Only what `--prune --dry-run` lists makes it exit 1.
+- **A check fails where the build would.** A dry run that lists a `breaking:` step exits 1, so the job stops before the build. Where the build is given `--allow-breaking`, give it to the check too.
 - **A second run with nothing to change plans nothing**, as with the app. What a person changed in the file by hand is kept and reported, as in *Syncing into FigCraft*.
 - **Fonts are the machine's.** A CI machine may lack a font the design system names, and the style plan says so. Setting `FIGCRAFT_NO_SYSTEM_FONTS=1` gives every machine the same fonts, FigCraft's own, and only those.
 
