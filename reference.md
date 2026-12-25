@@ -1098,7 +1098,7 @@ Before the plan is reported or written, `refuses` lists what the writer does not
 | `strokeCap=TRIANGLE_FILLED` | `the line cap TRIANGLE_FILLED has no match in FigCraft, whose one triangle is ARROW_EQUILATERAL` |
 | `textCase=SMALL_CAPS_FORCED` | `the text case SMALL_CAPS_FORCED has no match in FigCraft, whose one small caps is SMALL_CAPS` |
 | `textTruncation` | `textTruncation is not built in FigCraft, whose truncation is a text's sizing (textAutoResize "truncate"), not Figma's ending` |
-| `component=(key)"…"` with a Figma key | `a component named by a Figma key is not built in FigCraft, whose keys are <library id>:<asset id>; name the component, and declare its library with --use` |
+| `component=(key)"…"` with a Figma key | `a component named by a Figma key is not built in FigCraft, whose keys are <library id>:<asset id>; name the component, and declare its library with --use`, in a dry run; a real run looks the key up first and says `component key "…" (line n) is neither a published component nor a published component set: …` |
 | `preferred … key="…"` | `the preferred values of "<property>" name Figma's published keys, which FigCraft does not hold; name the components with name=` |
 | a `TEXT` or `BOOLEAN` property whose default is a token | `the default of "<property>" is a token, which FigCraft does not bind to a property yet` |
 | more than two decimals on `width`, `height`, `x`, `y`, `rotation`, `lineHeight` or `letterSpacing` | `width is 10.125, and FigCraft keeps two decimals, so every run would write it again; write width=(literal)10.13` |
