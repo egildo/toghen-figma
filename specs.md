@@ -61,43 +61,116 @@ The main thread handles one command at a time, in the order they came (`main/dis
 
 ### Directory Structure
 
-```
-figma/
-├── main/                    # Main thread (Figma sandbox)
-│   ├── code.ts              # Entry point
-│   ├── dispatcher.ts        # Message routing
-│   ├── runtimeState.ts      # Plugin runtime state
-│   ├── engines/             # Core logic: batchRunner, ioAdapter, operationExecutor, propertyMapper, queryEngine, styleSyncEngine, variableSyncEngine
-│   ├── components/          # The component engine: resolve, snapshot, apply, update, run, file (the run for a file's text), fieldWriter, stamp, receipt, fingerprint, endOfRun, errors
-│   ├── handlers/            # Message handlers, one per command (index.ts lists them)
-│   └── utils/               # sum.ts (a token's home per modifier), folds.ts (parts folded or not), standing.ts (what an existing collection is), resolverModes.ts, designSource.ts, shardedData.ts, syncState.ts, templateStore.ts, lockStore.ts (the lock), tokenPath.ts, pageRoots.ts, tokenStamps.ts (the stamps the syncs keep), figma adapters, and more
-├── cli/                     # toghen-figma: bin.mjs (what npm runs), main.ts (arguments), check.ts and members.ts (the two commands that need no Figma file), run.ts (a run through the plugin), bridge.ts (the socket and pairing), figcraft.ts and figcraft*.ts (a run into FigCraft)
-├── shared/                  # Shared between main, UI and command line
-│   ├── protocol.ts          # Message type definitions
-│   ├── operations.ts        # Operation types (plan/execute)
-│   ├── conventions.ts       # PropertyConvention interface
-│   ├── inputs.ts            # The data an artboard file is evaluated with
-│   ├── tokenTypeMap.ts      # Token type → Figma target mapping
-│   ├── pendingNames.ts      # Plan operations → the names a dry run counts as present
-│   ├── version.ts           # The package's version, part of every fingerprint
-│   └── components/          # Component, artboard and blueprint files, with no Figma and no Node: read.ts (Toghen's five words), validate.ts, axes.ts, groups.ts, bindings.ts, fields.ts, check.ts, members.ts, model.ts, diff.ts, steps.ts, artboard.ts, blueprint.ts, order.ts, stack.ts
-├── scripts/                 # expectation-sheet.ts (what the plugin should produce for a document), preview.mjs (serves the screen's preview), check-purity.mjs and check-leaks.mjs (the gate's own checks)
-├── ui/                      # UI thread (see ui.md)
-│   ├── ui.html              # Shell: tabs, panes, result surface, status bar, popover
-│   ├── styles.css           # Every rule of the screen, reading the design system's --tg-* properties
-│   ├── main.js              # UI entry point and response routing
-│   ├── state.js · render.js # The store, and handing it to each element
-│   ├── components/          # Light-DOM custom elements: panes (load, sync, tokens, apply, build), results, status bar, popover, tabs, overrides table, base
-│   ├── shell.js             # Window resize grip and result-surface splitter
-│   ├── commandBus.js        # Figma message bridge: who sent the command that is running
-│   ├── bridge.js            # The socket to the command line: pairing and relay
-│   ├── inspect.js · format.js · markup.js  # The Inspector, the screen's wording and numbers, and the design system's markup
-│   └── dev/                 # The preview page and its fixtures (not shipped)
-├── test/                    # Tests
-├── build.mjs                # esbuild bundler: the plugin, with the design system's stylesheet from @toghen/ui and ui/styles.css inlined
-├── manifest.json            # Figma plugin manifest
-└── guide.md · reference.md · specs.md · decisions.md · component-files.md · ui.md · ux-map.md · ux-rulebook.md · ux-smell-log.md   # Documents; ux-* say what each area is for
-```
+The map of the code. `main/` runs in Figma's sandbox, `ui/` in the plugin's window, `cli/` in Node, and `shared/` in all three.
+
+**The plugin's main thread, `main/`**
+
+| File | What it holds |
+|---|---|
+| `code.ts` · `dispatcher.ts` · `runtimeState.ts` | The entry point, the message routing and the plugin's runtime state |
+| `main/handlers/` | The message handlers, one per command; `index.ts` lists them (*Handler Catalog*) |
+| `main/handlers/runComponent.ts` | `CHECK_COMPONENTS`, `RUN_COMPONENT` and `FINISH_COMPONENTS`: the engine on what the command line sent |
+| `main/engines/variableSyncEngine.ts` | Variable sync planning logic |
+| `main/engines/styleSyncEngine.ts` | Style sync planning logic |
+| `main/engines/operationExecutor.ts` | One plan operation written, and its stamp |
+| `main/engines/batchRunner.ts` | Operation execution with progress/cancellation |
+| `main/engines/propertyMapper.ts` | Pattern resolution and binding detection |
+| `main/engines/queryEngine.ts` | Layers found by name and scope |
+| `main/engines/ioAdapter.ts` | Token JSON export |
+
+**The component engine, `main/components/`**
+
+| File | What it holds |
+|---|---|
+| `main/components/run.ts` | Makes Figma agree with a component file: resolve, snapshot, diff, apply |
+| `main/components/file.ts` | A component file's text and name into a run, for the command line and the Build pane; and the check of a run's files |
+| `main/components/resolve.ts` | Every name a file uses, looked up before anything is written |
+| `main/components/snapshot.ts` · `stamp.ts` · `receipt.ts` | What in the file is Toghen's, how an object says so, and what Figma held after the last write |
+| `main/components/apply.ts` · `update.ts` · `fieldWriter.ts` | A new set or artboard; the steps that change one; the one place a field that carries a token is written and read back |
+| `main/components/endOfRun.ts` | Once per run: the strays, `--prune`, and each page stacked again |
+| `main/components/fingerprint.ts` | What a run would write, hashed, for `--skip-unchanged` |
+
+**What the engines share, `main/utils/`**
+
+| File | What it holds |
+|---|---|
+| `main/utils/sum.ts` · `standing.ts` · `resolverModes.ts` | A token's home per modifier and its chain of aliases; what an existing collection is; a collection's modes from the document |
+| `main/utils/folds.ts` · `moves.ts` | Parts folded into modes; the variables a token leaves behind when it changes collection |
+| `main/utils/correspondence.ts` | Where a token stands: the one comparison, read by the sync engine and the Tokens pane |
+| `main/utils/designSource.ts` | Answers a component file's `(modifier)` axes and `tokens=` from the resolver document |
+| `main/utils/tokenStamps.ts` · `syncState.ts` | The stamps the syncs keep, and what they say to the screen |
+| `main/utils/lockStore.ts` · `templateStore.ts` | The lock, and the templates kept in the file |
+| `main/utils/shardedData.ts` | A record too large for one entry of plugin data, split across several |
+| `main/utils/tokenPath.ts` | A token's path as a Figma name |
+| `main/utils/pageRoots.ts` | A search run page by page, which both runtimes allow |
+| `main/utils/figmaTokenAdapter.ts` | Token value ↔ Figma value conversion |
+| `main/utils/figmaStyleAdapter.ts` | Token → Figma style property conversion |
+
+**What all sides share, `shared/`**
+
+| File | What it holds |
+|---|---|
+| `shared/protocol.ts` | Message type definitions (UI ↔ main) |
+| `shared/operations.ts` | Operation types (plan/execute) |
+| `shared/conventions.ts` | `PropertyConvention` TypeScript interface |
+| `shared/tokenTypeMap.ts` | Token type → variable/style target mapping |
+| `shared/pendingNames.ts` | Plan operations to the names a dry run counts as present |
+| `shared/inputs.ts` | The data an artboard file is evaluated with |
+| `shared/version.ts` | The package's version, part of every fingerprint |
+
+**Component, artboard and blueprint files, `shared/components/`, with no Figma and no Node**
+
+| File | What it holds |
+|---|---|
+| `shared/components/index.ts` | `readComponentFile`: a component file read by kdlet, evaluated per combination, and checked |
+| `shared/components/read.ts` | Toghen's five top-level words into the model |
+| `shared/components/fields.ts` | The field vocabulary: which fields each layer kind takes, what each holds, and how a token reaches it |
+| `shared/components/axes.ts` | A `(modifier)` axis's values and the part axes `tokens=` brings in, from the design system |
+| `shared/components/groups.ts` · `bindings.ts` | A CSS-keyed group's binding plan, worked out in the repository and laid over each member |
+| `shared/components/members.ts` | The vocabulary kdlet is given, the variant matrix and the step from kdlet's tree to layers |
+| `shared/components/check.ts` | Toghen's checks on a member's tree |
+| `shared/components/validate.ts` | The document against its axes; a member as a whole; the members together |
+| `shared/components/diff.ts` · `steps.ts` · `model.ts` | The snapshot and the diff, the steps and the report, the model |
+| `shared/components/artboard.ts` · `blueprint.ts` | An artboard file's reader, and a blueprint's |
+| `shared/components/order.ts` | The order a run's component files go in: each after the files defining the components it names; a cycle refused |
+| `shared/components/stack.ts` | Where sets and artboards go on a page |
+
+**The command line, `cli/`**
+
+| File | What it holds |
+|---|---|
+| `cli/bin.mjs` | Runs `toghen-figma`, through a symlink too |
+| `cli/main.ts` | `toghen-figma`: reads the arguments and runs the command |
+| `cli/check.ts` · `members.ts` | The two commands with no plugin: the files checked, and the members printed as JSON |
+| `cli/run.ts` | A run through the plugin: read and check, pair, sync variables and styles, run each component file in dependency order, dry run across steps |
+| `cli/bridge.ts` | The localhost socket, pairing and the kept code |
+| `cli/figcraft.ts` | `--figcraft` and `--figcraft-file`: the control socket or a headless `figcraft-cli mcp`, a file pinned as shown or by path, a bridge per pinned file, the handlers run in Node with a `figma` that reads FigCraft and imports from its libraries |
+| `cli/figcraftFile.ts` | FigCraft's listing in Figma's shapes, and each plan operation as FigCraft commands |
+| `cli/figcraftScene.ts` | FigCraft's layers read as Figma nodes, for the component engine |
+| `cli/figcraftApply.ts` | The component engine's steps as FigCraft commands |
+| `cli/figcraftLibrary.ts` | A FigCraft library: its key form, the lock's entry from a using file's listing, publish, enable and accept |
+| `cli/figcraftRecord.ts` | The FigCraft target's stamps: one record on a page, read, guarded against a reused id, and answered through each variable and style |
+
+**The screen, `ui/`** (see [ui.md](./ui.md))
+
+| File | What it holds |
+|---|---|
+| `ui.html` · `styles.css` | The shell, and every rule of the screen, reading the design system's `--tg-*` properties |
+| `main.js` · `state.js` · `render.js` | The entry point and response routing, the store, and handing it to each element |
+| `ui/components/` | Light-DOM custom elements: the panes, results, status bar, popover, tabs, overrides table |
+| `commandBus.js` | The message bridge to the main thread: who sent the command that is running |
+| `ui/bridge.js` | The plugin's half of the bridge: connect when asked, pair, relay both ways |
+| `shell.js` · `inspect.js` · `format.js` · `markup.js` | The window's grip and the splitter; the Inspector; the screen's wording and numbers; the design system's markup |
+| `ui/dev/` | The preview page and its fixtures, not shipped |
+
+**The build and the gate**
+
+| File | What it holds |
+|---|---|
+| `build.mjs` · `manifest.json` | The esbuild bundler, which inlines the design system's stylesheet from `@toghen/ui` and `ui/styles.css`; the plugin's manifest |
+| `scripts/expectation-sheet.ts` | What the plugin should produce for a document, from the real engines |
+| `scripts/preview.mjs` | Serves the screen's preview |
+| `scripts/check-purity.mjs` · `check-leaks.mjs` | The gate's own checks |
 
 ---
 
@@ -152,27 +225,7 @@ Executes operation plans.
 
 ### OperationExecutor
 
-Executes individual Figma API operations:
-
-| Operation | Description |
-|---|---|
-| `CREATE_COLLECTION` | Create a new Variable Collection |
-| `ADD_MODE` | Add a mode to an existing collection |
-| `DELETE_MODE` | Remove a mode its modifier no longer has; never the default |
-| `CREATE_VARIABLE` | Create a new Variable |
-| `DELETE_VARIABLE` | Remove the variable a token left behind when it changed collection, or one no token has any more, and the stamp of its copies |
-| `SET_VARIABLE_VALUE` | Set a variable's value for a specific mode, a value or an alias |
-| `SET_VARIABLE_SCOPES` | Write the fields an existing variable is offered to |
-| `RENAME_VARIABLE` | Give a variable its token's current name |
-| `SET_CODE_SYNTAX` | Write a variable's web code syntax |
-| `CREATE_STYLE` | Create a new style (text, effect, or paint) |
-| `UPDATE_STYLE` | Update an existing style |
-| `RENAME_STYLE` | Give a style its token's name again |
-| `DELETE_STYLE` | Remove a style no token has any more, and the stamp of its copies |
-| `STAMP` | Write the stamp of a moved variable or style again, with its own id, and nothing else |
-| `BIND_VARIABLE` | Bind a variable to a node property; a field of the field table through the field writer |
-| `UNBIND_VARIABLE` | Remove a variable binding |
-| `APPLY_TOKEN` | Apply: one token on one field of one layer, through the field writer; no stamp |
+Executes one operation of a plan at a time, against Figma or, through a writer, FigCraft, and stamps what it wrote. The operations are listed in the reference, [Operation types](./reference.md#operation-types).
 
 ### PropertyMapper
 
@@ -203,35 +256,33 @@ Handles token JSON export:
 
 ## Handler Catalog
 
-Handlers are the message-level entry points, one per user action:
+A handler is the entry point of one or more messages. What each message carries and answers is in the reference, [Message protocol](./reference.md#message-protocol); this is where in `main/handlers/` each is handled.
 
-| Handler | Message Type | Description |
-|---|---|---|
-| `loadDocument` | `LOAD_DOCUMENT`, `LOAD_RECENT`, `FORGET_RECENT`, `GET_RECENTS`, `GET_DOCUMENT_STATE`, `GET_SYNC_STATE` | Load the picked files through lib's `load` (a resolver document, one token file or several, under an overrides map), report its collisions as rows, build `DesignSystem`, turn an older build's root record into stamps, remember the document in Recents; answer what is loaded and what the file's stamps say |
-| `inspectCorrespondence` | `INSPECT_CORRESPONDENCE` | Read Figma back and report where every token stands, stamped with when it looked |
-| `loadConventions` | `LOAD_CONVENTIONS`, `GET_CONVENTIONS` | Check a conventions file and hold it; answer how many are loaded |
-| `getSelection` | `GET_SELECTION` | Report current Figma selection |
-| `getSelection` | `GET_FIGMA_COLLECTIONS` | List existing Variable Collections, with their modes |
-| `planVariableSync` | `PLAN_VARIABLE_SYNC` | Generate variable sync plan |
-| `executeVariableSync` | `EXECUTE_VARIABLE_SYNC` | Run variable sync plan |
-| `planStyleSync` | `PLAN_STYLE_SYNC` | Generate style sync plan |
-| `executeStyleSync` | `EXECUTE_STYLE_SYNC` | Run style sync plan |
-| `exportDocument` | `EXPORT_DOCUMENT` | Export tokens to JSON |
-| `auditSelection` | `AUDIT_SELECTION` | Audit node bindings against conventions |
-| `planScaffold` | `PLAN_SCAFFOLD` | Plan variable creation + binding |
-| `executeScaffold` | `EXECUTE_SCAFFOLD` | Run scaffold plan |
-| `planApplyBindings` | `PLAN_APPLY_BINDINGS` | Plan binding-only operations |
-| `executeApplyBindings` | `EXECUTE_APPLY_BINDINGS` | Run apply-bindings plan |
-| `planApply` | `PLAN_APPLY` | Plan a token, or a group's tokens, on the layers of a scope (*Apply, through the field writer*) |
-| `executeApplyBindings` | `EXECUTE_APPLY` | Run the apply plan |
-| `readSelectionBindings` | `READ_SELECTION_BINDINGS` | What the selection, the page or the file is bound to, property by property, for the Apply pane |
-| `boundLayers` | `COUNT_BOUND_LAYERS`, `SELECT_NODES` | The layers on the current page bound to a variable, and selecting them |
-| `tokenGraph` | `GET_TOKEN_GRAPH` | The document's tokens as a graph, for the Tokens pane; also posted after every load |
-| `templates` | `GET_TEMPLATES`, `KEEP_TEMPLATE`, `FORGET_TEMPLATE`, `PLAN_BUILD`, `EXECUTE_BUILD`, `LOOK_UP_NEEDS`, `PLAN_RELINK` | Component files and blueprints kept in the Figma file, building from a component file, what a blueprint needs, and what a relink would swap |
-| `lock` | `GET_LOCK`, `DISCOVER_VARIABLES`, `LOCK_PICK`, `LOCK_FORGET`, `SET_BUILD_OVERRIDES`, `LIBRARY_KEYS`, `LOCK_WRITE` | The lock: library variables by discovery, a component or a style by a person's pick, forgetting a library, Build's overrides map; a library file's own keys, and one library's entry written whole, for the command line |
-| `resizeUi` | `RESIZE_UI` | The window's two remembered sizes, the switch and the grip |
-| `runComponent` | `CHECK_COMPONENTS`, `RUN_COMPONENT`, `FINISH_COMPONENTS` | A command line's run of files: check them all, run the component engine on each and answer with its report, and end the run |
-| `cancelOperation` | `CANCEL_OPERATION` | Abort the active operation, leaving the plan in place |
+| Handler | Messages |
+|---|---|
+| `loadDocument` | `LOAD_DOCUMENT`, `LOAD_RECENT`, `FORGET_RECENT`, `GET_RECENTS`, `GET_DOCUMENT_STATE`, `GET_SYNC_STATE` |
+| `inspectCorrespondence` | `INSPECT_CORRESPONDENCE` |
+| `loadConventions` | `LOAD_CONVENTIONS`, `GET_CONVENTIONS` |
+| `getSelection` | `GET_SELECTION`, `GET_FIGMA_COLLECTIONS` |
+| `planVariableSync` | `PLAN_VARIABLE_SYNC` |
+| `executeVariableSync` | `EXECUTE_VARIABLE_SYNC` |
+| `planStyleSync` | `PLAN_STYLE_SYNC` |
+| `executeStyleSync` | `EXECUTE_STYLE_SYNC` |
+| `exportDocument` | `EXPORT_DOCUMENT` |
+| `auditSelection` | `AUDIT_SELECTION` |
+| `planScaffold` | `PLAN_SCAFFOLD` |
+| `executeScaffold` | `EXECUTE_SCAFFOLD` |
+| `planApplyBindings` | `PLAN_APPLY_BINDINGS` |
+| `executeApplyBindings` | `EXECUTE_APPLY_BINDINGS`, `EXECUTE_APPLY` |
+| `planApply` | `PLAN_APPLY` |
+| `readSelectionBindings` | `READ_SELECTION_BINDINGS` |
+| `boundLayers` | `COUNT_BOUND_LAYERS`, `SELECT_NODES` |
+| `tokenGraph` | `GET_TOKEN_GRAPH` |
+| `templates` | `GET_TEMPLATES`, `KEEP_TEMPLATE`, `FORGET_TEMPLATE`, `PLAN_BUILD`, `EXECUTE_BUILD`, `LOOK_UP_NEEDS`, `PLAN_RELINK` |
+| `lock` | `GET_LOCK`, `DISCOVER_VARIABLES`, `LOCK_PICK`, `LOCK_FORGET`, `SET_BUILD_OVERRIDES`, `LIBRARY_KEYS`, `LOCK_WRITE` |
+| `resizeUi` | `RESIZE_UI` |
+| `runComponent` | `CHECK_COMPONENTS`, `RUN_COMPONENT`, `FINISH_COMPONENTS` |
+| `cancelOperation` | `CANCEL_OPERATION` |
 
 ---
 
@@ -487,6 +538,18 @@ breaking step, the twin of a deleted member.
 variables known by lookup path, styles from composite tokens, the
 Inspector's correspondence (now across several collections), and every measured
 trap in creation order.
+
+### A token that moves is moved, not doubled
+
+A token that starts to vary on a modifier, stops varying, moves between modifier collections, or moves between the base and a shared axis collection is planned as one step (*ruled and built 13 October 2026*): the old variable is removed and the new one created, in the same plan. Figma's Plugin API has no move for a variable (not measured here), so a binding made to the old variable elsewhere does not follow. Only a variable the sync stamped as its own is removed, never one made by hand.
+
+The removal is a `BREAKING` row behind `--allow-breaking`, listed in the dry run naming both collections: `"checkbox/background" moves from "ds" to "state"; the old variable is removed.` Aliases that pointed at the old variable are re-pointed in the same plan. The dry run's name check counts the step, so a name the run would leave in one collection only is not ambiguous. The ambiguity message, for a name found in two collections with the older one written by an earlier sync, says that likely cause.
+
+- **Measured in a test file, 13 October 2026.** `variable.remove()` is allowed on a variable whose collection has other variables; the removed variable is no longer listed and its collection no longer counts it, though a lookup by its id still returns a stale object. A node binding to it keeps pointing at the removed id and keeps showing the last colour; an alias in another variable that still pointed at it keeps pointing at the removed id too. Two variables of one name in two collections are allowed, so the interval between create and removal is safe. So bindings elsewhere do not follow a move (as the ruling says), and the plan re-points the aliases it knows about before it removes.
+- **How the sync's own variable is recognised.** by its stamp, which names the variable's key. A variable counts as the sync's own only if it is stamped for the key and sits in a collection that is still one of the document's: one in a collection of a person's own is not removed, one with no stamp is left alone, and one already gone is not there to remove. It keeps its stamp until it is removed, so the step is listed until it is taken.
+- **The operation.** `DELETE_VARIABLE`, with an optional `after` that holds the removal back if the replacing create failed. A `BREAKING` row has an optional `moved` field, so the dry run counts the removal even when it is not carried.
+- **Limits.** the old collection must still be one of the document's sum collections, so a token that left a collection the document no longer names is not moved, and renaming the base collection is not read as a move. When the last component stops folding an axis, its collection leaves the sum and an old variable stays, and the plan warns that the collection is left alone; `--prune` does not take it either, since its token is still in the document. When a chain loses a link, the link's variable `<path>--<modifier>` is no move: the plan counts it among the variables no token has any more, and `--prune` with `--allow-breaking` removes it (*Removing what has no source*).
+- **The screen versus the command line.** the screen's variable plan cannot ask for breaking steps, so its Execute creates the new variable and does not remove the old one, as with a deleted mode. The ambiguity note recognises the old variable by the code syntax the sync writes for it.
 
 ### Figma's mode limit, and the contexts Figma gets
 
@@ -807,13 +870,17 @@ The first two are target-agnostic, and they are tested without Figma: the matrix
 
 One component per file, named `<component>.component.kdl`.
 
-- The top-level words are Toghen's five, `component <Name>` (with no body, and `tokens=` to name its token group), `description`, `properties`, `exclude` and `include`, kdlet's `guard` and `define`, and one root `FRAME`. kdlet hands the five back unread. The format in full is [component-files.md](./component-files.md).
-- `properties` declares the component properties, one child each, by Figma's type: `VARIANT <Axis> <value>…` (the first value is the default), `BOOLEAN <Name> default=#true`, `TEXT <Name> default="…"`, `INSTANCE_SWAP <Name> default=<Component>`, `SLOT <Name> description="…"`. One block for all five types means two properties cannot share a name, which is the collision Figma resolves by silently renaming one. A variant value may not contain `,` or `=`, which Figma's member names use; an axis name may not contain a dot either, since a guard reads it as `(input)<Axis>`. A `BOOLEAN`, `TEXT`, `INSTANCE_SWAP` or `SLOT` property is not an input: it stays wired in Figma by `(property)`.
-- **A layer** is a node named `FRAME`, `SLOT`, `TEXT`, `INSTANCE` or `LINE`. Its first argument is its layer name, which is also its **address**: the diff finds the layer by it, so names are unique within a member. A `SLOT`'s argument is its property's name.
-- **A field** is a KDL property on the layer, named as the Plugin API names it. A field whose value is a list or a structure is a child node instead, such as `fills`, `strokes`, `gridRowSizes`, `gridColumnSizes`, `grid row= column=`, `modes <Collection>=<mode>`. kdlet hands over a child node written with properties or children as a structure, which it gained for this: a renderer may have a field whose value is a structure.
-- **Values:** `"{a.b}"` is a token reference; `(literal)8` or `(literal)"#ffffff00"` is a literal on purpose; `(property)"Show Nav"` wires the field to a component property; `#null` clears a size limit (`minWidth`, `maxWidth`, `minHeight`, `maxHeight`). A `width` or `height` has nothing to clear to, so `#null` there is refused, naming the sizing to write instead (`layoutSizingHorizontal=HUG`, or `FILL`). A doubled brace is a literal one, as in a token's value ([reference grammar](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#reference-grammar)): `characters="{{size.sm}}"` is the text `{size.sm}`. Enums are bare words (`HORIZONTAL`), booleans are `#true` and `#false`.
-- **Variants:** an axis is an input. A condition on one is a named guard, `guard active { is (input)State hover pressed }`, and `when active …` stands inside the layer it changes. Every field replaces. `else` and a bare `else` follow a `when`. A region that sits in a different parent per variant is a `define` called with `+name` under opposite guards. A guard declared with no body by a part key's name is the one guard Toghen hosts: kdlet asks the host for the body of a guard declared without one, and a part key names one axis, since lib refuses a key that is a value of two. The guard is still declared, because kdlet checks a guard's name when it reads the file, before the axes from the tokens are known; letting a `when` name a part key with no declaration would need kdlet to take the host's names at read time. Toghen adds the line to write to kdlet's error instead ([ruled](decisions.md#ruled-and-built-guards-for-part-keys-and-a-warning-for-a-token-named-outright-29-october-2026)).
-- `exclude <Axis>=<value>…` names a combination never built, one value for each axis it names. Figma has no notion of an invalid combination; a sparse set lacks those members.
+The format in full is [component-files.md](./component-files.md). What follows is why it is as it is.
+
+- **Toghen's words are five,** `component`, `description`, `properties`, `exclude` and `include`. kdlet hands them back unread; `guard` and `define` are its own.
+- **One block for all five property types,** so two properties cannot share a name, which is the collision Figma resolves by silently renaming one.
+- **What a name may not hold.** A variant value holds no `,` or `=`, which Figma's member names use, and an axis name no dot either, since a guard reads it as `(input)<Axis>`.
+- **A layer's name is its address.** The diff finds the layer by it, so names are unique within a member.
+- **A structure is a child node,** such as `fills` or `gridRowSizes`. kdlet hands over a child node written with properties or children as a structure, which it gained for this: a renderer may have a field whose value is a structure.
+- **`#null` clears a size limit, and no size.** A `width` or `height` has nothing to clear to, so `#null` there is refused, naming the sizing to write instead (`layoutSizingHorizontal=HUG`, or `FILL`).
+- **`exclude` is Toghen's.** Figma has no notion of an invalid combination; a sparse set lacks those members.
+
+**A part key's guard is the one guard Toghen hosts.** kdlet asks the host for the body of a guard declared without one, and a part key names one axis, since lib refuses a key that is a value of two. The guard is still declared, because kdlet checks a guard's name when it reads the file, before the axes from the tokens are known; letting a `when` name a part key with no declaration would need kdlet to take the host's names at read time. Toghen adds the line to write to kdlet's error instead ([ruled](decisions.md#ruled-and-built-guards-for-part-keys-and-a-warning-for-a-token-named-outright-29-october-2026)).
 
 #### Worked example: a layout with slots, a grid and a region that changes parent
 
@@ -911,23 +978,13 @@ file ─read─▶ model ─validate─▶ members ──────▶ snapsho
 3. **Evaluate** the document once per combination and check each tree: kdlet's tree, then Toghen's checks on it (kinds, fields, value forms), then the member as a whole (a grid put on a slot, a grid child left without a cell, flex fields on a grid), and for the set as a whole, every `BOOLEAN`, `TEXT` and `INSTANCE_SWAP` property wired by some layer of some member, every `SLOT` property with exactly one `SLOT` layer in every member, and a warning where a property is wired to nothing in a member.
 4. **Snapshot**, in Figma: find the set, its members and their layers by stamp, and resolve every reference, component and mode the members name.
 5. **Diff** the members against the snapshot into steps. This part is pure and is tested without Figma. A dry run returns the steps and writes nothing. Covers creation, the foreign refusal and reconciliation.
-6. **Apply** the steps in the order the traps impose:
-   1. create each new member's root as a component named for its combination;
-   2. append every layer before sizing it;
-   3. give a text its style and characters before sizing it;
-   4. set `layoutMode`, then tracks, then place grid children; `layoutWrap` after `layoutMode` (`WRAP` throws on a frame with no layout, measured §14), `counterAxisSpacing` after it, a child's cell alignment once it has its cell, `layoutPositioning` before the child is sized or placed, `x` and `y` after;
-   5. resize before hugging;
-   6. clear a new frame's white fill;
-   7. apply `strokeWeight` before the per-side weights, and a declared `strokeAlign` after them;
-   8. bind paints through the copy `setBoundVariableForPaint` returns, carrying the colour their variable resolves to;
-   9. pin modes before combining;
-   10. create slots on each member;
-   11. add and wire the other properties before combining;
-   12. combine;
-   13. lay out the members with the default top-left;
-   14. then set slot descriptions and settings.
-
-   Each step is keyed to a measured trap in [measured behaviour](.reference/figma/measured_behaviour.md#7-component-sets-slots-and-layout).
+6. **Apply** the steps in the order the traps impose. The order is in the reference, [How a set is built](reference.md#how-a-set-is-built), and each trap in [measured behaviour](.reference/figma/measured_behaviour.md#7-component-sets-slots-and-layout). Those that are easiest to undo by accident:
+   - `layoutWrap` comes after `layoutMode`: `WRAP` throws on a frame with no layout (measured §14).
+   - A layer is appended before it is sized, and resized before it hugs: a resize resets the hug.
+   - A new frame's white fill is cleared, since the file may declare none.
+   - `strokeWeight` comes before the per-side weights, and a declared `strokeAlign` after them, since a side's weight sets the align to inside.
+   - A paint is bound through the copy `setBoundVariableForPaint` returns, carrying the colour its variable resolves to.
+   - A slot's description and settings come after the members are combined: a property can take them only once it belongs to a set.
 
 **A token on any field, bound where Figma can bind it.** The rule, said once: a token may go on any field whose row in the field table has a `token` column. Where Figma can bind it (the column's `bind`), its variable is bound. Where Figma cannot, on a field or on part of one, the token's resolved value is written, and the run's report says so once per run, field and layer, in a dry run as in the real one (R10: it is on screen before the command runs): *"fills" of "Badge/Dot": the colour's alpha is written as its value in "light/comfortable"; it will not follow the token until the next run*. A written value follows one context only, the declared defaults: the core's default mode (`getDefaultMode()`, the sum's `defaultMode`), the same in every member, named in the report by its mode name. The value is the core's answer from the loaded document, never read from Figma, so a token that needs one stops the run with its line when no document is loaded, naming what it needs, as a `(modifier)` axis does. One function writes every field that carries a token, `writeField` (`main/components/fieldWriter.ts`), and its twin `reportField` reads what Figma reports for the receipt, parts as the table says.
 
@@ -959,6 +1016,8 @@ The checks read token references with the core's grammar. Both runtimes that rea
 
 **References resolve by name, and never fall back.** A reference `{a.b}` names the variable, or the text or effect style, that variable sync writes for that token. One function spells that name for the sync and for the lookup, `tokenPathToVariableName()`. It is looked for across every local collection. A name that matches nothing stops the build, and so does a name that matches in two collections: the error lists both, and there is no syntax for choosing, because a design system whose names collide has a naming problem a prefix would hide. One of the two may be a leftover: a variable the sync wrote for this token, in a collection whose modifier or folded axis is gone from the document. The plan leaves that collection on purpose, so the lookup passes over it where the token has its own, and every later build would stop if it did not (`withoutAbandoned`, `main/utils/moves.ts`). A reference never becomes a literal: a component that silently stopped following its tokens is the defect this whole design exists to prevent.
 
+**A style named through a reference resolves to its target's style.** A component file that names an effect style through a token that is only a reference to a shadow (`effectStyle="{kbd.boxShadow}"`, where `kbd.boxShadow` is `{elevation.raised}`) binds the style the target becomes (`elevation/raised`), as a reference to a token Figma holds is an alias of it. The same for a text style named through a typography reference. A chain of references is followed to the first token that is a style. A reference whose target is not a style (an unholdable value, a token skipped for another reason) still names no style, as now. The style sync still makes its own duplicate style for a token that is only a reference (`kbd/boxShadow` beside `elevation/raised`); the component binds the target's.
+
 **Modes resolve by name too.** `modes Scale=small` pins the mode `small` of the local collection called `Scale`, whoever made it. A collection or mode that does not exist stops the build. A collection no local one is named after is looked for among the libraries the run declares (`--use`), through the lock: a library's entry holds no collections, but each variable id is `<collection>/<name>`, so the collection is the one whose variables' ids begin with its name, and the lock's format needs nothing new. Found in this file and in a library, or in two libraries, the name stops the build naming each, as a component found twice does. *Ruled 24 October 2026:* a library collection's mode is pinned in FigCraft, by `library.setVariableMode`, which copies the collection in and checks the mode's name; Figma refuses it with one sentence, in a dry run as in a real one, until pinning a remote collection with `setExplicitVariableModeForCollection` is measured in the desktop app (decisions, *Measurements only the desktop app can give*). Importing a library variable is measured, pinning its collection is not, and this project measures before it builds. Toghen's variable sync makes one collection per modifier (see *Variables per modifier: the sum*), so a pin names the modifier and the context: `modes state=hover`.
 
 ### Identity: what is ours
@@ -967,16 +1026,11 @@ Deleting a component set and building it again changes its key, and every instan
 
 Reconciling needs to know what is ours, and a name cannot say it: a designer renames layers. So every node Toghen creates carries a **stamp** (*built 20 October 2026*, [ruled](decisions.md#ruled-the-stamp-one-receipt-per-object-for-every-target-20-october-2026)), one entry of shared plugin data, `toghen/stamp`, saying what the node is and what Toghen wrote there. [reference.md](reference.md#stamps) owns the shape.
 
-| Node | What it is | Its receipt |
-|---|---|---|
-| component set | the component's name in the file; where Toghen last put it | the component properties Toghen added, since a property cannot carry data of its own |
-| member | its combination, `Columns=grow share, Header in=content`, and its root layer's address | its root layer's |
-| layer | its address in the file | the fields Toghen owns on it |
-| artboard frame | the artboard's name, and its root layer's address; where Toghen last put it | its root layer's |
+What each kind of node says of itself, and what its receipt holds, is in the reference, [Stamps](reference.md#stamps). A set's stamp also keeps the receipts of the component properties Toghen added, since a property cannot carry data of its own.
 
 The snapshot finds them with `findAllWithCriteria({ sharedPluginData: { namespace: 'toghen', keys: ['stamp', <the facet's old key>] } })` on each page after loading it with `page.loadAsync()`, so a set is found wherever a designer moved it.
 
-**A receipt, and two comparisons.** For each field Toghen owns on a layer the receipt holds a hash of what Figma reports for it, read back once the run's writes are done (`main/components/receipt.ts`): after a member joins its set, since its wired layers then take the set's keys. Hashing what Figma reports makes a later read compare exactly, since both sides read a field as the same plain data, every number as float32. A field bound to a variable reads as its variable, whatever value it resolves to, so a token's new value is not a hand edit. Figma reports a bound `cornerRadius` on its four corners and a bound `strokeWeight` on its four sides, with no key for the field itself: such a field reads as what its parts show, those the file gives a value of their own left out, and as matching no file's value when the rest differ. Read whole, a radius of 8 beside a corner of 2 was `figma.mixed`, so every run wrote it again, and beside a bound corner a new radius was never seen. The list of fields Toghen owns is the receipt's keys, so a field the file stopped declaring is found from it, reported once, and dropped. Each declared field of a layer that exists is compared twice:
+**A receipt, and two comparisons.** For each field Toghen owns on a layer the receipt holds a hash of what Figma reports for it, read back once the run's writes are done (`main/components/receipt.ts`): after a member joins its set, since its wired layers then take the set's keys. Hashing what Figma reports makes a later read compare exactly, since both sides read a field as the same plain data, every number as float32. A field bound to a variable reads as its variable, whatever value it resolves to, so a token's new value is not a hand edit. Figma reports a bound `cornerRadius` on its four corners and a bound `strokeWeight` on its four sides, with no key for the field itself: such a field reads as what its parts show, those the file gives a value of their own left out, and as matching no file's value when the rest differ. Read whole, a radius of 8 beside a corner of 2 was `figma.mixed`, so every run wrote it again, and beside a bound corner a new radius was never seen. The list of fields Toghen owns is the receipt's keys, so a field the file stopped declaring is found from it, reported once, and dropped. A binding the sync itself removed is not a hand edit, so the stamp keeps which variables a field was bound to. Each declared field of a layer that exists is compared twice:
 
 - **Figma against the receipt.** A field whose report differs was edited by hand since Toghen wrote it. It is drift: kept, and noted on every run until someone settles it, as for a variable; with `overwriteDrift` (`--overwrite-drift`) the file's value is written over it and the run warns that it did. A hand edit is seen even where the file has moved too. Where Figma already reports what the file's value would leave, the two agree: nothing is written or said, and the field's receipt is taken again, as a variable's mode Figma moved to the document's own value is stamped.
 - **The file against the receipt.** What Figma would report for the file's value is worked out from the names the run resolved (a token as its variable, a wired field as the set's key for its property, a colour as float32). A field whose expected hash differs moved in the file and is written. Where the expected form is a guess (a text that is also the name of a component the file swaps in, a value Figma rounds otherwise than to float32), the cost is a write on every run, never a missed edit: the receipt is what Figma reported.
@@ -987,32 +1041,12 @@ A field that matches both is skipped, so a member nobody changed is not written 
 
 **A frame that hugs what its children only fill is refused** (*fixed 25 October 2026*). A `HORIZONTAL` or `VERTICAL` frame that hugs an axis, every child in its flow filling that axis, has nothing to size it by. The target sets one of the two back (FigCraft 0.10.0 sets the child to `FIXED`), and every later run reads the file's `FILL` as changed in Figma. The per-member check, which `check`, a dry run and every run share, refuses it, at the child, naming both layers and the axis. A child out of the flow (`layoutPositioning=ABSOLUTE`) does not count; one child that sizes itself on the axis is enough.
 
-**Before the stamp**, a node carried up to six keys (`component`, `properties`, `member`, `address`, `artboard`, `placed`), and a layer's record named its fields without a hash. Such a node is read as today, its fields owned with no hash, so the next run writes each of them once, as the old code wrote a member's on every run; its stamp is then written in the new form and the old keys deleted. An artboard's layer is the exception: the old code wrote it only when its file moved, so a field edited by hand since was kept. Its fields are read as not proven to hold what Toghen wrote: one Figma holds the file's value in agrees and its receipt is taken, any other is drift, kept and reported. One way: nothing writes the old keys.
-
 Page by page, never on the document: the plugin, under `documentAccess: dynamic-page` (the manifest setting that makes a plugin load pages one at a time), may not search the document as a whole without it even after every page's `loadAsync()` ([measured behaviour §11](.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)). A per-page search is allowed in both runtimes (`main/utils/pageRoots.ts`). 
 
-| Situation | What the diff does |
-|---|---|
-| no set stamped with this component | create it, stamped, on the page the command names |
-| a set of that name, not stamped | **foreign**: refuse, naming it. Never adopted by name |
-| a set whose description is not the file's | write the file's, and warn. No receipt is kept of it, so the warning is the same whether the file or a person changed it |
-| a layout a person changed, kept, and a field of the file that only the file's layout holds | refuse, naming the layer, the change and the field; `overwriteDrift` writes the file's layout |
-| a layer its constraints place, in a member the run writes to | write the size and the place the file declares again, last, but those kept as drift: a write may have resized its frame |
-| an instance that takes another component and shows the old one's default of a property both have | give it the new one's default; a value of its own stays (`staleDefaults`) |
-| a stamped member the file still has | patch it in place |
-| an axis the file renamed, and nothing else about the axes | rename it in place and stamp the members again (see *A renamed axis, and a set Figma reports as broken*) |
-| a combination the file has and the set lacks | create the member, stamp it, append it to the set |
-| a stamped member the file no longer has | delete it, and report it: its instances lose their variant |
-| a stamped layer, same kind | write the fields its receipt says to, above; re-parent and re-order it if the file moved it |
-| a field edited by hand since Toghen wrote it | **drift**: keep it, and report it; write the file's value with `overwriteDrift` |
-| a stamped layer whose kind changed | replace it, and report it: overrides on it are lost |
-| a stamped layer the file no longer has | delete it |
-| a node in our set with no stamp | **foreign**: leave it, and report it |
-| a person's copy of a set, member, layer or artboard frame | **a copy**: leave it and everything in it, wherever it is, and report it; never delete it, as a layer the file does not declare or as a stray |
-| a person's copy of a member, layer or stray the run deletes, or of a node inside it | strip its stamp once the deletion runs, and say so on the deletion's row |
-| the only node left whose stamp names another id (cut and pasted) | **the original moved**: reconcile it as Toghen's, and patch it to write its stamp with its own id |
-| a field the file no longer declares | leave its current value, and report it; a `layoutMode` on a frame that has a layout stops the run before it writes, since the layout would go on placing what the frame holds |
-| a stamped instance whose component the locator now answers with another | **swap it**, a step of its own (`SWAP_COMPONENT`), one row per instance: below |
+What the diff does in each situation is in the reference, [How a set is updated](reference.md#how-a-set-is-updated). Two rules decide most of it:
+
+- **What has no stamp is foreign.** A set of the component's name with no stamp is refused, naming it, and never adopted by name. A node in Toghen's set with no stamp is left, and reported.
+- **What loses something says so.** A member the file no longer has costs its instances their variant, and a layer replaced by another kind loses the overrides on it, so both are breaking steps (*Breaking steps stop a real run*).
 
 **A copy carries the stamp** ([ruled](decisions.md#ruled-a-copy-carries-the-stamp-20-october-2026)). Duplicating a node takes its shared plugin data along, so a person's copy of a set, a member, a layer or an artboard frame holds the original's stamp, id and all. The snapshot sorts each group it reads with `sortNodes`: the sets stamped as the component, the frames stamped as the artboard, a set's members, a member's or frame's layers (`stampedTree`, which the update reads too, so both agree on which node is which layer). A copy and what is inside it are left out of the snapshot, so no step names them: not patched, not moved, not deleted as a layer the file does not declare. Each is listed as a `LEAVE` of `copy`. The end of a run does the same for the members outside any set, so a copy of a member dragged out of its set is not a stray, and for the sets and frames it restacks. The original moved, cut and pasted with a new id, is adopted; its layers come along with new ids too, and each is patched to write its stamp with its own, a write the dry run shows. Two sets or frames stamped as one no longer stop the run when the id tells them apart.
 
@@ -1071,29 +1105,12 @@ An instance takes its properties, `set Variant=required Name="variant"`, as in a
 
 Without a segment, a component whose colour is chosen by a variant property repeats itself once per value: 13 hues × 2 looks × fill, stroke and text is 26 guards and 52 `when` lines that all say one thing, and a typo in one binds the wrong colour silently.
 
-**A reference may take a path segment from an axis.**
+So a reference may take a path segment from an axis, `fills "{hue.(input)hue.soft.background}"`, and an axis its values from a group, `VARIANT hue from="{hue}"`. The syntax is in [A segment of a reference from an axis](component-files.md#a-segment-of-a-reference-from-an-axis) and [Properties](component-files.md#properties).
 
-```kdl
-FRAME Avatar {
-    when soft  { fills "{hue.(input)hue.soft.background}" }
-    when solid { fills "{hue.(input)hue.solid.background}" }
-}
-```
-
-- **Syntax.** Inside a reference's braces, a segment written `(input)<Axis>` is replaced by the axis's value in that member. An axis name holds no dot (a rule of the format), so the segment ends at the next `.` or at the closing brace. An axis whose name has a space is written in quotes, `(input)"Header in"`, as everywhere.
-- **Per member.** Each member expands to one ordinary reference, which every check on a token reference then applies to. A value with no token is an error naming the member, the axis value and the line; so is an axis the file does not have.
-- **Where it applies:** wherever a reference is accepted in a layer field and in `tokens=` binding values; not in `tokens=` on the `component` line, whose group is read once for the file.
-- *Where the segment is read.* In Toghen's reference layer, not as general string interpolation in kdlet. Interpolation is a language fundamental and is listed as proposed; when kdlet has it, this can be re-expressed on top without changing files.
-
-**An axis may take its values from a group.**
-
-```kdl
-properties {
-    VARIANT hue from="{hue}"
-}
-```
-
-The values are the names of the group's children, in the document's order, the first child being the default, as `(modifier)` takes a modifier's contexts. A new child in the tokens is a new variant on the next run, with no edit to the file; `exclude` prunes a child that is not a value. The group is a reference read with the core's grammar, and a group that names nothing stops the read. The usual rules for a value apply: no `,` or `=`, none empty, none repeated.
+- **Per member.** Each member expands to one ordinary reference, so every check on a token reference applies to it unchanged.
+- **Not on the `component` line.** Its group is read once for the file, before there is a member to take a value from.
+- **Read in Toghen's reference layer,** not as general string interpolation in kdlet. Interpolation is a language fundamental and is listed as proposed; when kdlet has it, this can be re-expressed on top without changing files.
+- **A new child of the group is a new variant** on the next run, with no edit to the file.
 
 **Beside a text style, a text's case and weight are the style's job.** A text with no `textStyle` takes them as fields (*A text's fields*); a `textCase` or a `fontWeight` written beside `textStyle` is refused. *Measured in a test file:* setting `textCase` or a font weight on a text node that is bound to a text style detaches the node from the style (`textStyleId` no longer matches, and the style's later edits no longer reach it). Style sync already writes a typography token's `textTransform` into the style's `textCase`, and a `when` can switch a layer's `textStyle`, so a variant that differs in case or weight uses another text style, in the tokens as another typography token. The guide says so.
 
@@ -1181,19 +1198,6 @@ What cannot be passed is a token that a modifier varies: it may lead to such a r
 
 *Not covered.* A component with no `hover` part, whose rest refers to the button's, shows the button's `hover` in that mode: no token says what it should be.
 
-### Three consumer needs on top of the model (*ruled and built 13 October 2026*)
-
-- **`tokens=` binds a `background` that is one colour to the fill.** `background` is the shorthand most stylesheets use for a plain colour, and the PostCSS plugin writes the key as `background`. In `tokens=` it maps to `fills` as `backgroundColor` does when the token is a `color`. A `background` holding anything else (a gradient, an image) stays skipped with the current note.
-- **A style named through a reference resolves to its target's style.** A component file that names an effect style through a token that is only a reference to a shadow (`effectStyle="{kbd.boxShadow}"`, where `kbd.boxShadow` is `{elevation.raised}`) binds the style the target becomes (`elevation/raised`), as a reference to a token Figma holds is an alias of it. The same for a text style named through a typography reference. A chain of references is followed to the first token that is a style. A reference whose target is not a style (an unholdable value, a token skipped for another reason) still names no style, as now.
-- **A token that moves to another collection is moved, not doubled.** A token that starts to vary on a modifier, stops varying, moves between modifier collections, or moves between the base and a shared axis collection is planned as one step: the old variable is removed and the new one created, in the same plan. Figma's Plugin API has no move for a variable (not measured here), so a binding made to the old variable elsewhere does not follow. Only a variable the sync stamped as its own is removed, never one made by hand. The removal is a `BREAKING` row behind `--allow-breaking`, listed in the dry run naming both collections: `"checkbox/background" moves from "ds" to "state"; the old variable is removed.` Aliases that pointed at the old variable are re-pointed in the same plan. The dry run's name check counts the step, so a name the run would leave in one collection only is not ambiguous. The ambiguity message, for a name found in two collections with the older one written by an earlier sync, says that likely cause.
-  - *Measured in a test file, 13 October 2026:* `variable.remove()` is allowed on a variable whose collection has other variables; the removed variable is no longer listed and its collection no longer counts it, though a lookup by its id still returns a stale object. A node binding to it keeps pointing at the removed id and keeps showing the last colour; an alias in another variable that still pointed at it keeps pointing at the removed id too. Two variables of one name in two collections are allowed, so the interval between create and removal is safe. So bindings elsewhere do not follow a move (as the ruling says), and the plan re-points the aliases it knows about before it removes.
-  - *How the sync's own variable is recognised:* by its stamp, which names the variable's key. A variable counts as the sync's own only if it is stamped for the key and sits in a collection that is still one of the document's: one in a collection of a person's own is not removed, one with no stamp is left alone, and one already gone is not there to remove. It keeps its stamp until it is removed, so the step is listed until it is taken.
-  - *The operation:* `DELETE_VARIABLE`, with an optional `after` that holds the removal back if the replacing create failed. A `BREAKING` row has an optional `moved` field, so the dry run counts the removal even when it is not carried.
-  - *Limits:* the old collection must still be one of the document's sum collections, so a token that left a collection the document no longer names is not moved, and renaming the base collection is not read as a move. When the last component stops folding an axis, its collection leaves the sum and an old variable stays, and the plan warns that the collection is left alone; `--prune` does not take it either, since its token is still in the document. When a chain loses a link, the link's variable `<path>--<modifier>` is no move: the plan counts it among the variables no token has any more, and `--prune` with `--allow-breaking` removes it (*Removing what has no source*).
-  - *The screen versus the command line:* the screen's variable plan cannot ask for breaking steps, so its Execute creates the new variable and does not remove the old one, as with a deleted mode. The ambiguity note recognises the old variable by the code syntax the sync writes for it.
-  - *Styles:* the style sync still makes its own duplicate style for a token that is only a reference (`kbd/boxShadow` beside `elevation/raised`); a component now binds the target's.
-  - *Order of `background` and `backgroundColor`:* `background` binds at a lower rank, so `backgroundColor` wins when both exist.
-
 ### Bindings from a CSS-keyed group
 
 Run in a real file: [measured behaviour §11](.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file).
@@ -1214,59 +1218,21 @@ FRAME Button layoutMode=HORIZONTAL layoutSizingHorizontal=HUG layoutSizingVertic
 }
 ```
 
-**Where.** `tokens="{group}"` is a field a `FRAME`, `SLOT` or `TEXT` may take, naming a group; the reader refuses a token, a missing path, an `INSTANCE` (whose overrides are not in this design) and a `LINE`. An artboard file takes none. The `component` line's `tokens=` applies to the root frame. Nothing is matched by name: a subgroup does not find a layer called like it, since a renamed layer would lose its bindings without a word.
+The keys, the fields they fill and what wins over what are in [Bindings from a group](component-files.md#bindings-from-a-group). The reasons are these.
 
-**How.** For each token **one level down** in the group, its key is looked up
-in the table below, for the layer's kind, and the field is written as if the
-file had said it: `fills "{button.backgroundColor}"`,
-`cornerRadius="{button.borderRadius}"`. From there every existing check applies:
-the variable or text style must exist, of the right type, and a name found in
-two collections stops the build. **A field the file writes itself wins**, on the
-layer or in a `when`, member by member: inference fills only the fields a
-member's evaluated layer does not have. Subgroups are not read.
+**Nothing is matched by name.** A subgroup does not find a layer called like it, since a renamed layer would lose its bindings without a word. An `INSTANCE` takes no `tokens=`, since its overrides are not in this design.
 
-**More specific wins inside a group.** `paddingTop` over `paddingBlock` over
-`padding`; `borderColor` and `borderWidth` over `border`;
-`borderTopWidth` over `borderWidth`; `backgroundColor` over `background`. The
-document's key order does not matter.
+**A binding is a line the file did not write.** Each token one level down in the group is written as if the file had said it, so every existing check applies: the variable or text style must exist, of the right type, and a name found in two collections stops the build. A field the file writes itself wins, member by member.
+
+**`tokens=` binds a `background` that is one colour to the fill.** `background` is the shorthand most stylesheets use for a plain colour, and the PostCSS plugin writes the key as `background`. In `tokens=` it maps to `fills` as `backgroundColor` does when the token is a `color`. A `background` holding anything else (a gradient, an image) stays skipped with the current note. `background` binds at a lower rank, so `backgroundColor` wins when both exist.
 
 **A member follows its parts.** A member's layers bind the variable of the part its values select. A folded axis pins its collection's mode on the member's root, so the rest variable takes the part's cell. An axis left in the path binds the part's own variable, and a token the part does not define binds the rest's (see *Parts*). The part a key takes is lib's to rank (`applies`), over every part the member selects, folded ones included; the member binds the variable that carries the winner, which is the winner's twin when its part folded into the twin (`carrier`, `main/utils/designSource.ts`). That is exact: no token carries two folded parts, since an axis carried together with a folded one stays in the path, and a folded variable's rows pick, among the tokens folded into it, as `applies` does, the later axis winning ([ruled](decisions.md#ruled-and-built-a-member-binds-what-the-precedence-picks-29-october-2026)). A reference written outright names one variable, and only `tokens=` follows a part left in the path; the read warns where a member's selection gives the key a token of its own. It is said by the read, not the check of names, because the read has each member's selection and the design system's answer for it (`skippedParts`, `shared/components/groups.ts`), and a real run reports it too.
 
-| CSS key | Figma field | On |
-|---|---|---|
-| `backgroundColor`, `background` (one colour) | `fills` | `FRAME`, `SLOT` |
-| `color` | `fills` | `TEXT` |
-| `borderColor` | `strokes` | `FRAME`, `SLOT` |
-| `borderWidth` | `strokeWeight` | `FRAME`, `SLOT` |
-| `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth` | `strokeTopWeight`, `strokeRightWeight`, `strokeBottomWeight`, `strokeLeftWeight` | `FRAME`, `SLOT` |
-| `border` (composite) | `strokes` from its `color`, `strokeWeight` from its `width` | `FRAME`, `SLOT` |
-| `borderRadius` | `cornerRadius` | `FRAME`, `SLOT` |
-| `borderTopLeftRadius`, `borderTopRightRadius`, `borderBottomRightRadius`, `borderBottomLeftRadius` | `topLeftRadius`, `topRightRadius`, `bottomRightRadius`, `bottomLeftRadius` | `FRAME`, `SLOT` |
-| `padding` | `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft` | `FRAME`, `SLOT` |
-| `paddingBlock` | `paddingTop`, `paddingBottom` | `FRAME`, `SLOT` |
-| `paddingInline` | `paddingLeft`, `paddingRight` | `FRAME`, `SLOT` |
-| `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft` | the same | `FRAME`, `SLOT` |
-| `gap` | `itemSpacing`; in a grid (`layoutMode=GRID`) `gridRowGap` and `gridColumnGap` | `FRAME`, `SLOT` |
-| `rowGap`, `columnGap` | `gridRowGap`, `gridColumnGap`, in a grid only | `FRAME`, `SLOT` |
-| `width`, `height`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | the same | all three |
-| `opacity` | `opacity` | all three |
-| `font` (typography) | `textStyle` | `TEXT` |
+Figma has only horizontal writing, so `paddingBlock` is top and bottom and `paddingInline` left and right.
 
-The paddings and `gap` need a layer with a layout: a `layoutMode` other than `NONE`.
+**A composite border binds its members,** since variable sync makes no variable for a `border`. A member that is a literal has no variable, and is reported and not written: a literal put in its place would stop following the tokens, which is the defect component files exist to prevent. A `style` other than `solid` refuses the file: a dash pattern is written on the layer as `dashPattern`, never inferred from a border.
 
-Figma has only horizontal writing, so `paddingBlock` is top and bottom and
-`paddingInline` left and right.
-
-**A composite border binds its members.** Variable sync makes no variable for a
-`border`, so its members are what bind: a member written as a reference binds
-the referenced token's variable (`color: "{surface.edge}"` gives
-`strokes "{surface.edge}"`). A member that is a literal has no variable, and is
-reported and not written: a literal put in its place would stop following the
-tokens, which is the defect component files exist to prevent. A `style` other
-than `solid` refuses the file: a dash pattern is written on the layer as
-`dashPattern`, never inferred from a border.
-
-**Skipped, into the notes.** The engine skips a key the table does not have for the layer's kind (`transition`, `cursor`, `backgroundColor` on a `TEXT`, a gap or a padding on a layer with no `layoutMode`, `rowGap` outside a grid) and lists it in the run report's notes, once per key and layer, not as a warning. A design system whose CSS says more than Figma can hold is the normal case.
+**Skipped, into the notes.** A key the table does not have for the layer's kind goes to the run report's notes, once per key and layer, not to its warnings: a design system whose CSS says more than Figma can hold is the normal case.
 
 **Left out.** Layout values (`flexDirection`, `justifyContent`, `alignItems`):
 DTCG has no type for them and Figma binds none of them to a variable, so the
@@ -1277,17 +1243,13 @@ file keeps writing them. Shadows: a layer names one with `effects` or
 
 A line's default stroke, its zero height and unwiring by an empty reference list were measured in a test file ([measured behaviour §12](.reference/figma/measured_behaviour.md#12-text-per-variant-lines-and-unwiring)). A rotated line in a hugging frame adds no width for its stroke: a vertical rule in a horizontal hug frame needs a fixed width, or sits in a frame that does not hug. A design system's own tooling (measures, markers, annotations) is drawn with shapes the format could not say; each workaround below was met in practice.
 
-**A line.** A layer kind of its own, `LINE`. Its length is `width`; it takes `strokes`, `strokeWeight`, `rotation` and the fields every layer takes. Figma's line has no height, so `height`, `minHeight` and `maxHeight` are refused on it. It has no child layers. A line's end ticks stay short lines or small frames: Figma's stroke caps draw arrows and circles, not ticks.
+The fields are in [Fields by layer kind](component-files.md#fields-by-layer-kind). What decided them:
 
-**Per-corner radii.** `topLeftRadius`, `topRightRadius`, `bottomRightRadius`, `bottomLeftRadius` on `FRAME` and `SLOT`, dimensions, named as the Plugin API names them. With `cornerRadius` also set, `cornerRadius` is applied first and each corner field overrides its corner. A quarter arc is one rounded corner and two strokes (`strokeTopWeight`, `strokeLeftWeight`), so no arc field is added. In bindings from a CSS-keyed group, `borderTopLeftRadius` and its three siblings bind to these fields.
-
-**"Fully round" needs no field.** Figma draws a corner radius larger than half the shorter side as half of it, so a large radius token (`radius.full`, `9999px`) gives a pill or a dot at any size, which is what CSS does with the same value. The guide shows the pattern; the engine computes nothing.
-
-**Rotation.** `rotation` on every layer, a number in degrees, as Figma takes it (counter-clockwise). A bare number is accepted: no token type holds an angle, so there is no token to require. A vertical label is a `TEXT` at `rotation=90`.
-
-**Effects through a style.** `effectStyle` on `FRAME` and `SLOT`, a reference to a `shadow` token, resolved to the effect style style sync made from it, as `textStyle` resolves a typography token. The style must exist first, as for a text style; a run that finds none stops. *Since 22 October 2026* `effects` takes shadow and blur tokens directly, each part bound (see *Gradients, effects and layout grids bind by parts*); a component's look is still a token's, since the field takes tokens and a literal only for a blur's radius.
-
-
+- **A line is a layer kind of its own,** `LINE`, whose length is `width`. Figma's line has no height, so `height` and its limits are refused on it. A line's end ticks stay short lines or small frames: Figma's stroke caps draw arrows and circles, not ticks.
+- **A corner has a field, an arc has none.** A quarter arc is one rounded corner and two strokes (`strokeTopWeight`, `strokeLeftWeight`). `cornerRadius` is applied first and each corner field overrides its corner.
+- **"Fully round" needs no field.** Figma draws a corner radius larger than half the shorter side as half of it, so a large radius token (`radius.full`, `9999px`) gives a pill or a dot at any size, which is what CSS does with the same value. The engine computes nothing.
+- **A rotation may be a bare number,** in degrees: no token type holds an angle, so there is no token to require.
+- **Effects are a token's,** through `effectStyle` or `effects`, since the field takes tokens and a literal only for a blur's radius (*Gradients, effects and layout grids bind by parts*). A style must exist first, as for a text style; a run that finds none stops.
 
 **A value fixed on purpose.** A `when` that replaces a wired field unwires it in that member, and validation warns, because that is how a property goes dead by accident. When it is meant, the value says so with `(literal)`: `when ready characters=(literal)"Ready"`, `when single visible=(literal)#false`. The run then writes it and says nothing. `(literal)` already marks a value written out on purpose rather than taken from a token; here it is taken out on purpose rather than from the property. In a set that exists, any value but the property takes the layer off it, whether or not it changes what the layer shows, and before it is written: FigCraft passes a visibility written to a wired layer on to the property's default, and so to every layer wired to it (measured 23 December 2026, 0.20.0 and 0.21.0). Whether Figma does is not measured.
 
@@ -1661,15 +1623,6 @@ Every command and flag is in the reference, *The command line: `toghen-figma`*; 
 
 **The entry is what the core's `load` takes** (*built 22 October 2026*). Every `.json` argument is part of it, in order: one resolver document, one token file, or several token files that `load` merges in order, the last winning. A `.kdl` argument is a component or artboard file, so the two never need telling apart by position. `--name` is `load`'s `name`, the collection of token files, which defaults to their common folder; `--overrides` is a file holding `load`'s map, a `$ref` as written → the location to read instead. The command sends the plugin the **files themselves** rather than the bundle: the plugin runs the same `load` over them, so the composition it shows and the collisions it reports are its own, as for a pick on its screen, and the command prints the collision rows the plugin answers with. *Not chosen:* the bundle as one file, with the composition sent beside it. The plugin would then load a resolver document with no references, and show a second, hand-carried account of the load that its own `load` never made.
 
-| Command | What it does |
-|---|---|
-| `variables` | The run with no component files: variables, then styles |
-| `components` | Steps 1, 2, 3, 6 and 8, assuming the variables and styles are there. With `--resolver` it reads the design system to answer a file's `(modifier)` axes and `tokens=`; it still leaves the check of names to Figma. |
-| `sync` | The whole run; it needs at least one component file |
-| `check` | The files read against the design system, with no plugin and no Figma file (below) |
-| `members` | Reads as `check` does, and prints the members as JSON (below) |
-| `lock <name>` | No build: pairs a plugin in the library file and one in the target file, and copies the library's keys into the target file's lock (`by: 'command line'`) |
-
 `variables`, `components` and `sync` take **`--library <name>`**, the library's name as Figma names it (the lock is keyed by it, and no plugin can read it: `figma.root.name` read `Document` through the connector, §15). The run builds in the library file and writes the target's lock (*A run with a library*, above). With `--figcraft` or `--figcraft-file`, `--library` takes the library's `.figcraft` file instead (*A run with a library, in FigCraft*). A share link, which names a team library on a `figcraft-server`, is refused: it reaches outside the machine.
 
 `components` and `sync` take **`--use <library>`**, as often as needed. It declares the libraries the files' names may come from (*The lock*, *Declared on the command line*). In FigCraft the run first enables each one in the target and reads its lock entry again from the target's listing, without accepting its updates; a dry run does neither, and still refuses a library whose file is not there, which the real run could not open. `--use` with `--library` is refused: one runs the files into the library, the other into a file that uses libraries.
@@ -1855,61 +1808,3 @@ Measured against FigCraft 0.7.0 on 19 October 2026, the stamps against 0.9.0 on 
 - **Team libraries in FigCraft.** A library kept on a `figcraft-server` (`library.publishToServer`, a share link to `library.add`) reaches outside the machine; a share link to `--library` or `--use` is refused. Wanted when a consumer keeps its library on a server.
 - **A library's extended collections.** `library.extendCollection` overrides a library's values per file. Wanted when a consumer themes a library per file. A library collection's mode is pinned in FigCraft (*FigCraft*, *Libraries*), and waits in Figma on a desktop measurement.
 - **A configuration file.** npm scripts hold the runs. Wanted only if a run grows options that a script line can no longer hold readably.
-
----
-
-## Key Files for Reference
-
-| File | Purpose |
-|---|---|
-| `shared/protocol.ts` | Message type definitions (UI ↔ main) |
-| `shared/operations.ts` | Operation types (plan/execute) |
-| `shared/conventions.ts` | `PropertyConvention` TypeScript interface |
-| `shared/tokenTypeMap.ts` | Token type → variable/style target mapping |
-| `main/utils/correspondence.ts` | Where a token stands: the one comparison, read by the sync engine and the Tokens pane |
-| `cli/main.ts` | `toghen-figma`: reads the arguments and runs the command |
-| `cli/run.ts` | A run through the plugin: read and check, pair, sync variables and styles, run each component file in dependency order, dry run across steps |
-| `cli/check.ts` · `members.ts` | The two commands with no plugin: the files checked, and the members printed as JSON |
-| `cli/bridge.ts` | The localhost socket, pairing and the kept code |
-| `cli/bin.mjs` | Runs `toghen-figma`, through a symlink too |
-| `cli/figcraft.ts` | `--figcraft` and `--figcraft-file`: the control socket or a headless `figcraft-cli mcp`, a file pinned as shown or by path, a bridge per pinned file, the handlers run in Node with a `figma` that reads FigCraft and imports from its libraries |
-| `cli/figcraftFile.ts` | FigCraft's listing in Figma's shapes, and each plan operation as FigCraft commands |
-| `cli/figcraftScene.ts` | FigCraft's layers read as Figma nodes, for the component engine |
-| `cli/figcraftApply.ts` | The component engine's steps as FigCraft commands |
-| `cli/figcraftLibrary.ts` | A FigCraft library: its key form, the lock's entry from a using file's listing, publish, enable and accept |
-| `cli/figcraftRecord.ts` | The FigCraft target's stamps: one record on a page, read, guarded against a reused id, and answered through each variable and style |
-| `main/handlers/runComponent.ts` | `CHECK_COMPONENTS`, `RUN_COMPONENT` and `FINISH_COMPONENTS`: the engine on what the command line sent |
-| `shared/pendingNames.ts` | Plan operations to the names a dry run counts as present |
-| `ui/bridge.js` | The plugin's half of the bridge: connect when asked, pair, relay both ways |
-| `main/components/run.ts` | Makes Figma agree with a component file: resolve, snapshot, diff, apply |
-| `main/components/file.ts` | A component file's text and name into a run, for the command line and the Build pane; and the check of a run's files |
-| `main/components/resolve.ts` | Every name a file uses, looked up before anything is written |
-| `main/components/snapshot.ts` · `stamp.ts` · `receipt.ts` | What in the file is Toghen's, how an object says so, and what Figma held after the last write |
-| `main/components/apply.ts` · `update.ts` · `fieldWriter.ts` | A new set or artboard; the steps that change one; the one place a field that carries a token is written and read back |
-| `main/components/endOfRun.ts` | Once per run: the strays, `--prune`, and each page stacked again |
-| `main/components/fingerprint.ts` | What a run would write, hashed, for `--skip-unchanged` |
-| `shared/components/index.ts` | `readComponentFile`: a component file read by kdlet, evaluated per combination, and checked |
-| `shared/components/read.ts` | Toghen's five top-level words into the model |
-| `shared/components/fields.ts` | The field vocabulary: which fields each layer kind takes, what each holds, and how a token reaches it |
-| `shared/components/validate.ts` | The document against its axes; a member as a whole; the members together |
-| `shared/components/axes.ts` | A `(modifier)` axis's values and the part axes `tokens=` brings in, from the design system |
-| `shared/components/groups.ts` · `bindings.ts` | A CSS-keyed group's binding plan, worked out in the repository and laid over each member |
-| `shared/components/members.ts` | The vocabulary kdlet is given, the variant matrix and the step from kdlet's tree to layers |
-| `shared/components/artboard.ts` · `blueprint.ts` | An artboard file's reader, and a blueprint's |
-| `shared/components/stack.ts` | Where sets and artboards go on a page |
-| `shared/components/check.ts` | Toghen's checks on a member's tree |
-| `shared/components/order.ts` | The order a run's component files go in: each after the files defining the components it names; a cycle refused |
-| `shared/components/diff.ts` · `steps.ts` · `model.ts` | The snapshot and the diff, the steps and the report, the model |
-| `main/utils/designSource.ts` | Answers a component file's `(modifier)` axes and `tokens=` from the resolver document |
-| `main/utils/sum.ts` · `standing.ts` · `resolverModes.ts` | A token's home per modifier and its chain of aliases; what an existing collection is; a collection's modes from the document |
-| `main/utils/folds.ts` · `moves.ts` | Parts folded into modes; the variables a token leaves behind when it changes collection |
-| `main/utils/lockStore.ts` · `templateStore.ts` | The lock, and the templates kept in the file |
-| `main/utils/pageRoots.ts` | A search run page by page, which both runtimes allow |
-| `scripts/expectation-sheet.ts` | What the plugin should produce for a document, from the real engines |
-| `main/engines/variableSyncEngine.ts` | Variable sync planning logic |
-| `main/engines/styleSyncEngine.ts` | Style sync planning logic |
-| `main/engines/propertyMapper.ts` | Pattern resolution and binding detection |
-| `main/engines/batchRunner.ts` | Operation execution with progress/cancellation |
-| `main/engines/ioAdapter.ts` | Token JSON export |
-| `main/utils/figmaTokenAdapter.ts` | Token value ↔ Figma value conversion |
-| `main/utils/figmaStyleAdapter.ts` | Token → Figma style property conversion |
