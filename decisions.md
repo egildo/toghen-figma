@@ -2700,3 +2700,7 @@ In FigCraft, a dry run with `--skip-unchanged` read no top-level frame's insides
 **Not covered:** a set a person put inside an artboard is still not seen by that dry run (measured with 0.21.0). A set pasted in from another file, whose original is not in this one, is taken for Toghen's own set moved, so the note and `--prune` name it (read in the code, not run).
 
 **Not measured:** the time the change adds in a file with many large frames of a person's.
+
+## Released: 0.3.2 (25 December 2026)
+
+The entries of 25 December 2026 above that no earlier release holds are in this version.
