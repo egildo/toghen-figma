@@ -2613,3 +2613,13 @@ The entries above marked *not released* since the last release are in this versi
 **Not covered:** a minimum over a maximum where one of the two is a token never settles in FigCraft either, with no size given, and is not refused: the answer was about a size. In a dry run, an instance of a component the same run would make is not refused where only that component's layout holds the limit; the real run refuses it.
 
 **Not measured:** Figma itself, the running FigCraft app, and 0.21.0, which is not on this machine.
+
+### Found in review: a size outside a limit that is a token (25 December 2026)
+
+- **The limit is read to two decimals, as FigCraft keeps it.** A width of 10.12 with a minimum of 10.124 settles, and was refused with the advice to write 10.124, which the rule on decimals then refused for 10.12. The line now says to write a number that has two.
+- **What fills an instance's slot is held by the slot's layout,** which its component says. In an artboard, such a layer was written on every run and not refused.
+- **An instance is held by the variant it shows.** `set` may choose one with no layout, where the size settles, and the default's layout was asked.
+
+**Not covered:** a layer inside a pinned mode. The token is read at its default, so where the pinned mode gives another value a file that settles can be refused, and one that never settles can pass.
+
+**Measured** headless with `figcraft-cli` 0.20.0, three runs of each file: 40 pairs of a width and a limit of three decimals, a slot with a layout and one without, and an instance of each variant. Each is refused exactly where the third run still wrote. The check of names, on the tests' stand-in for Figma: 5076 pairs of a field and a token, in a document of two modifiers with references, holes and tokens of one context alone, and it refuses exactly where a run stops. With an overrides map, in 6580 pairs, it refuses nothing a run takes.

@@ -11,7 +11,7 @@
  * write, a dry run included.
  */
 
-import { bare, constrained, keyName, placed, renameAxis, slotKey } from '../shared/components/diff.js';
+import { bare, constrained, keyName, parseCombination, placed, renameAxis, slotKey } from '../shared/components/diff.js';
 import { FIELDS } from '../shared/components/fields.js';
 import type {
   ComponentRef,
@@ -277,22 +277,26 @@ function unsettled(
       ]);
   }
 
-  // A limit that is a variable, beside a size that is not: FigCraft keeps the limit where a layout holds the layer, its own
-  // (an instance's is its component's) or the one it stands in, where a hidden layer settles on the second run. A size
-  // that is a variable settles, whatever its limit (measured 25 December 2026, 0.20.0).
-  const laidOut = (of?: Layer): boolean => of !== undefined && !['NONE', undefined].includes(said(of, 'layoutMode') as string | undefined);
-  const instanceLaidOut = (): boolean => {
-    try {
-      return !['NONE', undefined].includes(componentOf({ resolved, spec: { properties } }, layer).layoutMode);
-    } catch (_notHereYet) {
-      return false;
-    }
+  // A limit that is a variable, beside a size that is not: FigCraft keeps the limit, to two decimals, where a layout holds
+  // the layer: its own, or the one it stands in, where a hidden layer settles on the second run. An instance's layout, and
+  // that of a slot it fills, are those of the variant it shows. A size that is a variable settles, whatever its limit
+  // (measured 25 December 2026, 0.20.0).
+  const laidOut = (of?: Layer, slot?: string): boolean => {
+    let mode = of && (said(of, 'layoutMode') as string | undefined);
+    if (of?.kind === 'INSTANCE')
+      try {
+        const usual = componentOf({ resolved, spec: { properties } }, of);
+        const set = (of.fields.set as SetField | undefined) ?? {};
+        const name = (parseCombination(usual.name) ?? []).map(([axis, value]) => `${axis}=${set[axis]?.value ?? value}`).join(', ');
+        const variants = usual.parent?.type === 'COMPONENT_SET' ? (usual.parent.children as ComponentNode[]) : [];
+        const main = variants.find((variant) => variant.name === name) ?? usual;
+        mode = (slot === undefined ? main : slotNodesOf(main).find((node) => node.name === slot))?.layoutMode;
+      } catch (_notHereYet) {
+        return false;
+      }
+    return mode !== undefined && mode !== 'NONE';
   };
-  if (
-    laidOut(layer) ||
-    (layer.kind === 'INSTANCE' && instanceLaidOut()) ||
-    (laidOut(parent) && shown(layer, properties) && said(layer, 'layoutPositioning') !== 'ABSOLUTE')
-  )
+  if (laidOut(layer) || (laidOut(parent, layer.slot) && shown(layer, properties) && said(layer, 'layoutPositioning') !== 'ABSOLUTE'))
     for (const [size, limit, side, least] of [
       ['width', 'minWidth', 'under', 'least'],
       ['width', 'maxWidth', 'over', 'most'],
@@ -303,10 +307,12 @@ function unsettled(
       const token = layer.fields[limit] as Value | undefined;
       if (given?.kind !== 'literal' || token?.kind !== 'token') continue;
       const held = resolved.numberOf(token.path);
-      if (held === undefined || (side === 'under' ? (given.value as number) >= held : (given.value as number) <= held)) continue;
+      if (held === undefined) continue;
+      const [written, kept] = [given.value as number, held].map((value) => Math.round(value * 100) / 100);
+      if (side === 'under' ? written >= kept : written <= kept) continue;
       out.push([
         size,
-        `${size} is ${given.value}, ${side} its ${limit} {${token.path}}, which is ${held}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${least} ${held}, or drop one of the two`,
+        `${size} is ${given.value}, ${side} its ${limit} {${token.path}}, which is ${held}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${least} ${kept}, or drop one of the two`,
       ]);
     }
 
