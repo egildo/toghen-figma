@@ -3,7 +3,12 @@
 > What a `.component.kdl` file may say, node by node, for whoever writes one.
 > How to write one, with a worked example, is in [guide.md](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#write-a-component-file); why the format is shaped this way is in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files); the reader's API, the engine and the command line are in [reference.md](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#component-files).
 
-**In this page.** Writing a file: [the skeleton](#the-skeleton), [top-level nodes](#top-level-nodes), [properties](#properties), [a segment from an axis](#a-segment-of-a-reference-from-an-axis), [layers](#layers) with [the fields each kind takes](#fields-by-layer-kind), [values](#values), [conditions](#conditions-as-a-component-file-uses-them), [an instance's properties](#an-instances-properties), [exclusions and inclusions](#exclusions-and-inclusions). Taking axes and bindings [from the tokens](#from-the-tokens). What comes of it: [expansion and names](#expansion-and-names), [what is checked](#what-is-checked), [worked examples](#worked-examples). The other two kinds of file: [artboard files](#artboard-files) and [blueprints](#blueprints). Last, [from the file to Figma](#from-the-file-to-figma).
+**In this page:**
+
+- Writing a file: [the skeleton](#the-skeleton), [top-level nodes](#top-level-nodes), [properties](#properties), [a segment from an axis](#a-segment-of-a-reference-from-an-axis), [layers](#layers) with [the fields each kind takes](#fields-by-layer-kind), [values](#values), [conditions](#conditions-as-a-component-file-uses-them), [an instance's properties](#an-instances-properties), [exclusions and inclusions](#exclusions-and-inclusions)
+- Taking axes and bindings [from the tokens](#from-the-tokens)
+- What comes of it: [expansion and names](#expansion-and-names), [what is checked](#what-is-checked), [worked examples](#worked-examples), [from the file to Figma](#from-the-file-to-figma)
+- The other two kinds of file: [artboard files](#artboard-files), [blueprints](#blueprints)
 
 ---
 
@@ -480,7 +485,7 @@ The command line checks the files before it plans the variables, so the sync lea
 - **More specific wins**, whatever the document's order: `paddingTop` over `paddingBlock` over `padding`; `borderColor` and `borderWidth` over `border`; `borderTopWidth` over `borderWidth`; `rowGap` and `columnGap` over `gap`.
 - **A composite `border`** binds its members written as references to the referenced tokens' variables. A literal member has no variable; the reader warns and does not write it. A `style` other than `solid`, in any context, is an error when the file is read: a layer's dashes are its `dashPattern`, written on the layer itself.
 - **Skipped into the run report's notes**, once per key and layer: a key the table lacks for the layer kind (`transition`, `cursor`, `backgroundColor` on a text), a gap key on a layout where it means nothing, a padding key on a layer with no layout.
-- **Refused:** `tokens` on an `INSTANCE`; a value that is not a whole reference; a reference that names a token, or nothing; no design system given.
+- **Refused:** `tokens` on an `INSTANCE` or a `LINE`; a value that is not a whole reference; a reference that names a token, or nothing; no design system given.
 
 **A member follows its parts**, by how each axis is laid out:
 
@@ -698,7 +703,7 @@ The data it reads is a token file, here `button.data.json`. A list is a token wh
 }
 ```
 
-The artboard is run with the components it shows and its data, first as a dry run. The key after `(key)` is a published component's own; a component's name stands there as well.
+The artboard is run with the components it shows and its data, first as a dry run. The `…` after `(key)` stands for a published component's key; a component's name can be written in its place, as `PropertyRow` is.
 
 ```sh
 pnpm toghen-figma sync tokens/ds.resolver.json property-row.component.kdl definition-frame.component.kdl reference.artboard.kdl --input button.data.json --dry-run

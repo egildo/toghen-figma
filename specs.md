@@ -14,7 +14,9 @@
 | In which collection and mode a token lives, and what happens when it moves | [Variables per modifier: the sum](#variables-per-modifier-the-sum), [A token that moves](#a-token-that-moves-is-moved-not-doubled), [Figma's mode limit](#figmas-mode-limit-and-the-contexts-figma-gets) |
 | Which fields a variable is offered to | [What a variable is for](#what-a-variable-is-for-scopes-and-opacity-in-percent) |
 | How a change made by hand is told from Toghen's own | [Sync-state persistence](#sync-state-persistence), [Identity: what is ours](#identity-what-is-ours) |
+| How to build, test and load the plugin | [Build & Test Workflow](#build--test-workflow) |
 | How a component file becomes a component set, and why it is updated in place | [Components from files](#components-from-files), [From file to Figma](#from-file-to-figma) |
+| Why an artboard and a blueprint are files of their own | [Artboard files](#artboard-files), [Blueprints](#blueprints) |
 | How a component's parts become axes and modes | [Parts](#parts-axes-from-subgroups-folded-into-modes-or-one-variable-each) |
 | When a run stops, and what it removes | [Breaking steps stop a real run](#breaking-steps-stop-a-real-run), [Strays, the board, and where sets go](#strays-the-board-and-where-sets-go), [Removing what has no source](#removing-what-has-no-source) |
 | How a name finds something in a library | [The lock](#the-lock) |
@@ -84,7 +86,7 @@ The map of the code. `main/` runs in Figma's sandbox, `ui/` in the plugin's wind
 
 | File | What it holds |
 |---|---|
-| `code.ts` · `dispatcher.ts` · `runtimeState.ts` | The entry point, the message routing and the plugin's runtime state |
+| `main/code.ts` · `dispatcher.ts` · `runtimeState.ts` | The entry point, the message routing and the plugin's runtime state |
 | `main/handlers/` | The message handlers, one per command; `index.ts` lists them (*Handler Catalog*) |
 | `main/handlers/runComponent.ts` | `CHECK_COMPONENTS`, `RUN_COMPONENT` and `FINISH_COMPONENTS`: the engine on what the command line sent |
 | `main/engines/variableSyncEngine.ts` | Variable sync planning logic |
@@ -106,6 +108,7 @@ The map of the code. `main/` runs in Figma's sandbox, `ui/` in the plugin's wind
 | `main/components/apply.ts` · `update.ts` · `fieldWriter.ts` | A new set or artboard; the steps that change one; the one place a field that carries a token is written and read back |
 | `main/components/endOfRun.ts` | Once per run: the strays, `--prune`, and each page stacked again |
 | `main/components/fingerprint.ts` | What a run would write, hashed, for `--skip-unchanged` |
+| `main/components/errors.ts` | The one way the engine stops: before its first write, with every reason at once |
 
 **What the engines share, `main/utils/`**
 
@@ -118,10 +121,16 @@ The map of the code. `main/` runs in Figma's sandbox, `ui/` in the plugin's wind
 | `main/utils/tokenStamps.ts` · `syncState.ts` | The stamps the syncs keep, and what they say to the screen |
 | `main/utils/lockStore.ts` · `templateStore.ts` | The lock, and the templates kept in the file |
 | `main/utils/shardedData.ts` | A record too large for one entry of plugin data, split across several |
-| `main/utils/tokenPath.ts` | A token's path as a Figma name |
+| `main/utils/tokenPath.ts` · `styleTarget.ts` | A token's path as a Figma name; the token a style's name is spelled from, through references |
+| `main/utils/purpose.ts` | What a variable is for: its scopes, and whether it is an opacity |
+| `main/utils/fontStack.ts` | The first family of a font stack that Figma lists |
+| `main/utils/planSymbols.ts` · `symbolicIdRegistry.ts` | What a plan's operations produce and depend on, in symbolic ids, and those ids resolved |
+| `main/utils/recentStore.ts` · `rootRecord.ts` | The documents loaded lately; an older build's record turned into stamps |
 | `main/utils/pageRoots.ts` | A search run page by page, which both runtimes allow |
 | `main/utils/figmaTokenAdapter.ts` | Token value ↔ Figma value conversion |
 | `main/utils/figmaStyleAdapter.ts` | Token → Figma style property conversion |
+
+The rest of `main/utils/` is small helpers.
 
 **What all sides share, `shared/`**
 
@@ -172,12 +181,12 @@ The map of the code. `main/` runs in Figma's sandbox, `ui/` in the plugin's wind
 
 | File | What it holds |
 |---|---|
-| `ui.html` · `styles.css` | The shell, and every rule of the screen, reading the design system's `--tg-*` properties |
-| `main.js` · `state.js` · `render.js` | The entry point and response routing, the store, and handing it to each element |
+| `ui/ui.html` · `styles.css` | The shell, and every rule of the screen, reading the design system's `--tg-*` properties |
+| `ui/main.js` · `state.js` · `render.js` | The entry point and response routing, the store, and handing it to each element |
 | `ui/components/` | Light-DOM custom elements: the panes, results, status bar, popover, tabs, overrides table |
-| `commandBus.js` | The message bridge to the main thread: who sent the command that is running |
+| `ui/commandBus.js` | The message bridge to the main thread: who sent the command that is running |
 | `ui/bridge.js` | The plugin's half of the bridge: connect when asked, pair, relay both ways |
-| `shell.js` · `inspect.js` · `format.js` · `markup.js` | The window's grip and the splitter; the Inspector; the screen's wording and numbers; the design system's markup |
+| `ui/shell.js` · `inspect.js` · `format.js` · `markup.js` | The window's grip and the splitter; the Inspector; the screen's wording and numbers; the design system's markup |
 | `ui/dev/` | The preview page and its fixtures, not shipped |
 
 **The build and the gate**
@@ -778,7 +787,9 @@ What a sync wrote is kept on each object it wrote: a **stamp** on every variable
 
 **What a stamp holds.** The token the object holds (`is.token`: the lookup path the sync keys it by, or a chain link's own key), and a receipt: for each field Toghen owns, a hash of what Figma reported right after the write. A variable's fields are its value in each mode, keyed by the mode's id, and `scopes`, sorted, since Figma keeps them in an order of its own.
 
-A style's are the properties a style plan writes (`reportOf`): a text style's font (its family and style: Figma reads it back with variation settings nobody set), size, line height, letter spacing, case, decoration and bound variables; an effect style's effects; a paint style's paints. And the Figma id of the object it was written on (below). No value, no time.
+A style's fields are the properties a style plan writes (`reportOf`): a text style's font (its family and style: Figma reads it back with variation settings nobody set), size, line height, letter spacing, case, decoration and bound variables; an effect style's effects; a paint style's paints.
+
+Beside the receipt a stamp holds the Figma id of the object it was written on (below). It holds no value and no time.
 
 **Written as each write lands.** The executor (`main/engines/operationExecutor.ts`) reads each write back and stamps it in the same step: `CREATE_VARIABLE` stamps the new variable with its scopes, `SET_VARIABLE_VALUE` adds its mode, `SET_VARIABLE_SCOPES` its scopes, `CREATE_STYLE` and `UPDATE_STYLE` replace the whole stamp.
 
@@ -1112,6 +1123,8 @@ What each kind of node says of itself, and what its receipt holds, is in the ref
 
 The snapshot finds them with `findAllWithCriteria({ sharedPluginData: { namespace: 'toghen', keys: ['stamp', <the facet's old key>] } })` on each page after loading it with `page.loadAsync()`, so a set is found wherever a designer moved it.
 
+Page by page, never on the document: the plugin, under `documentAccess: dynamic-page` (the manifest setting that makes a plugin load pages one at a time), may not search the document as a whole without it even after every page's `loadAsync()` ([measured behaviour §11](.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)). A per-page search is allowed in both runtimes (`main/utils/pageRoots.ts`).
+
 **A receipt, and two comparisons.** For each field Toghen owns on a layer the receipt holds a hash of what Figma reports for it, read back once the run's writes are done (`main/components/receipt.ts`): after a member joins its set, since its wired layers then take the set's keys. Hashing what Figma reports makes a later read compare exactly, since both sides read a field as the same plain data, every number as float32. A field bound to a variable reads as its variable, whatever value it resolves to, so a token's new value is not a hand edit.
 
 Figma reports a bound `cornerRadius` on its four corners and a bound `strokeWeight` on its four sides, with no key for the field itself: such a field reads as what its parts show, those the file gives a value of their own left out, and as matching no file's value when the rest differ.
@@ -1132,8 +1145,6 @@ In FigCraft, where the opacity beside a bound colour is the paint's own and Togh
 **A file that says two things about a size is refused** (*ruled 24 October 2026 for a token, widened to a literal 24 December 2026*). A size given in the file, a literal or a token, is a fixed size. Beside `HUG`, `FILL` or a text resizing that sizes the same axis, the target settles on one and every run writes the other again, so the check refuses the pair and the author chooses. What it refuses is listed in [What is checked](component-files.md#what-is-checked). *Not chosen:* an explicit sizing that wins and leaves the token unused; a bound size that wins and overrides the sizing. A precedence rule hides the contradiction from the person who wrote it.
 
 **A frame that hugs what its children only fill is refused** (*fixed 25 October 2026*). A `HORIZONTAL` or `VERTICAL` frame that hugs an axis, every child in its flow filling that axis, has nothing to size it by. The target sets one of the two back (FigCraft 0.10.0 sets the child to `FIXED`), and every later run reads the file's `FILL` as changed in Figma. The per-member check, which `check`, a dry run and every run share, refuses it, at the child, naming both layers and the axis. A child out of the flow (`layoutPositioning=ABSOLUTE`) does not count; one child that sizes itself on the axis is enough.
-
-Page by page, never on the document: the plugin, under `documentAccess: dynamic-page` (the manifest setting that makes a plugin load pages one at a time), may not search the document as a whole without it even after every page's `loadAsync()` ([measured behaviour §11](.reference/figma/measured_behaviour.md#11-the-first-command-line-run-in-a-real-file)). A per-page search is allowed in both runtimes (`main/utils/pageRoots.ts`). 
 
 What the diff does in each situation is in the reference, [How a set is updated](reference.md#how-a-set-is-updated). Two rules decide most of it:
 
@@ -1362,7 +1373,7 @@ The fields are in [Fields by layer kind](component-files.md#fields-by-layer-kind
 - **A line is a layer kind of its own,** `LINE`, whose length is `width`. Figma's line has no height, so `height` and its limits are refused on it. A line's end ticks stay short lines or small frames: Figma's stroke caps draw arrows and circles, not ticks.
 - **A corner has a field, an arc has none.** A quarter arc is one rounded corner and two strokes (`strokeTopWeight`, `strokeLeftWeight`). `cornerRadius` is applied first and each corner field overrides its corner.
 - **"Fully round" needs no field.** Figma draws a corner radius larger than half the shorter side as half of it, so a large radius token (`radius.full`, `9999px`) gives a pill or a dot at any size, which is what CSS does with the same value. The engine computes nothing.
-- **A rotation may be a bare number,** in degrees: no token type holds an angle, so there is no token to require.
+- **A rotation may be a bare number,** in degrees: no token type holds an angle, so there is no token to require. A vertical label is a `TEXT` at `rotation=90`.
 - **Effects are a token's,** through `effectStyle` or `effects`, since the field takes tokens and a literal only for a blur's radius (*Gradients, effects and layout grids bind by parts*). A style must exist first, as for a text style; a run that finds none stops.
 
 **A value fixed on purpose.** A `when` that replaces a wired field unwires it in that member, and validation warns, because that is how a property goes dead by accident. When it is meant, the value says so with `(literal)`: `when ready characters=(literal)"Ready"`, `when single visible=(literal)#false`. The run then writes it and says nothing. `(literal)` already marks a value written out on purpose rather than taken from a token; here it is taken out on purpose rather than from the property. In a set that exists, any value but the property takes the layer off it, whether or not it changes what the layer shows, and before it is written: FigCraft passes a visibility written to a wired layer on to the property's default, and so to every layer wired to it (measured 23 December 2026, 0.20.0 and 0.21.0). Whether Figma does is not measured.
@@ -1786,7 +1797,7 @@ The kept-code rule holds per role: a run listens with every kept code for the sa
 
 ### The plugin's screen
 
-Connecting is a UI change, so the rulebook binds it. These rules apply before any layout is drawn:
+The connection is on the screen, so the rulebook binds it. These rules decided its layout:
 
 - **[A status claims only what it can check](./ux-rulebook.md#r11--a-status-claims-only-what-it-can-check).** The connection shows as an observed event, such as `Command line connected at 14:02`, not as `Ready`.
 - **[Results go to the shared surface](./ux-rulebook.md#r2--results-go-to-the-shared-surface), and [a plan names itself](./ux-rulebook.md#r6--a-plan-names-itself).** A plan the command line asked for says so.
@@ -2014,7 +2025,7 @@ Importing is idempotent (measured), so a second run imports nothing new. **The r
 
 #### Dates and measurements
 
-*Ruled and built 19 October 2026; stamps built 22 October 2026; components and libraries built 23 October 2026.* Measured against FigCraft 0.7.0 on 19 October 2026, the stamps against 0.9.0 on 22 October 2026, the components against 0.9.0 on 22 and 23 October 2026, the libraries against 0.10.0 on 23 October 2026, and the components again against 0.20.0 and 0.21.0 on 23 December 2026 (decisions.md). FigCraft is young and releases weekly; its command list (`figcraft-cli commands`) is the reference for names and parameters, and a renamed one is a failed operation that names it.
+*Ruled and built 19 October 2026; stamps built 22 October 2026; components and libraries built 23 October 2026.* Measured against FigCraft 0.7.0 on 19 October 2026, the stamps against 0.9.0 on 22 October 2026, the components against 0.9.0 on 22 and 23 October 2026, the libraries against 0.10.0 on 23 October 2026, and the components again against 0.20.0 and 0.21.0 on 23 and 24 December 2026 (decisions.md). FigCraft is young and releases weekly; its command list (`figcraft-cli commands`) is the reference for names and parameters, and a renamed one is a failed operation that names it.
 
 ### Not in this design
 
