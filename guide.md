@@ -1142,7 +1142,7 @@ After, the `VARIANT State (modifier)"state"` line goes. The axes come from the p
   If your FigCraft keeps its settings elsewhere, set `FIGCRAFT_CONFIG_DIR` for the run to that folder (for a portable copy, `config` beside the app), or `FIGCRAFT_CONTROL_DIR` to the folder that holds the tokens.
 
   Where the run cannot read that file, as in a sandbox, start FigCraft with a `FIGCRAFT_CONTROL_TOKEN` of your own, 32 characters or more, and give the run the same one.
-- **The conventions file is refused.** The root value must be a JSON array, and every item needs `id`, `pattern`, `property` and `variableType`, non-empty strings, and `nodeTypes`, a list of strings.
+- **The conventions file is refused.** The root value must be a JSON array, and every item needs `id`, `pattern`, `property` and `variableType`, non-empty strings, and `nodeTypes`, a list of strings. A `variableType` or a `nodeTypes` name Figma does not have is refused too, and the message lists the names there are.
 - **Audit shows `MISSING`.** No variable has the name the pattern gives. Run variable sync first, then audit again.
 - **The export has more in it than expected.** Untick **$extensions**.
 - **The command line reports `names no variable`.** The variables are not in the file yet: run `sync`, or `variables` before `components`. In a dry run of `sync` the names its own plan would create count as present. A file with `layout=parts` run against a folded sync reports the same. A name of a folded part is caught earlier, by `check`, which names the variable to use.

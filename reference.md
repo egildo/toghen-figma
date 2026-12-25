@@ -1668,10 +1668,11 @@ If a node has no variants, `{variant}` resolves to an empty string.
 - The text must be JSON, and its root value an array
 - Every item must be an object
 - `id`, `pattern`, `property`, `variableType` must be non-empty strings
-- `nodeTypes` must be an array of strings; an empty array and empty strings are accepted
+- `nodeTypes` must be an array of names of Figma layer types, as the Plugin API spells them (`FRAME`, `COMPONENT_SET`, `TEXT`); an empty array is accepted, and applies to no layer
+- `variableType` must be one of the six in the table above
 - Violation → an `ERROR` response with code `INVALID_CONVENTIONS`, whose `commandType` is `LOAD_CONVENTIONS`
 
-The names themselves are not checked. A `nodeTypes` entry Figma has no layer of matches no layer. A `variableType` that is not in the table above matches no variable, so the audit reports `missing_variable` and a scaffold plans to create a variable of that type.
+A name that is not one is refused with the names there are, since it would match nothing: `Convention "fill" has the "variableType" "color", which Figma does not have; the variable types are BOOLEAN, COLOR, EASING, FLOAT, STRING, TIMING.` For a layer: `Convention "fill" has the "nodeTypes" name "FRAMES", which no Figma layer has; the layer types are …`. A page and the document are no layers. Both lists are in `shared/conventions.ts`, and the compiler holds them against Figma's typings.
 
 ---
 
