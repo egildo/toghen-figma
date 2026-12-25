@@ -96,7 +96,7 @@ The command reads the resolver document, the token files it names and every comp
 
 In the plugin, type the code into the Source card at the foot of the Load pane and press **Connect**; the status bar then shows a green dot and the time. The plugin loads the document and checks every component file before anything is written: a token or text style a file names that the design system does not define is reported with its file, line and column, and the run stops.
 
-The command then plans the variables, plans the styles, and dry-runs each component. For each plan it prints how many things it would create and update, then the rows that want a look: warnings, drift, skips with a cause, and **breaking** steps. The plugin's result surface shows the same plans, headed *from the command line*, and lists each created and updated thing too. The document the run loaded is now the one on the Load and Sync panes. Read the breaking rows above all (a member removed, a property removed or retyped, a removed context's mode): the dry run exits 0 even when it lists one. Then:
+The command then plans the variables, plans the styles, and dry-runs each component. For each plan it prints how many things it would create and update, then the rows that want a look: warnings, drift, skips with a cause, and **breaking** steps. The plugin's result surface shows the same plans, headed *from the command line*, and lists each created and updated thing too. The document the run loaded is now the one on the Load and Sync panes. Read the breaking rows above all (a member removed, a property removed or retyped, a removed context's mode): the dry run exits 1 when it lists one, since the real run would stop there. Then:
 
 ```sh
 pnpm figma:sync
@@ -170,7 +170,7 @@ Sync variables maps your design tokens to Figma Variable Collections the way a F
 - **Each token lives in one collection.** A token one modifier changes lives in that modifier's collection; where a context does not change it, the mode holds the base value. A token that only refers to a changing one stays in the base collection as an alias, and Figma resolves it where it is used.
 - **A token two modifiers change is a chain of aliases.** It lives in the later modifier's collection; where that modifier says nothing, it aliases a link variable in the earlier modifier's collection, named `<path>--<modifier>` (`tone/alert--scheme`).
 - **Refused, never guessed:** a combination where a token has no value, and a token whose type changes between contexts are reported, and not written. A context that changes only part of a composite stops the plan.
-- **Names have no collection prefix.** A variable is named by its token path, `/` between groups (`button/backgroundColor`), in the collection that is its home. Text and effect styles are named the same way.
+- **Names have no collection prefix.** A variable is named by its token path, `/` between groups (`button/backgroundColor`), in the collection it belongs to. Text and effect styles are named the same way.
 - **One name, one token.** A dot between groups and a slash inside a name both become `/`, so `space.1.2` and a key `"1/2"` in `space` are both `space/1/2`. Two such tokens in one collection, or two styles of one kind, are refused at the second: the plan names both, and a component file that uses the second is refused too. Rename one of them.
 - **Code syntax is written.** Each variable carries its CSS name as its web code syntax, the string Figma's Dev Mode shows a developer beside the variable: `var(--button-background-color)`, the name `@toghen/postcss` writes. Only the web platform is written.
 - Tokens are mapped to variables by type (colours to COLOR, dimensions and numbers to FLOAT, strings to STRING, booleans to BOOLEAN, durations to TIMING, cubic Bézier curves to EASING).
@@ -244,7 +244,7 @@ A token is an opacity when its last key is `opacity`, when its list names `OPACI
 
 - An opacity must be a number from 0 to 1. A token holding `55`, already a percentage, is skipped and named, never guessed.
 - A primitive used both by an opacity and by something else cannot hold two units. It stays plain, and the opacity is written as its own value with a warning instead of an alias.
-- A component file that binds `opacity` to a token that is not an opacity is refused, and so is one that binds an opacity to another field. A token bound to a field outside its scopes still draws, since scopes only filter the pickers; the run report notes it.
+- A component file that binds `opacity` to a token that is not an opacity is refused, by `check` and by a run, and so is one that binds an opacity to another field. A token bound to a field outside its scopes still draws, since scopes only filter the pickers; the run report notes it.
 - A literal `opacity=(literal)0.8` in a component file stays `0.8`: a layer's own opacity is 0 to 1.
 
 Scopes you change by hand in Figma are kept, as drifted values are: see [Drift](#drift). A file synced before scopes existed has every variable at all scopes; the next run narrows those, and only those.
@@ -803,6 +803,13 @@ Edit the file and run it again. The set is never rebuilt: rebuilding would chang
     The check before a sync writes anything lists them: `"interaction=disabled" (26:522) is a member outside any set, left by an earlier run; it is removed with --allow-breaking.`
 
   Figma does not detach an instance of a removed member or move it to another variant: it keeps pointing at the removed component, and someone has to swap it. An instance loses a removed property together with its override of it, and keeps every other override.
+- **A renamed component is a new set.** The run builds a set of the new name, and the component files and artboards of the run that name it move to it. The old set stays, as does the set of a deleted file, or an artboard whose file was renamed or deleted. Every `components` and `sync` run says so in one note:
+
+  ```
+  note: 1 set is declared by no file of this run: "Chip"; if these files are the whole system, --prune lists it, and with --allow-breaking removes it.
+  ```
+
+  A run on some of your files names the others' too, ten at most: it cannot know what you left out. The note removes nothing and fails no run. The options are in [Syncing from a repository](#syncing-from-a-repository).
 - **A renamed axis is renamed.** When the only change to the axes is one name, in the same place and with the same values, the run renames the axis in Figma: every member keeps its node and every instance keeps its value. The dry run says `axis "state" is renamed "interaction"`.
 
   Rename two axes at once, or rename one and change its values, and it reads as members removed and added, which breaks instances; rename in two runs to keep them.
@@ -890,6 +897,8 @@ Without it, a breaking step in the variables stops the run before anything is wr
 
 **`--prune`** takes the files you give as the whole system. Give it every file, or it takes the ones left out for gone. Each set and artboard Toghen made in the file that none of them declares is listed as breaking, and, where tokens are synced, so is [each variable and style no token has any more](#a-token-that-moves-or-goes). With `--allow-breaking` they are removed at the end of the run; without it, a real run stops before its first write. Where a library and a file of artboards are built by two runs, the `sync` into the library and the `components` run into the artboards each take it, for their own file.
 
+Without it, a run only says in a note how many there are, and names up to ten of the sets and artboards. A set does not say which token document it was built from: where two systems are built into one file, a run of either names the other's sets, and `--prune` lists them too. Do not prune such a file.
+
 ### What a dry run tells you, and the exit code
 
 A dry run goes through every step. A name a component uses that an earlier step would create counts as present and is listed as `pending`, so `figma:check` passes where the real run would; a name that nothing would create stops it. A variable someone renamed in the file counts under the name the sync would give it back.
@@ -898,7 +907,9 @@ An instance of a set that an earlier file of the run creates or changes is check
 
 Each set's line says how many members the real run would create, write to and delete, and each artboard's how many layers, so a dry run also tells whether the file is up to date. It imports nothing from a library; what an earlier run imported is found in the file and compared.
 
-The exit code is 0 when every step succeeded, and 1 when a check failed, a variable plan stopped, Figma refused a step, the plugin went away, or another program holds port 3055, the only one the plugin may reach. A file with an error builds nothing; a warning stops nothing. **A dry run that lists a breaking step still exits 0**, except for what `--prune` lists. So a green check does not promise that the real run goes through: look for `breaking:` in its output.
+The exit code is 0 when every step succeeded, and 1 when a check failed, a variable plan stopped, Figma refused a step, the plugin went away, or another program holds port 3055, the only one the plugin may reach. A file with an error builds nothing; a warning stops nothing.
+
+**A dry run exits as the real run would.** It exits 1 when it lists a breaking step, or meets a file the run would refuse, such as one that drops its layout. Give the check the flags of the run after it: with `--allow-breaking` a breaking step no longer fails it, and a refusal still does. What `--prune` lists fails a dry run with or without `--allow-breaking`. What only the writing shows, such as a step Figma refuses, a dry run cannot foresee. Nor does it open a library that the file has not enabled yet, so what such a library would stop shows only in the real run.
 
 ### A library and the files that use it
 
@@ -920,6 +931,14 @@ A library's components and styles cannot be found from a file that uses it (see 
 - The library's entry is written whole each time, so a set removed from the library leaves the lock too. The lock says what wrote the entry: a build, or the command line for `lock`.
 - The lock holds the library file's key only when the plugin could read it: a development plugin can, a published one could not. Nothing depends on it.
 - A dry run with `--library` lists the same lines and writes no lock.
+
+**Do not sync the library's own tokens into a file that uses it.** Without `--library`, the run would make every variable a second time there, and a component that uses the library would find each name twice. So where an enabled library already has a variable the run would make, and the file has none of this document's yet, `sync` and `variables` stop before they write, a dry run included, in Figma and in FigCraft. The message names the library and says what to do:
+
+- to write the variables into the library, name it with `--library`;
+- to use the library's, run `components` with `--use`;
+- to give the file a set of its own, disable the library in it first.
+
+A document with other names goes through. A library that cannot be read is answered from the lock, where the lock has an entry for it. Where that names none of the variables, the run warns that it does not know, and goes on.
 
 ### Building the files that use it
 
@@ -1001,7 +1020,7 @@ In FigCraft a library is a `.figcraft` file published as one. Publishing and acc
 
 - **`toghen-figma lock design/kit.figcraft --figcraft 7979`** builds nothing: it enables the library, accepts its updates and writes the lock. Use it after publishing a library by hand. A library file that is not there stops it, a dry run too, with nothing written.
 - **The lock entry of `--use` is written first**, before the files are checked, and stays if the check then stops the run: what it says of the library is true either way. Headless, a run that stops saves nothing, so the entry is not in the file either.
-- **`--prune` in the library** removes variables and styles other files may use. A file's lock holds their keys until its next `lock`, or its next run with `--use`.
+- **`--prune` in the library** removes sets, variables and styles other files may use. A file's lock holds their keys until its next `lock`, or its next run with `--use`.
 - **A moved library is the same library.** It keeps its id in its file. Give `--library` or `--use` its new path, and the file that uses it points there again, keeping every instance. A dry run says it would.
 - **Headless**, the same with `--figcraft-file design/app.figcraft` in place of `--figcraft 7979`. Both files are opened in one session, and the file that uses the library is saved last.
 - **Team libraries**, kept on a `figcraft-server`, are not built: a share link is refused.
@@ -1035,7 +1054,7 @@ In a job, as a step:
 ```
 
 - **All or nothing.** A dry run saves nothing. A run that stops partway (a check that fails, a breaking step without `--allow-breaking`) saves nothing either, and exits 1: the file stays as it was.
-- **A check does not fail on a breaking step.** The dry run lists it as `breaking:` and exits 0; the build then stops and exits 1. Look for `breaking:` in the output of the check. Only what `--prune --dry-run` lists makes it exit 1.
+- **A check fails where the build would.** A dry run that lists a `breaking:` step exits 1, so the job stops before the build. Where the build is given `--allow-breaking`, give it to the check too.
 - **A second run with nothing to change plans nothing**, as with the app. What a person changed in the file by hand is kept and reported, as in *Syncing into FigCraft*.
 - **Fonts are the machine's.** A CI machine may lack a font the design system names, and the style plan says so. Setting `FIGCRAFT_NO_SYSTEM_FONTS=1` gives every machine the same fonts, FigCraft's own, and only those.
 
@@ -1142,7 +1161,7 @@ After, the `VARIANT State (modifier)"state"` line goes. The axes come from the p
   If your FigCraft keeps its settings elsewhere, set `FIGCRAFT_CONFIG_DIR` for the run to that folder (for a portable copy, `config` beside the app), or `FIGCRAFT_CONTROL_DIR` to the folder that holds the tokens.
 
   Where the run cannot read that file, as in a sandbox, start FigCraft with a `FIGCRAFT_CONTROL_TOKEN` of your own, 32 characters or more, and give the run the same one.
-- **The conventions file is refused.** The root value must be a JSON array, and every item needs `id`, `pattern`, `property` and `variableType`, non-empty strings, and `nodeTypes`, a list of strings.
+- **The conventions file is refused.** The root value must be a JSON array, and every item needs `id`, `pattern`, `property` and `variableType`, non-empty strings, and `nodeTypes`, a list of strings. A `variableType` or a `nodeTypes` name Figma does not have is refused too, and the message lists the names there are.
 - **Audit shows `MISSING`.** No variable has the name the pattern gives. Run variable sync first, then audit again.
 - **The export has more in it than expected.** Untick **$extensions**.
 - **The command line reports `names no variable`.** The variables are not in the file yet: run `sync`, or `variables` before `components`. In a dry run of `sync` the names its own plan would create count as present. A file with `layout=parts` run against a folded sync reports the same. A name of a folded part is caught earlier, by `check`, which names the variable to use.

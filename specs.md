@@ -114,12 +114,13 @@ The map of the code. `main/` runs in Figma's sandbox, `ui/` in the plugin's wind
 
 | File | What it holds |
 |---|---|
-| `main/utils/sum.ts` · `standing.ts` · `resolverModes.ts` | A token's home per modifier and its chain of aliases; what an existing collection is; a collection's modes from the document |
+| `main/utils/sum.ts` · `standing.ts` · `resolverModes.ts` | The collection a token's variable goes in, by modifier, and its chain of aliases; what an existing collection is; a collection's modes from the document |
 | `main/utils/folds.ts` · `moves.ts` | Parts folded into modes; the variables a token leaves behind when it changes collection |
 | `main/utils/correspondence.ts` | Where a token stands: the one comparison, read by the sync engine and the Tokens pane |
 | `main/utils/designSource.ts` | Answers a component file's `(modifier)` axes and `tokens=` from the resolver document |
 | `main/utils/tokenStamps.ts` · `syncState.ts` | The stamps the syncs keep, and what they say to the screen |
 | `main/utils/lockStore.ts` · `templateStore.ts` | The lock, and the templates kept in the file |
+| `main/utils/enabledLibraries.ts` | What the enabled libraries hold of a document's variables |
 | `main/utils/shardedData.ts` | A record too large for one entry of plugin data, split across several |
 | `main/utils/tokenPath.ts` · `styleTarget.ts` | A token's path as a Figma name; the token a style's name is spelled from, through references |
 | `main/utils/purpose.ts` | What a variable is for: its scopes, and whether it is an opacity |
@@ -207,7 +208,7 @@ The rest of `main/utils/` is small helpers.
 Plans variable synchronization by comparing resolved token data against existing Figma collections, modes, and variables.
 
 **Responsibilities:**
-- Build the **sum** of the document's contexts (see *Variables per modifier: the sum*): a base collection, one collection per modifier, each token's home from lib's `contextsOf`, a chain of aliases (variables that each point at the next) for a token two modifiers define (`main/utils/sum.ts`)
+- Build the **sum** of the document's contexts (see *Variables per modifier: the sum*): a base collection, one collection per modifier, the collection of each token's variable from lib's `contextsOf`, a chain of aliases (variables that each point at the next) for a token two modifiers define (`main/utils/sum.ts`)
 - Tell an existing collection's standing: the sum's own, an earlier sync's product layout, or foreign (`main/utils/standing.ts`)
 - Plan operations: `CREATE_COLLECTION`, `ADD_MODE`, `CREATE_VARIABLE`, `SET_VARIABLE_VALUE`, `RENAME_VARIABLE`, `SET_CODE_SYNTAX`, and `DELETE_MODE` behind `allowBreaking`, with a `BREAKING` row for what it would lose
 - Count the variables no token has any more; with `prune`, list them, or plan their removal alone (`DELETE_VARIABLE`)
@@ -317,7 +318,7 @@ A handler is the entry point of one or more messages. What each message carries 
 The plugin depends on `@toghen/lib` for:
 
 - **`Resolver`**: construction, `load()` for everything loaded (a resolver document, one token file or several, an overrides map; the plugin's `read` is a lookup among the picked files, the command line's reads the disk), `getModifiers()` (the modifiers in the order the document declares them, which is the order of the Figma collections), `getModeName()`
-- **The per-modifier queries**: `contextsOf()` for a token's home and its chain (a step that only carries the base says so), `dependsOn()` for the modifiers that can change a token's value, by which the plan finds where a value written in Figma is not the document's, `valueAt()` for a value in a cell; `resolveContextsToDesignSystem()` for the sum
+- **The per-modifier queries**: `contextsOf()` for the collection a token's variable goes in and its chain (a step that only carries the base says so), `dependsOn()` for the modifiers that can change a token's value, by which the plan finds where a value written in Figma is not the document's, `valueAt()` for a value in a cell; `resolveContextsToDesignSystem()` for the sum
 - **`DesignSystem` / `DesignToken`**: token access and resolution; `referencePath()` for a variable's name, and wherever a lookup path loses its collection segment
 - **`Collection`**: `getDefaultMode()` for the default mode (never the first of `getModes()`), `getNodeKind()` for whether a name a component file writes is a token
 - **`referencesOf()`**: what a token refers to, so a reference can be written as an alias, and a composite's member as a binding; the reference grammar (`holdsReference()`, `referenceTarget()`, `parseReferencePath()`, `referencesIn()`) for a raw value and a component file, including the references whose segments a file takes from an axis (`{hue.(input)hue.soft}`)
@@ -511,7 +512,7 @@ model lib's per-modifier queries were built for: `contextsOf`, `dependsOn` and
    default context first (Figma's default mode is `modes[0]`, fixed at creation:
    the existing trap). The mode cap applies per modifier. A component's member can pin a modifier's mode, through an axis that takes its values from the modifier, and its folded part axes pin theirs (see *Parts*).
 
-**One home per token.** Lib's `contextsOf(path)` gives a token's links (the
+**Where a token's variable goes.** Lib's `contextsOf(path)` gives a token's links (the
 modifiers whose contexts define it, in resolution order), their steps and its
 base.
 
@@ -557,7 +558,7 @@ breaking step, the twin of a deleted member.
   "rest"`), and carries the deletion only when the request allows breaking.
 - **A real run without `allowBreaking` stops before its first write** and lists
   every such mode, exit code 1 on the command line, as a component's gate does.
-  A dry run lists them and writes nothing. With `allowBreaking`
+  A dry run lists them, writes nothing and exits 1 too. With `allowBreaking`
   (`--allow-breaking`, passed to the variable plan as well as to components),
   each mode is deleted, after the values of the remaining modes are written.
 - **The plugin's own screen** plans without `allowBreaking`: the plan shows the
@@ -614,7 +615,7 @@ Run in a real file: [measured behaviour §11](.reference/figma/measured_behaviou
 
 - **No collection prefix.** A variable's name is its token path without the
   collection segment, `/` between groups: `button/backgroundColor` in the
-  collection that is its home. A text or effect style is named the same way. Nothing stored has to migrate: the sum writes new collections and never rewrites old ones. `tokenPathToVariableName()` stays the one function that spells it,
+  collection it belongs to. A text or effect style is named the same way. Nothing stored has to migrate: the sum writes new collections and never rewrites old ones. `tokenPathToVariableName()` stays the one function that spells it,
   so component files follow.
 - **Keys keep their spelling.** `button/backgroundColor`, as the token is
   written, is what a designer reads in the variables panel.
@@ -728,7 +729,7 @@ The type never makes a token an opacity. A bare `number` is written as it is, so
 - *A literal stays literal.* A component file's `opacity=(literal)0.8` is set on the layer as `0.8`: a layer's own `opacity` is 0 to 1. Only a variable holds a percentage.
 - `pnpm expectations` prints an opacity as Figma will hold it, and each variable's scopes, for the sample document (*Build & Test Workflow*).
 
-**Component files check what they bind.** Usage is a check, not a source: a variable's purpose never depends on which component files are synced. The check reads the token's purpose by 1 to 4, not the scopes Figma holds, which a designer may have changed. In `main/components/resolve.ts`, where a binding's variable type is already checked:
+**Component files check what they bind.** Usage is a check, not a source: a variable's purpose never depends on which component files are synced. The check reads the token's purpose by 1 to 4, not the scopes Figma holds, which a designer may have changed. In `main/components/resolve.ts`, where a binding's variable type is already checked, for a run, and with no plugin by `toghen-figma check`, through one function (`misuse`), so the two never disagree:
 
 - *A unit mismatch stops the component.* Binding `opacity` to a token that is not an opacity, or binding an opacity to any other field, is a problem like a missing variable: `token ds.button.alpha in member "…" is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it` and `token ds.button.opacity … is an opacity, bound to width`.
 - *A scope mismatch is a note.* A variable bound to a field outside its scopes still draws: Figma's typings say scopes "only limit the variables that are shown in pickers", and the Plugin API binds in any scope. The run report's notes name the token and the field, once per token and field: `ds.surface.edge is bound to fills but is offered to STROKE_COLOR only; declare figma.scopes to widen it.`
@@ -1187,7 +1188,7 @@ So a design system uses Toghen in Figma one way, whatever brings the files, and 
 ### What it depends on
 
 - **`@figma/plugin-typings` 1.139.0 or later.** An older version, such as 1.123.0, declares no `SlotNode`, no `createSlot()` and no `SLOT` property type.
-- **Where an overridden token lives.** One home, settled in variable sync (*Variables per modifier: the sum*): the modifier's collection, the default context as its default mode, a chain's head in its last link's collection.
+- **Where an overridden token lives.** In one collection, settled in variable sync (*Variables per modifier: the sum*): the modifier's collection, the default context as its default mode, a chain's head in its last link's collection.
 
 ### Artboard files
 
@@ -1301,7 +1302,7 @@ A part that refers to its rest takes the rest's cell; a part that refers to a si
 }
 ```
 
-Folded, `chip.hover.background` becomes the `hover` mode of the variable `ui/chip/background`, and its reference points at that same variable. The plan wrote the mode as an alias of the variable to itself. With two folded axes it wrote a loop instead: the head's `rest` falls through to the earlier axis's link, whose `hover` aliased the head. Figma refuses both, the write fails, and the mode keeps the white Figma gives a new colour variable. (The twenty white values that opened *A recorded hash belongs to one variable* were this, not the record; that round's rulings stand on their own.)
+Folded, `chip.hover.background` becomes the `hover` mode of the variable `ui/chip/background`, and its reference points at that same variable. The plan wrote the mode as an alias of the variable to itself. With two folded axes it wrote a loop instead: the head's `rest` pointed at the earlier axis's link, whose `hover` aliased the head. Figma refuses both, the write fails, and the mode keeps the white Figma gives a new colour variable. (The twenty white values that opened *A recorded hash belongs to one variable* were this, not the record; that round's rulings stand on their own.)
 
 **1. A part that refers to its rest falls back to the rest.** A part token whose whole value is a reference to the rest token it folds into gives no cell of its own. The mode takes what it would take if the part token did not exist: the link below when the chain has one, otherwise the rest's own cell, an alias when the rest is a reference and a value when it is not. In the example, `hover` becomes an alias to `ui/brand`. The part token needs no variable, so it is dropped as any folded part is.
 
@@ -1398,7 +1399,7 @@ Today a token reaches a field by `setBoundVariable` (sizes, the dimensions, opac
 
 A breaking step is one that loses something instances depend on: a member deleted, a property deleted or turned into another type, a layer replaced by another kind. Until this was built a run reported such steps and then took them, so only a dry run protected instances, and only if someone read it. From an npm script the warning scrolls past after the damage.
 
-So a real run that would take a breaking step stops before its first write and lists those steps, the way it already stops for a set of the same name that Toghen did not make. `RunOptions.allowBreaking` lets it through; the command line spells it `--allow-breaking`. A dry run is unchanged: it lists the breaking steps and takes none.
+So a real run that would take a breaking step stops before its first write and lists those steps, the way it already stops for a set of the same name that Toghen did not make. `RunOptions.allowBreaking` lets it through; the command line spells it `--allow-breaking`. A dry run lists the breaking steps and takes none. The command line exits 1 on one, as the real run would, unless it was given `--allow-breaking` too (*ruled 25 December 2026*): a job that runs the check before the build must not pass the first and fail the second. So does a dry run of a file the run would refuse, whatever is allowed.
 
 The engine cannot narrow the gate to members that have instances. It sees the instances in this file, not those in files that use it as a library, so "nothing uses this" is never something it can check.
 
@@ -1547,7 +1548,8 @@ cannot share a name in the list, since a row is found by its name. Nothing on th
 inputs, so an artboard body that reads them is refused there.
 
 **Not built yet:** building a blueprint as a whole (each component still builds from its own file, one at a
-time, and building a kept blueprint is refused, saying so), a blueprint from the command line, and creating the
+time, and building a kept blueprint is refused, saying so), a blueprint from the command line, which refuses one
+by name, and creating the
 page a run builds into. *Built 22 October 2026:* the Build pane holds `tokens` against what was loaded and resolves
 the needs in Figma, by the locator's dry pass (`LOOK_UP_NEEDS`, `reference.md`, *The Build pane's look*).
 
@@ -1636,6 +1638,12 @@ folder of whoever ran last (FigCraft's own link to the library, absolute, still 
 file's own listing of the library (`library.list {assets}`), which names every component, style and variable. No
 second plugin is needed, and nobody has to pick. FigCraft's root holds no data, so the root's shared plugin data, and
 the lock with it, is kept in the record on the `-toghen` divider (*FigCraft*).
+
+**A library that already has the variables** (*ruled 25 December 2026*). A library that is only enabled has left no copy in the file, so a sync of its own tokens found nothing in the way and made a second set of everything; the next build that declared the library then stopped at each name. The variable plan now asks the enabled libraries before its first write, and stops where one holds a variable the plan would make.
+
+- *What tells it from an unrelated document* is the names both hold, a collection's and a variable's together. A shared collection name alone, `theme`, says nothing.
+- *A file with a set of its own is left alone:* one variable stamped for the document, or, in a collection, one variable of the document's by name, which a document renamed since still has. That file is no worse for the sync, and a new modifier must not stop it.
+- *A library that cannot be read is unknown, not absent.* The lock's entry for it answers instead: a headless FigCraft session reads only the folders the run names, so this is the common case there. Where the lock gives no answer the plan says so and goes on, since stopping would stop every unrelated document too.
 
 **Not built:** building a blueprint as a whole. The Build pane (22 October 2026) passes a blueprint's `library`
 lines to the locator in its dry passes only: looking up its needs, and planning a relink (`PLAN_RELINK`), which keeps
@@ -1824,7 +1832,7 @@ It holds the members as expanded, the source positions left out; the component's
 
 **Skipped only when asked, and then trusted.** With `skipUnchanged` (`--skip-unchanged`), a set or an artboard found by its stamp alone whose fingerprint is the same is reported `unchanged` and left unread; no step is planned. Without it, every set and artboard is read and compared, and the fingerprint is only written. The full check stays the default, since only the comparison finds a change made by hand.
 
-**Read only what is compared.** In FigCraft, a dry run with `skipUnchanged` reads each page's top-level frames without what is inside them; a frame's insides are read when a run compares it (`loadAsync`, which the snapshot asks for). Sets are read whole, since instances are resolved in them. A dry run that skips a frame does not look in it for a person's copy of a stamped layer elsewhere.
+**Read only what is compared.** In FigCraft, a dry run with `skipUnchanged` reads each top-level frame Toghen stamped, an artboard, without what is inside it; its insides are read when a run compares it (`loadAsync`, which the snapshot asks for). A person's own frame is read whole, since it may hold a set. Sets are read whole, since instances are resolved in them. A dry run that skips a frame does not look in it for a person's copy of a stamped layer elsewhere.
 
 **What a skipped one still costs.** A fingerprint is compared after the file is resolved, and resolving reads the sum of the loaded design system. The sum is built once for each document and shared by every plan and every component file of a run (`buildSum`), and so are the snapshots of every token in every mode (`snapshotModes`); built again for each, they made a skipped set cost most of a second on a large document (decisions, *Fixed: a skipped set still cost most of a second*, and *Fixed: the snapshots of every mode were taken for every file*).
 
@@ -1834,7 +1842,11 @@ It holds the members as expanded, the source positions left out; the component's
 
 The design is [specs/2026-10-27-prune](specs/2026-10-27-prune/spec.md).
 
-**The files are the whole system only when the run says so.** With `prune` (`--prune`), the check before anything is written takes the names the run's files declare, components and artboards, and lists each set and artboard frame Toghen made in the file, found by its stamp on every page and not a person's copy, whose name none declares (`findOrphans`, `main/components/endOfRun.ts`). Without it nothing outside the run's files is looked at: a run given one file must not take the rest for gone, the hazard `kubectl apply --prune` is known for. A file with an error stops the check first, so its set is never taken for one with no source.
+**The files are the whole system only when the run says so.** With `prune` (`--prune`), the check before anything is written takes the names the run's files declare, components and artboards, and lists each set and artboard frame Toghen made in the file, found by its stamp on every page and not a person's copy, whose name none declares (`findOrphans`, `main/components/endOfRun.ts`). Without it none is breaking and none is removed: a run given one file must not take the rest for gone, the hazard `kubectl apply --prune` is known for. A file with an error stops the check first, so its set is never taken for one with no source.
+
+**Without the flag they are said, once** (*ruled and built 25 December 2026*). The check of every `components` and `sync` run, dry or real, answers with one note that counts the same sets and artboards and names ten (`undeclaredNote`, over the search `findOrphans` makes, without the look for copies). It says *declared by no file of this run*, which is true of a run on some of the files too, and changes no exit code. The plugin's screen does not show it: its Build pane builds one file at a time, and its Sync pane reads no component file.
+
+**A set does not say its token document.** Its stamp holds the component's name alone, so where two systems are built into one file, `--prune` and the note find the other's sets too.
 
 **Breaking, as a stray is.** Removing a set loses what instances in other files depend on, which the run cannot see. So each is a breaking line; a real run without `--allow-breaking` stops before its first write, and with it the end of the run removes them, after the strays, and says each: `removed the set "Gone" (12:3) from page "Old"`. A person's copy of one, or of what is in it, stays and loses its stamp, said on the same line. A dry run lists them and exits 1 on the command line: that dry run is the listing a script fails on, and no separate command is needed.
 

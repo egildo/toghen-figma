@@ -25,6 +25,7 @@
 import { check } from './check.js';
 import { members } from './members.js';
 import { isShareLink } from './figcraftLibrary.js';
+import { isBlueprintFile } from '../shared/components/index.js';
 import { run, type RunIo } from './run.js';
 
 export type { RunIo as Io } from './run.js';
@@ -41,6 +42,7 @@ every .json argument is the entry, in order: one resolver document, one token fi
 --name names the collection of token files; it defaults to the name of the folder that holds them. --overrides is a JSON object that maps
 a $ref as written to the location to read instead, resolved against the document that holds the $ref.
 a file is a <name>.component.kdl (a component set) or a <name>.artboard.kdl (a frame of instances with their properties and slots set).
+a <page>.blueprint.kdl, those files in one document, is for the plugin's Build pane: no command reads one.
 files run in dependency order, each component file after every file that defines a component it names, artboards last; files that name each other in a cycle stop the run. --input is a resolver document whose tokens, resolved at their default contexts and nested by path,
 are the data an artboard file reads with (input); it is read only when an artboard file is among the files.
 check reads the files against the design system as the plugin's check does, with no plugin and no Figma file, prints each problem as <file>:<line>:<column> <message>, and exits 1 when a file has an error.
@@ -55,6 +57,7 @@ the target (the file FigCraft shows, or the --figcraft-file), accepts that libra
 --use declares a library the component and artboard files may name components, styles and tokens from, through the target's lock; it may be given
 more than once. In Figma it is the library's name, as the lock holds it; in FigCraft its .figcraft file, which the run enables and whose lock entry it
 refreshes first (a dry run neither). Without --use, every name is found in the file, as before.
+--dry-run plans every step and writes nothing, and exits as the run would: 1 where it lists a breaking step without --allow-breaking, or meets a file the run would not build.
 a plan prints its skips counted by cause, and lists the rows of every cause but unchanged, ten per cause and then how many more.
 --verbose lists every skip, the unchanged ones too, every style a plan writes, and every patch of a component set with the fields it writes.
 --skip-unchanged leaves unread each set and artboard whose stamp holds the fingerprint of what this run would write for it, and says it is unchanged.
@@ -62,6 +65,7 @@ it trusts the fingerprint: a change made by hand in such a set or artboard is no
 --prune says the files given are the whole system: each set and artboard Toghen made in the file that none of them declares is listed as breaking,
 and, where tokens are synced, so is each variable and style the document's sync wrote that no token has any more. A real run with --allow-breaking too
 removes them at its end; a page or a collection it leaves empty stays. A dry run that lists any exits 1, for a check to fail on.
+Without --prune a note says how many there are, names up to ten of the sets and artboards, and changes no exit code.
 `;
 
 /** An artboard file by its name; any other file is a component file. */
@@ -175,6 +179,12 @@ export async function main(argv: string[], io: RunIo): Promise<number> {
 
   const entries = positionals.filter(isEntry);
   const files = positionals.filter((file) => !isEntry(file));
+  const blueprint = files.find(isBlueprintFile);
+  if (blueprint !== undefined)
+    return fail(
+      io,
+      `${blueprint} is a blueprint, the component and artboard files of one page in one document, and no command reads one: the plugin's Build pane keeps it, checks it and lists what it needs; give each component and artboard as its own file`,
+    );
   if (command === 'components' && entries.length > 0)
     return fail(io, `components takes the design system with --resolver; ${entries.join(', ')} is not a component file`);
   if (command !== 'components' && entries.length === 0) return fail(io, 'no entry given: a resolver document or token files (.json)');

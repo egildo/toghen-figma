@@ -1,5 +1,5 @@
 import type { Command, Response } from '../../shared/protocol.js';
-import type { PropertyConvention } from '../../shared/conventions.js';
+import { LAYER_TYPES, VARIABLE_TYPES, type PropertyConvention } from '../../shared/conventions.js';
 import { getState, setState } from '../runtimeState.js';
 
 type LoadConventionsCommand = Extract<Command, { type: 'LOAD_CONVENTIONS' }>;
@@ -42,8 +42,19 @@ function parseConventions(json: string): PropertyConvention[] {
     if (!Array.isArray(nodeTypes) || nodeTypes.some((nodeType) => typeof nodeType !== 'string')) {
       throw new Error(`Convention "${id}" has invalid "nodeTypes".`);
     }
+    const noLayer = nodeTypes.find((nodeType) => !LAYER_TYPES.includes(nodeType));
+    if (noLayer !== undefined) {
+      throw new Error(
+        `Convention "${id}" has the "nodeTypes" name "${noLayer}", which no Figma layer has; the layer types are ${LAYER_TYPES.join(', ')}.`,
+      );
+    }
     if (typeof variableType !== 'string' || !variableType.trim()) {
       throw new Error(`Convention "${id}" has invalid "variableType".`);
+    }
+    if (!VARIABLE_TYPES.includes(variableType)) {
+      throw new Error(
+        `Convention "${id}" has the "variableType" "${variableType}", which Figma does not have; the variable types are ${VARIABLE_TYPES.join(', ')}.`,
+      );
     }
 
     return {

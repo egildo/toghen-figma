@@ -93,3 +93,5 @@ The maintainer accepts the removal; a real run removes the set and the artboard,
 2. a. A real run removes them only with `--allow-breaking` too.
 3. a. A page left empty is left as it is, and the run says so.
 4. a. A dry run with `--prune` is the listing, and exits non-zero when it lists anything.
+
+**Replaced in part, 25 December 2026:** FR-002 and the second scenario of the first story. A run not told that its files are the whole system still removes nothing, and now says in a note what none of them declares (decisions, *Ruled and built: every run says what no file of it declares*).

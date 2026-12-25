@@ -76,8 +76,6 @@ function operationRow(op) {
       return row('UPDATE', op.path, 'stamp, moved');
     case 'BIND_VARIABLE':
       return row('UPDATE', `${op.nodeId} · ${op.property}`, 'bind');
-    case 'UNBIND_VARIABLE':
-      return row('UPDATE', `${op.nodeId} · ${op.property}`, 'unbind');
     case 'SET_VALUE':
       return row('UPDATE', `${op.nodeId} · ${op.property}`, 'value');
     case 'APPLY_TOKEN':

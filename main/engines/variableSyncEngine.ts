@@ -1,7 +1,12 @@
 import type { Resolver } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { countSkipsByCause, type Operation, type SkipCause, type SkipCounts, type SyncPlan } from '../../shared/operations.js';
-import { indexFigmaCollections, type FigmaCollectionIndex, type IndexedVariable } from '../utils/figmaCollectionIndex.js';
+import {
+  getIndexedVariableByCollectionAndName,
+  indexFigmaCollections,
+  type FigmaCollectionIndex,
+  type IndexedVariable,
+} from '../utils/figmaCollectionIndex.js';
 import { flatMap } from '../utils/lists.js';
 import {
   compareToken,
@@ -20,6 +25,7 @@ import { movesOf } from '../utils/moves.js';
 import { keepsNoStamp } from '../components/stamp.js';
 import { StyleSyncEngine } from './styleSyncEngine.js';
 import { buildSum, type Sum, type SumCollection } from '../utils/sum.js';
+import { heldByLibraries } from '../utils/enabledLibraries.js';
 import { leftOverNote, looksLikeBase, takenFromOthers } from '../utils/syncState.js';
 
 export interface PlanSummary {
@@ -148,6 +154,51 @@ export function collectionsTaken(names: (() => Promise<readonly string[]>) | und
   takenNames = names ?? (async () => []);
 }
 
+/**
+ * What of this document an enabled library already has, asked only for a file that holds none of its variables, by
+ * their stamps or, in the collections that count, by their names: such a file would get a second set. One that has a
+ * set of its own goes on, as before.
+ */
+async function alreadyInLibrary(sum: Sum, figmaIndex: FigmaCollectionIndex): Promise<{ stop?: string; warnings: Operation[] }> {
+  if (Object.keys(figmaIndex.variablesByToken).some((token) => token.startsWith(`${sum.dsName}.`))) return { warnings: [] };
+  const variables = [...sum.variableByKey.values()];
+  const here = ({ collection, name }: { collection: string; name: string }): boolean => {
+    const home = figmaIndex.byName[collection];
+    return home !== undefined && getIndexedVariableByCollectionAndName(figmaIndex, home.id, name) !== undefined;
+  };
+  const own = new Set(variables.filter(here).map(({ collection }) => collection));
+  const missing = variables.filter(({ collection }) => !own.has(collection));
+  if (missing.length === 0) return { warnings: [] };
+  const { holding, unread } = await heldByLibraries(
+    new Set(missing.map(({ collection, name }) => `${collection}/${name}`)),
+    new Set(missing.map(({ collection }) => collection)),
+  );
+  if (holding.length > 0) {
+    const said = holding.map(({ library, variables: held }) => {
+      const more = held.length > 3 ? ` and ${held.length - 3} more` : '';
+      return `the library "${library}", which already has ${held
+        .slice(0, 3)
+        .map((name) => `"${name}"`)
+        .join(', ')}${more}`;
+    });
+    return {
+      stop:
+        `This file has enabled ${said.join(', and ')}. A sync would make them here a second time, and a component that uses the library ` +
+        `would find each name twice. To write these variables into the library, name it with --library; to use the library's, run the ` +
+        `components command with --use; to give this file a set of its own, disable the library in it first.`,
+      warnings: [],
+    };
+  }
+  return {
+    warnings: unread.map(({ library, why }) => ({
+      kind: 'WARNING',
+      message:
+        `${library === undefined ? 'The libraries enabled in this file' : `The enabled library "${library}"`} could not be read, so whether ` +
+        `${library === undefined ? 'one' : 'it'} already has these variables is not known; if so, this sync makes a second set of them: ${why}`,
+    })),
+  };
+}
+
 export class VariableSyncEngine {
   /**
    * Builds a variable sync plan: the sum, a base collection and a collection per modifier.
@@ -235,6 +286,10 @@ export class VariableSyncEngine {
           `one collection of a name in a file. To write these variables into the library, name it with --library; or sync under another collection name.`,
       );
     }
+
+    const inLibrary = await alreadyInLibrary(sum, figmaIndex);
+    if (inLibrary.stop !== undefined) return stopped(inLibrary.stop);
+    operations.push(...inLibrary.warnings);
 
     for (const spec of sum.collections) {
       const here = standing.get(spec.name) as CollectionStanding;

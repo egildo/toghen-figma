@@ -138,7 +138,8 @@ export async function enable(control: Control, target: Pin, path: string, given:
 /**
  * What a dry run says of the target: whether the library is enabled there, found by the id the target's lock holds for
  * it when it holds one; at another path, when it moved; and the updates waiting from it, with what the run would do
- * with them: a run that builds publishes the library first, and `lock` publishes nothing.
+ * with them: a run that builds publishes the library first, and `lock` publishes nothing. Answers whether FigCraft can
+ * read the library there: `false` is a run of `lock` that would stop.
  */
 export async function describeTarget(
   control: Control,
@@ -148,15 +149,17 @@ export async function describeTarget(
   id: string | undefined,
   publishes: boolean,
   say: Say,
-): Promise<void> {
+): Promise<boolean> {
   const library = await listed(control, target, path, id);
-  if (!library) return say.stdout(`Dry run: ${given} is not enabled in "${target.tab.name}"; a run would enable it.\n`);
-  if (library.path !== undefined && library.path !== path)
-    return say.stdout(`Dry run: "${target.tab.name}" has the library at ${library.path}; a run would point it at ${given}.\n`);
-  if (library.error) return say.stdout(`Dry run: "${target.tab.name}" cannot read ${given}: ${library.error}\n`);
-  say.stdout(
-    `Dry run: "${target.tab.name}" has ${plural(library.updates ?? 0, 'update')} from ${given} waiting; a run would ${publishes ? 'publish the library first, then accept them' : 'accept them, then write the lock'}.\n`,
-  );
+  const moved = library?.path !== undefined && library.path !== path;
+  let line: string;
+  if (!library) line = `${given} is not enabled in "${target.tab.name}"; a run would enable it.`;
+  else if (moved) line = `"${target.tab.name}" has the library at ${library.path}; a run would point it at ${given}.`;
+  else if (library.error) line = `"${target.tab.name}" cannot read ${given}: ${library.error}`;
+  else
+    line = `"${target.tab.name}" has ${plural(library.updates ?? 0, 'update')} from ${given} waiting; a run would ${publishes ? 'publish the library first, then accept them' : 'accept them, then write the lock'}.`;
+  say.stdout(`Dry run: ${line}\n`);
+  return moved || !library?.error;
 }
 
 /** One line counting a lock entry. */

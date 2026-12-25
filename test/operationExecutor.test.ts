@@ -524,7 +524,6 @@ describe('operationExecutor — labels', () => {
       { kind: 'CREATE_STYLE', styleType: 'TEXT', name: 'Demo/body', props: {}, tokenPath: 'Demo.body' },
       { kind: 'UPDATE_STYLE', styleId: 's', props: {}, tokenPath: 'Demo.body' },
       { kind: 'BIND_VARIABLE', nodeId: 'n', property: 'p', variableId: 'v' },
-      { kind: 'UNBIND_VARIABLE', nodeId: 'n', property: 'p' },
       { kind: 'SKIP', reason: 'unchanged', path: 'Demo.a' },
       { kind: 'WARNING', message: 'careful' },
       { kind: 'DELETE_MODE', collectionId: 'c', collectionName: 'Demo', modeId: 'm', modeName: 'dark' },

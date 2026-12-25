@@ -2591,3 +2591,116 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 ## Released: 0.3.1 (25 December 2026)
 
 The entries above marked *not released* since the last release are in this version.
+
+## Ruled and built: a dry run exits as the real run would (25 December 2026)
+
+**Status:** built, not released. Answer 1a of 25 December 2026.
+
+- **A dry run that lists a `breaking:` step exits 1**, where it exited 0: of the variables, of a set, of an artboard, and a stray. In a job the check was green, and the build after it stopped.
+- **So does a dry run of a file the run refuses**: one that drops its `layoutMode`, a set of the component's name that Toghen did not make, and every other `REFUSE_FOREIGN`. The real run stops at each with one check (`stopOnRefusal`), so the exit code has one too.
+- **With `--allow-breaking` the dry run exits 0 on a breaking step**, as the run would, and still 1 on a refusal, which the flag does not allow.
+- **One line on standard error says why**, as `--prune --dry-run` has its own.
+- **`lock --dry-run` exits 1 where the target's enabled library cannot be read.** It printed `cannot read` and exited 0, and `lock` then stopped at the same file (measured headless, with a file that is no FigCraft file).
+- **What `--prune` lists still exits 1 with `--allow-breaking` too.** That is the ruling of 27 October 2026, a dry run with `--prune` is the listing, and it stands.
+
+**Breaks:** a job whose dry run listed a breaking step and passed now fails. Where the build is given `--allow-breaking`, the check takes it as well.
+
+**Measured** headless with `figcraft-cli` 0.20.0: a member removed and a layout dropped, each dry and for real, with the flag and without; the exit codes agree, and a run with nothing to change exits 0. A removed mode, an artboard's layer and a stray against the tests' stand-ins.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Not covered:** `lock --dry-run` for a library not enabled yet, whose file FigCraft cannot read: a dry run does not open it.
+
+## Ruled and built: a sync stops at a library that already has its variables (25 December 2026)
+
+**Status:** built, not released. Answer 3a of 25 December 2026.
+
+A library only enabled in the file has left no copy there. So a `sync` of the library's own tokens without `--library` went through and made a second set of everything, and the next run with `--use` stopped at each name. In FigCraft the plan stopped only once a collection had been copied in; in Figma it never did.
+
+**Now** the variable plan stops before its first write, a dry run included, in both targets and on the plugin's screen, names the library, and says the three ways on: `--library`, `components` with `--use`, or disabling the library.
+
+- **What tells an unrelated document apart is the names both hold**, collection and variable together. *Rejected:* a collection's name alone, since `theme` is everybody's.
+- **A file that has a set of its own goes on**, known by the document's stamps or, after a rename, by the names in its collections. A new modifier must not stop a file that was synced before the library was enabled.
+- **A library that cannot be read is unknown, not absent.** A headless session reads only the folders the run names, so an enabled library in another folder is listed with an error and no names (measured). Its lock entry answers for it. Where that names none of the variables, the plan warns and goes on. *Rejected:* stopping, which would stop every unrelated document beside a library that moved.
+
+**Breaks:** a first sync of a library's tokens into a file that has it enabled stops, where it made a second set.
+
+**Measured** headless with `figcraft-cli` 0.20.0: the library's tokens stopped with the library in a readable folder and in one the session may not read; another document with a `theme` of its own synced, and its second run wrote nothing; the same tokens with `--library`, and a component with `--use`, whose second run planned nothing.
+
+**Not measured:** Figma itself, where `figma.teamLibrary` is still read by its typings, and the running FigCraft app.
+
+**Not covered:** a document with styles and no variables, since Figma lists no library's styles; and a dry run with a `--use` library that is not enabled yet, which the real run enables first.
+
+## Built: what a check says before a run (25 December 2026)
+
+**Status:** built, not released. Answers 8a, 11a and 17a of the seventeen questions of 25 December 2026.
+
+- **A size outside a limit that is a token is refused in FigCraft (8a).** `width=(literal)30` with `minWidth="{space.lg}"`, where the token is 40 at its default, was written on every run. A run into FigCraft, dry or real, now stops that file before it writes, as for the other pairs that never settle: `width is 30, under its minWidth {space.lg}, which is 40, and FigCraft keeps the limit, so every run would write it again; write a width of at least 40, or drop one of the two`. The Figma check still compares two literals only.
+- **Only where it never settles.** That is on a layer with a layout of its own, hidden or placed by hand too, an instance's being its component's, and on a layer the file shows in the flow of a frame with a layout. With no layout FigCraft keeps the size as written, and a hidden layer with no layout of its own settles on the second run.
+- **The other way round is not refused.** A size that is a token settles, whatever its limit is, a literal or a token.
+- **The check finds what a token's type or purpose makes a run refuse (17a).** Each token is held against every field the file writes it on, by the types of the field table, `FIELDS`, and by what the token is for. The run asks the same two functions, `wrongType` and `misuse`, so there is no list of fields beside the table. Newly refused by `check`: a token that is no opacity on `opacity`, and an opacity elsewhere; a token of the wrong type on `textStyle`, `effectStyle`, `effects`, `dashPattern`, `maxLines`, `letterSpacing` and the other fields that take a value; a keyword stroke style on `dashPattern`; a style on a field that binds a variable; a token that is neither text nor boolean on an instance's `set`; a token with no value at the defaults where a style or a value is read there.
+- **The run names the fault too.** A shadow on `fills` said `names no variable: looked for no collection`, and a dimension on `textStyle` said `names no text style`. Both now say `is a shadow, and "fills" takes a color or a gradient`. It also held a token written as its value against the first field of the file alone; now against each.
+- **A blueprint is refused by name (17a).** `check`, `members`, `components` and `sync` say what it is and that the plugin's Build pane is where it goes.
+- **A conventions file with a name Figma does not have is refused (17a).** The message names the entry, the name and the names there are. The lists are in `shared/conventions.ts`, as records the compiler holds against Figma's typings. An empty `nodeTypes` still loads and applies to no layer.
+- **`OPERATION_CANCELLED` and `UNBIND_VARIABLE` are gone (17a).** A search found nothing that sends the one or plans the other.
+- **Plain words (11a).** `correspondence.ts` and the documents say the collection a token's variable goes in, and the next link of its chain.
+
+**Breaks:** `check` exits 1 on a file it passed when a run would have stopped on it. A run into FigCraft refuses a file it built before, and wrote again each time. A conventions file with an empty string or an unknown name in `nodeTypes`, or an unknown `variableType`, no longer loads. A tool that sends a plan with `UNBIND_VARIABLE`, or lists the error codes, must drop them.
+
+**Measured:** 166 layers, three runs each with `figcraft-cli` 0.20.0 headless: every literal size outside a token limit the third run still wrote is refused, and none that settled. On the tests' stand-in for Figma, every field that takes a token against 18 tokens, one of each type and a few odd ones: the check refuses exactly where a run stops, where before 274 pairs passed the check and stopped the run.
+
+**Not covered:** a minimum over a maximum where one of the two is a token never settles in FigCraft either, with no size given, and is not refused: the answer was about a size. In a dry run, an instance of a component the same run would make is not refused where only that component's layout holds the limit; the real run refuses it.
+
+**Not measured:** Figma itself, the running FigCraft app, and 0.21.0, which is not on this machine.
+
+### Found in review: a size outside a limit that is a token (25 December 2026)
+
+- **The limit is read to two decimals, as FigCraft keeps it.** A width of 10.12 with a minimum of 10.124 settles, and was refused with the advice to write 10.124, which the rule on decimals then refused for 10.12. The line now says to write a number that has two.
+- **What fills an instance's slot is held by the slot's layout,** which its component says. In an artboard, such a layer was written on every run and not refused.
+- **An instance is held by the variant it shows.** `set` may choose one with no layout, where the size settles, and the default's layout was asked.
+
+**Not covered:** a layer inside a pinned mode. The token is read at its default, so where the pinned mode gives another value a file that settles can be refused, and one that never settles can pass.
+
+**Measured** headless with `figcraft-cli` 0.20.0, three runs of each file: 40 pairs of a width and a limit of three decimals, a slot with a layout and one without, and an instance of each variant. Each is refused exactly where the third run still wrote. The check of names, on the tests' stand-in for Figma: 5076 pairs of a field and a token, in a document of two modifiers with references, holes and tokens of one context alone, and it refuses exactly where a run stops. With an overrides map, in 6580 pairs, it refuses nothing a run takes.
+
+### Found in the last reading: a group's own token named twice, and 0.21.0 measured (25 December 2026)
+
+- **A refused value of a `$root` that two modifiers write said the token twice,** the second time by a path of lib's own: `"ds.brand.$root" cannot be written in theme / night: Token "ds.brand.root~theme": …`. The second name is now left out, as for every other token. The fault was in 0.3.1 too.
+
+**Measured** headless with the `figcraft-cli` 0.21.0 inside the FigCraft app, which the entries above say was not on this machine: the 166 layers, three runs each. Every literal size outside a token limit that the third run still wrote is refused, and none that settled. A minimum over a maximum where one of the two is a token is still written on every run and not refused, as said above.
+
+## Ruled and built: every run says what no file of it declares (25 December 2026)
+
+**Status:** built, not released. Answer 2a of 25 December 2026. It replaces one part of the ruling of 27 October 2026 (*Ruled and built: removing what has no source*): that a run not told its files are the whole system lists nothing outside them. The rest of that ruling stands.
+
+A component renamed in its file built a new set beside the old one, and no run said a word of the old one unless it was given `--prune`. Variables and styles left over were already counted on every sync.
+
+**Now** every `components` and `sync` run, dry or real, into Figma and into FigCraft, prints one note before its plans: `note: 1 set and 1 artboard are declared by no file of this run: "Gone", "Old"; if these files are the whole system, --prune lists them, and with --allow-breaking removes them.`
+
+- **True of a partial run.** It says *this run*, and makes the advice depend on the files being all of them.
+- **Ten names at most**, sets first, then `and N more`. The counts are whole.
+- **A note:** no exit code changes, nothing is removed, and with `--prune` the listing stands alone.
+- **One search.** The note and `--prune` read the same list. The note leaves out the look for a person's copies, which only a removal needs.
+- **The screen is as it was.** Its note of variables left over is the Sync pane's, which reads no component file. The Build pane builds one file at a time and shows no such note.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, the same output from both: a renamed component, whose old set is named by the dry run, the build and each run after it; a deleted artboard; one file of several, with `--skip-unchanged` and `--allow-breaking` too; 15 left out, ten named; a run on every file, which prints no note and plans nothing; `--prune`, which prints its listing and no note, and after the removal nothing. With 0.20.0 alone, an artboard in a file that uses a library: the library's set is not named.
+
+**Not covered:** two systems built into one file. A set's stamp does not name its token document, so a run of either names the other's sets, and `--prune` lists them, as it did before (measured).
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+### Found in review: a set in a person's own frame (25 December 2026)
+
+In FigCraft, a dry run with `--skip-unchanged` read no top-level frame's insides, so it did not see a set or an artboard a person had put in a frame of their own. The note counted one fewer than the same run without the flag, `--prune` did not list it, and a set its file declares was planned as `2 would create`. Only `--prune` and the plan had this before.
+
+**Now** the frames left unread are those Toghen stamped, its artboards. A person's own frame is read whole.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0: a set and an artboard moved into a person's frame; the note, the listing and the plan are the same with the flag and without. With 0.20.0 alone: a page duplicated by hand, whose copies are not named, also after the original of one is deleted, when its copy counts as the original moved; and one file given twice.
+
+**Not covered:** a set a person put inside an artboard is still not seen by that dry run (measured with 0.21.0). A set pasted in from another file, whose original is not in this one, is taken for Toghen's own set moved, so the note and `--prune` name it (read in the code, not run).
+
+**Not measured:** the time the change adds in a file with many large frames of a person's.
+
+## Released: 0.3.2 (25 December 2026)
+
+The entries of 25 December 2026 above that no earlier release holds are in this version.

@@ -36,7 +36,6 @@ export type ErrorCode =
   | 'COMPONENT_RUN_FAILED'
   | 'INVALID_TEMPLATE'
   | 'INVALID_PICK'
-  | 'OPERATION_CANCELLED'
   /** Apply's query names nothing it can write: no token or group, or a field for a group. */
   | 'INVALID_QUERY';
 
@@ -603,9 +602,9 @@ export type Response =
    * Answer to `CHECK_COMPONENTS` when no file has a problem. Otherwise an `ERROR` with `problems`.
    * `strays` are the members outside any set, one breaking line each: present only when there are some, and, unless the
    * check was for a dry run or `allowBreaking`, they are `problems` instead. `orphans` are the same for the sets and
-   * artboards no file declares, found only with `prune`.
+   * artboards no file declares, only with `prune`; without it `undeclared` is one note that counts and names them.
    */
-  | { type: 'COMPONENTS_CHECKED'; payload: { files: number; strays?: string[]; orphans?: string[] } }
+  | { type: 'COMPONENTS_CHECKED'; payload: { files: number; strays?: string[]; orphans?: string[]; undeclared?: string } }
   /** Answer to `FINISH_COMPONENTS`. */
   | { type: 'COMPONENTS_FINISHED'; payload: { removed: string[]; moved: string[]; notes: string[] } }
   | { type: 'ERROR'; payload: ErrorPayload };

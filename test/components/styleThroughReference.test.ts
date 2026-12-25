@@ -116,8 +116,14 @@ describe('a style named through a reference', () => {
 
   it('names no text style through a reference to a shadow, nor an effect style through one to a typography', async () => {
     styled().install();
-    await assert.rejects(run(desiredFrom(component('    TEXT Label characters="x" textStyle="{kbd.boxShadow}"'))), /names no text style/);
-    await assert.rejects(run(desiredFrom(component('    FRAME Box layoutMode=NONE effectStyle="{kbd.font}"'))), /names no effect style/);
+    await assert.rejects(
+      run(desiredFrom(component('    TEXT Label characters="x" textStyle="{kbd.boxShadow}"'))),
+      /is a shadow, and "textStyle" takes a typography/,
+    );
+    await assert.rejects(
+      run(desiredFrom(component('    FRAME Box layoutMode=NONE effectStyle="{kbd.font}"'))),
+      /is a typography, and "effectStyle" takes a shadow/,
+    );
   });
 
   it("counts, in a dry run, the target's style the sync would create, and says so by the name it would have", async () => {

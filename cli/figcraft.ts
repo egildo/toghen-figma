@@ -25,11 +25,13 @@ import * as handlers from '../main/handlers/index.js';
 import { labelForOperation, writeOperationsWith } from '../main/engines/operationExecutor.js';
 import { nameFaceByWeight } from '../main/engines/styleSyncEngine.js';
 import { collectionsTaken } from '../main/engines/variableSyncEngine.js';
+import { readLibrariesWith, type EnabledLibrary } from '../main/utils/enabledLibraries.js';
 import { withoutPaintOpacity } from '../main/utils/purpose.js';
 import { setState } from '../main/runtimeState.js';
 import { defaultTokenTypeMap, figcraftTokenTypeMap, figcraftTokenTypeMapBefore021 } from '../shared/tokenTypeMap.js';
 import { writeComponentsWith } from '../main/components/run.js';
 import { pinLibraryModes } from '../main/components/resolve.js';
+import { NAMESPACE, STAMP_KEY } from '../main/components/stamp.js';
 import { loadLock } from '../main/utils/lockStore.js';
 import type { Operation } from '../shared/operations.js';
 import type { Command, Response } from '../shared/protocol.js';
@@ -47,8 +49,8 @@ import {
   type StampRecord,
 } from './figcraftRecord.js';
 import { figcraftWriter } from './figcraftApply.js';
-import { splitKey, type FcLibrary } from './figcraftLibrary.js';
-import { clearWrites, hasWrites, noWrites, sceneOf, writeSteps, type FcNode, type Scene } from './figcraftScene.js';
+import { lockedFrom, splitKey, type FcLibrary } from './figcraftLibrary.js';
+import { clearWrites, dataKey, hasWrites, noWrites, sceneOf, writeSteps, type FcNode, type Scene } from './figcraftScene.js';
 
 /** One connection to FigCraft, its control socket or a headless session: one reply to each request, by its id. */
 export interface Control {
@@ -637,9 +639,11 @@ async function readPages(control: Control, pin: Pin, shallow = false): Promise<{
     'Read',
     list.map((page) => ({ command: 'node.get', params: { id: page.id } })),
   )) as FcNode[];
-  // Shallow, a top-level frame is read without what is inside it, which `loadAsync` reads when a run compares it: an
-  // artboard a dry run skips by its fingerprint is never read. Sets are read whole, as instances are resolved in them.
-  const tops = pages.flatMap((page) => page.children ?? []).filter((top) => !shallow || top.type !== 'FRAME');
+  // Shallow, a top-level frame Toghen stamped is read without what is inside it, which `loadAsync` reads when a run
+  // compares it: an artboard a dry run skips by its fingerprint is never read. A person's own frame may hold a set, and
+  // sets are read whole, as instances are resolved in them.
+  const stamped = (top: FcNode): boolean => Boolean(top.pluginData?.[dataKey(NAMESPACE, STAMP_KEY)]);
+  const tops = pages.flatMap((page) => page.children ?? []).filter((top) => !shallow || top.type !== 'FRAME' || !stamped(top));
   await readDown(control, pin, [{ children: tops } as FcNode]);
   return { pages, current: list.find((page) => page.current)?.id };
 }
@@ -987,7 +991,18 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
     changed = false;
   };
   const copiedCollections = async () => ((await fresh()).copies?.collections ?? []).map(({ name }) => name);
-  return { figma, write, flush, loadScene, flushScene, copiedCollections };
+  const enabledLibraries = async (): Promise<EnabledLibrary[]> => {
+    const [list] = (await inFile(control, pin, 'Read', [{ command: 'library.list', params: { assets: true } }])) as [
+      { libraries: FcLibrary[] },
+    ];
+    return list.libraries.map((library) => ({
+      name: library.name,
+      id: library.id,
+      variables: Object.keys(lockedFrom(library, 'command line').variables),
+      ...(library.error !== undefined ? { unread: library.error } : {}),
+    }));
+  };
+  return { figma, write, flush, loadScene, flushScene, copiedCollections, enabledLibraries };
 }
 
 /** A bridge to one pinned file: the plugin's handlers, run here, reading and writing that file. */
@@ -1047,6 +1062,7 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
     writeComponentsWith(writer);
     pinLibraryModes(true);
     collectionsTaken(target.copiedCollections);
+    readLibrariesWith(target.enabledLibraries);
     nameFaceByWeight(true);
     withoutPaintOpacity('FigCraft');
     setState({ conversionMap });
@@ -1110,6 +1126,7 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
         pinLibraryModes(false);
         nameFaceByWeight(false);
         collectionsTaken(undefined);
+        readLibrariesWith(undefined);
         withoutPaintOpacity(undefined);
         setState({ conversionMap: defaultTokenTypeMap });
         delete global.figma;

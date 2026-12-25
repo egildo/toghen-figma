@@ -1,7 +1,7 @@
 /**
- * What happens once per run, around the component and artboard steps: strays, and with `--prune` the sets and artboards
- * no file declares, are found before anything is written; at the end they are removed and each page's sets and
- * artboards are stacked again.
+ * What happens once per run, around the component and artboard steps: strays, and the sets and artboards no file
+ * declares, are found before anything is written; at the end the strays and, with `--prune`, those sets and artboards are
+ * removed, and each page's sets and artboards are stacked again.
  *
  * A run is one `components` or `sync` command, or one template run from the plugin's screen. Its steps arrive one file
  * at a time, so what the run has made or changed is kept here until `finishRun` (`specs.md`, *Strays, the board, and
@@ -9,6 +9,7 @@
  */
 
 import { describeStack, restack, type TopLevel } from '../../shared/components/stack.js';
+import { flatMap } from '../utils/lists.js';
 import { findInEveryPage } from '../utils/pageRoots.js';
 import { copiesFinder, keepsNoStamp, outermost, sortNodes, stampedAs, stampOn, strip, updateStamp, type Sorted } from './stamp.js';
 
@@ -102,7 +103,7 @@ export function notePruning(declared: Declared): void {
 }
 
 /** Toghen's sets and artboard frames on every page that no file declares, loading each page first. A copy is not one. */
-export async function findOrphans(declared: Declared): Promise<Orphan[]> {
+async function undeclared(declared: Declared): Promise<Array<Pick<Orphan, 'kind' | 'name' | 'node'>>> {
   for (const page of figma.root.children) await page.loadAsync();
   const sets = (await sortNodes(findInEveryPage({ types: ['COMPONENT_SET'], sharedPluginData: stampedAs('component') }).filter(isStamped)))
     .ours as ComponentSetNode[];
@@ -112,12 +113,17 @@ export async function findOrphans(declared: Declared): Promise<Orphan[]> {
     const is = stampOn(node)?.is;
     return (node.type === 'COMPONENT_SET' ? is?.component : is?.artboard) ?? node.name;
   };
-  const orphans = [
+  return [
     ...sets.filter((node) => !declared.components.has(nameOf(node))).map((node) => ({ kind: 'set' as const, name: nameOf(node), node })),
     ...frames
       .filter((node) => !declared.artboards.has(nameOf(node)))
       .map((node) => ({ kind: 'artboard' as const, name: nameOf(node), node })),
   ];
+}
+
+/** What no file declares, with its page and the person's copies of it: what `--prune` lists and removes. */
+export async function findOrphans(declared: Declared): Promise<Orphan[]> {
+  const orphans = await undeclared(declared);
   const copiesOf = orphans.length > 0 ? copiesFinder() : undefined;
   return orphans.map((orphan) => ({ ...orphan, id: orphan.node.id, page: pageOf(orphan.node), copies: copiesOf!(orphan.node) }));
 }
@@ -127,6 +133,26 @@ const orphanCopies = (orphan: Orphan): string => (orphan.copies.length > 0 ? `; 
 /** Always breaking, as a stray: a set's instances may be in other files that use this one as a library. */
 export const orphanLine = (orphan: Orphan): string =>
   `the ${orphan.kind} "${orphan.name}" (${orphan.id}) on page "${orphan.page.name}" has no source: no file in the run declares ${orphan.kind === 'set' ? 'component' : 'artboard'} "${orphan.name}"; it is removed with --allow-breaking${orphanCopies(orphan)}.`;
+
+/** How many names the note gives before it counts the rest. */
+const NAMED = 10;
+
+/** What a run without `--prune` says of the same sets and artboards: true of a run on some of the files too. */
+export async function undeclaredNote(declared: Declared): Promise<string | undefined> {
+  const found = await undeclared(declared);
+  if (found.length === 0) return undefined;
+  const counts = flatMap(['set', 'artboard'] as const, (kind) => {
+    const count = found.filter((one) => one.kind === kind).length;
+    return count === 0 ? [] : [`${count} ${kind}${count === 1 ? '' : 's'}`];
+  });
+  const names = found.slice(0, NAMED).map(({ name }) => `"${name}"`);
+  const more = found.length > NAMED ? ` and ${found.length - NAMED} more` : '';
+  const [are, them] = found.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  return (
+    `${counts.join(' and ')} ${are} declared by no file of this run: ${names.join(', ')}${more}; ` +
+    `if these files are the whole system, --prune lists ${them}, and with --allow-breaking removes ${them}.`
+  );
+}
 
 // ---------------------------------------------------------------------------
 // the end of a run

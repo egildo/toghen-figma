@@ -11,7 +11,7 @@
  * write, a dry run included.
  */
 
-import { bare, constrained, keyName, placed, renameAxis, slotKey } from '../shared/components/diff.js';
+import { bare, constrained, keyName, parseCombination, placed, renameAxis, slotKey } from '../shared/components/diff.js';
 import { FIELDS } from '../shared/components/fields.js';
 import type {
   ComponentRef,
@@ -276,6 +276,45 @@ function unsettled(
         `it fills the ${size} of "${parent.address}", which hugs it, and FigCraft fixes one of the two, ${changed}; give "${parent.address}" a ${size} in place of HUG, or "${layer.address}" in place of FILL`,
       ]);
   }
+
+  // A limit that is a variable, beside a size that is not: FigCraft keeps the limit, to two decimals, where a layout holds
+  // the layer: its own, or the one it stands in, where a hidden layer settles on the second run. An instance's layout, and
+  // that of a slot it fills, are those of the variant it shows. A size that is a variable settles, whatever its limit
+  // (measured 25 December 2026, 0.20.0).
+  const laidOut = (of?: Layer, slot?: string): boolean => {
+    let mode = of && (said(of, 'layoutMode') as string | undefined);
+    if (of?.kind === 'INSTANCE')
+      try {
+        const usual = componentOf({ resolved, spec: { properties } }, of);
+        const set = (of.fields.set as SetField | undefined) ?? {};
+        const name = (parseCombination(usual.name) ?? []).map(([axis, value]) => `${axis}=${set[axis]?.value ?? value}`).join(', ');
+        const variants = usual.parent?.type === 'COMPONENT_SET' ? (usual.parent.children as ComponentNode[]) : [];
+        const main = variants.find((variant) => variant.name === name) ?? usual;
+        mode = (slot === undefined ? main : slotNodesOf(main).find((node) => node.name === slot))?.layoutMode;
+      } catch (_notHereYet) {
+        return false;
+      }
+    return mode !== undefined && mode !== 'NONE';
+  };
+  if (laidOut(layer) || (laidOut(parent, layer.slot) && shown(layer, properties) && said(layer, 'layoutPositioning') !== 'ABSOLUTE'))
+    for (const [size, limit, side, least] of [
+      ['width', 'minWidth', 'under', 'least'],
+      ['width', 'maxWidth', 'over', 'most'],
+      ['height', 'minHeight', 'under', 'least'],
+      ['height', 'maxHeight', 'over', 'most'],
+    ] as const) {
+      const given = layer.fields[size] as Value | undefined;
+      const token = layer.fields[limit] as Value | undefined;
+      if (given?.kind !== 'literal' || token?.kind !== 'token') continue;
+      const held = resolved.numberOf(token.path);
+      if (held === undefined) continue;
+      const [written, kept] = [given.value as number, held].map((value) => Math.round(value * 100) / 100);
+      if (side === 'under' ? written >= kept : written <= kept) continue;
+      out.push([
+        size,
+        `${size} is ${given.value}, ${side} its ${limit} {${token.path}}, which is ${held}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${least} ${kept}, or drop one of the two`,
+      ]);
+    }
 
   if (layer.fields.maxLines && layer.fields.maxHeight && said(layer, 'maxHeight') !== null)
     out.push(['maxLines', `it has maxLines and maxHeight, and FigCraft keeps one of the two, ${changed}; drop one`]);
@@ -769,7 +808,7 @@ function componentNamed(build: Build, name: string): string | undefined {
 }
 
 /** The component an instance layer shows: as the file names it, or a swap property's default. */
-function componentOf(build: Build, layer: Layer): ComponentNode {
+function componentOf(build: { resolved: Resolved; spec: { properties: readonly Property[] } }, layer: Layer): ComponentNode {
   const value = layer.fields.component as Value | undefined;
   if (value?.kind === 'plain' && typeof value.value === 'string') return build.resolved.component({ name: value.value });
   if (value?.kind === 'property') {
