@@ -103,7 +103,7 @@ export interface ScopeComparison {
   state: 'same' | 'write' | 'drift';
 }
 
-/** One Figma variable of a token: its single home, or one link of its chain. */
+/** One Figma variable of a token: its only one, or one link of its chain. */
 export interface VariableCorrespondence {
   /** The record key: the token's lookup path, or a chain link's generated lookup path. */
   key: string;
@@ -342,7 +342,7 @@ function compareScopes(
 }
 
 /**
- * The variable a reference or a chain's fall-through is written as an alias to,
+ * The variable a reference, or a link to the next one of its chain, is written as an alias to,
  * or why it cannot be.
  *
  * The target is linked by `linkVariable`, the same call that decides the
@@ -371,7 +371,7 @@ function aliasTarget(
   if (cell.kind === 'link') {
     // The next link of the same token: the same variable type by construction.
     target = args.sum.variableByKey.get(cell.to);
-    if (!target) return { warning: `"${owner}" falls through to "${cell.to}", which is not in the plan.` };
+    if (!target) return { warning: `"${owner}" refers to "${cell.to}", the next link of its chain, which is not in the plan.` };
   } else {
     if (targetToken?.routing.kind !== 'variable') return refused('which does not become a variable');
     if (targetToken.routing.variableType !== variableType) {

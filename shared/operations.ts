@@ -156,7 +156,6 @@ export type Operation =
    */
   | { kind: 'STAMP'; target: 'variable' | 'style'; id: string; path: string }
   | { kind: 'BIND_VARIABLE'; nodeId: string; property: string; variableId: string }
-  | { kind: 'UNBIND_VARIABLE'; nodeId: string; property: string }
   /**
    * Apply: one token on one field (a name of the field table) of one layer, written through the field writer. No stamp
    * is written. `variableId` is the token's variable where the field binds it. `value` and `context` are set when the

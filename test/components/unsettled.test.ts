@@ -18,6 +18,17 @@ const resolved = {
   textValue: (_field: string, path: string) =>
     path === 'space.md' ? undefined : { value: { unit: 'PERCENT', value: path === 'odd' ? 133.33333 : 1.1 * 100 }, context: 'rest' },
   valueOf: (path: string) => ({ value: path === 'odd' ? 10.125 : 10, context: 'rest' }),
+  numberOf: (path: string) => (path === 'odd' ? 10.125 : 10),
+  component: ({ name }: { name: string }) => {
+    const make = (layoutMode: string, variant = name) => ({
+      name: variant,
+      layoutMode,
+      children: [{ type: 'SLOT', name: 'Body', layoutMode, children: [] }],
+    });
+    if (name !== 'Set') return make(name === 'Row' ? 'HORIZONTAL' : 'NONE');
+    const children = [make('HORIZONTAL', 'Kind=laid, Size=s'), make('NONE', 'Kind=flat, Size=s')];
+    return { ...children[0], parent: { type: 'COMPONENT_SET', children } };
+  },
 } as unknown as Resolved;
 
 const refusedIn = (text: string): string[] => {
@@ -130,6 +141,56 @@ describe('what FigCraft never settles on', () => {
       ]);
     assert.deepEqual(inBox('TEXT A characters="Go" maxLines=(literal)2 maxHeight=#null minHeight=(literal)4'), []);
     assert.deepEqual(inBox('TEXT A characters="Go" maxHeight=(literal)50'), []);
+  });
+
+  it('a size outside a limit that is a token, read at its default, where a layout holds the limit', () => {
+    const limited = (fields: string, box = 'layoutMode=HORIZONTAL', kind = 'FRAME'): string[] => inBox(`${kind} A ${fields}`, box);
+    const line = (size: string, given: number, side: string, limit: string, path: string, value: number, write = value): string[] => [
+      `"Card" A: ${size} is ${given}, ${side} its ${limit} {${path}}, which is ${value}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${side === 'under' ? 'least' : 'most'} ${write}, or drop one of the two (line 3)`,
+    ];
+    assert.deepEqual(limited('width=(literal)9 minWidth="{even}"'), line('width', 9, 'under', 'minWidth', 'even', 10));
+    assert.deepEqual(limited('width=(literal)11 maxWidth="{odd}"'), line('width', 11, 'over', 'maxWidth', 'odd', 10.125, 10.13));
+    // FigCraft keeps the limit to two decimals too.
+    assert.deepEqual(limited('width=(literal)10.13 maxWidth="{odd}"'), []);
+    assert.deepEqual(limited('width=(literal)10.12 minWidth="{odd}"'), line('width', 10.12, 'under', 'minWidth', 'odd', 10.125, 10.13));
+    assert.deepEqual(limited('height=(literal)9 minHeight="{even}"'), line('height', 9, 'under', 'minHeight', 'even', 10));
+    assert.deepEqual(
+      limited('height=(literal)11 maxHeight="{even}"', 'layoutMode=VERTICAL'),
+      line('height', 11, 'over', 'maxHeight', 'even', 10),
+    );
+    // Its own layout holds it too.
+    assert.equal(limited('layoutMode=VERTICAL width=(literal)9 minWidth="{even}"', '').length, 1);
+    assert.equal(refused('FRAME Card layoutMode=VERTICAL width=(literal)9 minWidth="{even}"').length, 1);
+    assert.equal(limited('width=(literal)9 minWidth="{even}"', undefined, 'LINE').length, 1);
+    // Its own layout holds it hidden or out of the flow as well, an instance's being its component's.
+    assert.equal(limited('layoutMode=VERTICAL width=(literal)9 minWidth="{even}" visible=#false').length, 1);
+    assert.equal(limited('layoutMode=VERTICAL width=(literal)9 minWidth="{even}" layoutPositioning=ABSOLUTE').length, 1);
+    assert.equal(limited('component=Row width=(literal)9 minWidth="{even}"', '', 'INSTANCE').length, 1);
+    assert.deepEqual(limited('component=Icon width=(literal)9 minWidth="{even}"', '', 'INSTANCE'), []);
+    // Of a set, the variant the instance shows.
+    assert.equal(limited('component=Set width=(literal)9 minWidth="{even}"', '', 'INSTANCE').length, 1);
+    assert.deepEqual(limited('component=Set width=(literal)9 minWidth="{even}" { set Kind=flat; }', '', 'INSTANCE'), []);
+
+    for (const fine of [
+      'width=(literal)10 minWidth="{even}" maxWidth="{even}"',
+      // A size that is a token settles, whatever the limit is.
+      'width="{even}" minWidth=(literal)30',
+      'width="{even}" minWidth="{odd}"',
+      'width=(literal)9 minWidth="{even}" layoutPositioning=ABSOLUTE',
+      // Hidden, it settles on the second run.
+      'width=(literal)9 minWidth="{even}" visible=#false',
+    ])
+      assert.deepEqual(limited(fine), [], fine);
+    // With no layout on the layer or around it, FigCraft holds the size as written.
+    assert.deepEqual(limited('width=(literal)9 minWidth="{even}"', ''), []);
+
+    // What fills an instance's slot is held by the slot's layout, which its component says.
+    const inSlot = (component: string): string[] =>
+      refusedIn(
+        `artboard Board\nFRAME Board layoutMode=VERTICAL {\n    INSTANCE I component=${component} {\n        slot Body {\n            FRAME A width=(literal)9 minWidth="{even}"\n        }\n    }\n}\n`,
+      );
+    assert.equal(inSlot('Row').length, 1);
+    assert.deepEqual(inSlot('Icon'), []);
   });
 
   it('says it once for a layer several members share, and in an artboard, inside an instance’s slot', () => {

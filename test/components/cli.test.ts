@@ -66,6 +66,22 @@ describe('toghen-figma: its arguments', () => {
       assert.match(result.stderr, message);
     }
   });
+
+  it('refuses a blueprint by name, saying what it is and where it belongs', async () => {
+    for (const argv of [
+      ['check', 'r.json', 'ui/buttons.blueprint.kdl'],
+      ['members', 'r.json', 'ui/buttons.blueprint.kdl'],
+      ['components', 'ui/buttons.blueprint.kdl'],
+      ['sync', 'r.json', 'a.component.kdl', 'ui/buttons.blueprint.kdl'],
+    ]) {
+      const result = await run(argv);
+      assert.equal(result.code, 1, argv.join(' '));
+      assert.equal(
+        result.stderr.split('\n')[0],
+        "ui/buttons.blueprint.kdl is a blueprint, the component and artboard files of one page in one document, and no command reads one: the plugin's Build pane keeps it, checks it and lists what it needs; give each component and artboard as its own file",
+      );
+    }
+  });
 });
 
 describe('the command', () => {

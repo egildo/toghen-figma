@@ -202,7 +202,7 @@ Where nothing matches, the plan is one `SKIP`, `no nodes matched query`.
 ### The payload shapes
 
 ```typescript
-type ErrorCode = 'INVALID_DOCUMENT' | 'INVALID_CONVENTIONS' | 'NO_RESOLVER' | 'NO_PLAN' | 'FIGMA_API_ERROR' | 'COMPONENT_RUN_FAILED' | 'INVALID_TEMPLATE' | 'INVALID_PICK' | 'OPERATION_CANCELLED' | 'INVALID_QUERY';
+type ErrorCode = 'INVALID_DOCUMENT' | 'INVALID_CONVENTIONS' | 'NO_RESOLVER' | 'NO_PLAN' | 'FIGMA_API_ERROR' | 'COMPONENT_RUN_FAILED' | 'INVALID_TEMPLATE' | 'INVALID_PICK' | 'INVALID_QUERY';
 
 interface ErrorPayload { message: string; code: ErrorCode; commandType: string; problems?: string[] }
 
@@ -245,7 +245,6 @@ What each `ErrorCode` says:
 | `INVALID_TEMPLATE` | a file cannot be kept, no template of that name is kept, or a blueprint was asked to build | `KEEP_TEMPLATE`, `PLAN_BUILD`, `EXECUTE_BUILD`, `LOOK_UP_NEEDS` |
 | `INVALID_PICK` | the selected layer has nothing to pick, or the entry to write is not in the lock's shape | `LOCK_PICK`, `LOCK_WRITE` |
 | `INVALID_QUERY` | Apply was given no token or group it can write, or a field that does not go with it | `PLAN_APPLY` |
-| `OPERATION_CANCELLED` | declared, and sent by nothing: a cancelled run ends in its `OperationSummary`, with `cancelled` counted | none |
 
 #### The audit's answer
 
@@ -832,12 +831,19 @@ The names are held against the sum the variable sync makes, built once after eve
 |---|---|
 | a part folded into its rest's variable, which has no variable of its own | `token {chip.solid.hover.ink} is the "hover" part of "chip.solid.ink", which is one variable with a mode per "interaction": name {chip.solid.ink}; the member pins the mode (a tokens= axis, or modes interaction=hover)` |
 | its variable is of another type than the field binds: a duration in FigCraft too, where its variable is a number | `token {motion.quick} is a TIMING variable, but a dimension or opacity needs a FLOAT one` |
+| its type is none the field takes: a shadow on `fills`, a colour on `effects`, a dimension on `textStyle`, `dashPattern` or `maxLines` | `token {elevation.low} is a shadow, and "fills" takes a color or a gradient` |
+| on `dashPattern`, a stroke style that is a keyword | `token {edge.dashed} is "dashed", and "dashPattern" takes lengths` |
+| on `opacity`, it is not an opacity | `token {scale.half} is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it` |
+| on another field, it is an opacity | `token {fade.half} is an opacity, bound to width` |
+| it has no value at the defaults, on a field that takes a style or the token's value | `token {glow} has no value in roomy, which the file is built from` |
 | the sync skips it | `token {s.a.b} is skipped by the sync: …`, with the sync's reason |
 | a gradient, a shadow or a style Figma cannot take, such as one that holds `currentColor` | `… is skipped by the sync: "Kit.lift" cannot be built in default: it holds currentColor, which Figma cannot hold.` |
 
 **What the sync skips** has nothing to bind. A token whose value or type no variable holds (`currentColor` with no `figma.value`, a colour computed from it, a number written as text, a token with no value in some context, a `strokeStyle`) has no variable. The second of two tokens with one name in Figma has none of its own, nor a style, and the name would find the other's.
 
 **What passes.** A part a modifier varies keeps its own variable. A token the sync skips passes where the run reads it at the design system's defaults and needs no variable or style of it, whatever its type is in another context: a gradient on `fills` or `strokes`, a shadow on `effects`, a line height or a letter spacing written as its value, a field Figma cannot bind.
+
+A token is held against every field a file writes it on, by the types of the field table. A run holds it against the same ones, so what `check` passes, no run refuses for its type.
 
 What only Figma knows, such as a variable that is ambiguous between collections, stays the dry run's.
 
@@ -916,6 +922,7 @@ It is said on one line of standard error, followed by the whole usage text, exit
 | an option with no value, or whose value begins with `--` | `--name needs a value` |
 | no entry | `no entry given: a resolver document or token files (.json)` |
 | an entry given to `components` | `components takes the design system with --resolver; <entry> is not a component file` |
+| a blueprint, given to any command that reads files | `<file> is a blueprint, the component and artboard files of one page in one document, and no command reads one: the plugin's Build pane keeps it, checks it and lists what it needs; give each component and artboard as its own file` |
 | no component file | `no component file given`; for `sync`, `no component file given; variables syncs the tokens alone` |
 | anything but `.json` files given to `variables`; a single dash too, `-x`, is read as a file | `variables takes the entry and nothing else; sync runs component files too` |
 | `--input` with no artboard file | `--input is read only when an artboard file (<name>.artboard.kdl) is among the files; none is` |
@@ -1032,7 +1039,7 @@ Each operation is `translate(op, held?)` in `cli/figcraftFile.ts`, run as one `c
 | `UPDATE_STYLE` | `style.bind {style, field}` for each field FigCraft lists as bound, `style.update {style, value}`, then the bindings |
 | `RENAME_STYLE` · `DELETE_STYLE` | `style.update {style, name}` · `style.delete {style}` |
 | `STAMP` | none: the stamp goes into the record |
-| `BIND_VARIABLE` · `UNBIND_VARIABLE` · `APPLY_TOKEN` | refused: `Binding layers is not built for FigCraft yet; the FigCraft target syncs variables and styles.` |
+| `BIND_VARIABLE` · `APPLY_TOKEN` | refused: `Binding layers is not built for FigCraft yet; the FigCraft target syncs variables and styles.` |
 
 The values, as FigCraft takes them:
 
@@ -1119,6 +1126,7 @@ Before the plan is reported or written, `refuses` lists what the writer does not
 | `rotation=-180` | `rotation is -180, which FigCraft keeps as 180, so every run would write it again; write rotation=180` |
 | a turned layer (no multiple of 180) the file shows, that fills one axis, with a `(literal)` size on the other | `it is turned, has layoutSizingHorizontal=FILL and gives its height, which FigCraft changes as the layer fills, so every run would write it again; give it a width in place of FILL, or drop the height or the rotation` |
 | a layer that fills the axis its frame hugs, along the flow or in a grid | `it fills the width of "<frame>", which hugs it, and FigCraft fixes one of the two, so every run would find it changed; give "<frame>" a width in place of HUG, or "<address>" in place of FILL` |
+| a `(literal)` `width` or `height` outside its `minWidth`, `maxWidth`, `minHeight` or `maxHeight`, that limit a token, read at its default and to two decimals, as FigCraft keeps it, on a layer a layout holds: its own, or the one it stands in, an instance's slot included, where the file shows it and does not place it by hand | `width is 30, under its minWidth {space.lg}, which is 40, and FigCraft keeps the limit, so every run would write it again; write a width of at least 40, or drop one of the two` |
 | `maxLines` beside `maxHeight` | `it has maxLines and maxHeight, and FigCraft keeps one of the two, so every run would find it changed; drop one` |
 
 #### What each step sends
@@ -1284,7 +1292,7 @@ Operations are the atomic units of work. `runOperations` (`main/engines/batchRun
 
 A plan writes the **sum**: a base collection named after the document with one mode, `default`, and one collection per modifier with a mode per context Figma gets, the default first. The rules:
 
-- **Home.** Each token's home comes from lib's `contextsOf`. A token that two or more modifiers define is a chain of aliases (each variable points at the next), whose earlier links are variables named `<path>--<modifier>`.
+- **Collection.** Which collection a token's variable goes in comes from lib's `contextsOf`. A token that two or more modifiers define is a chain of aliases (each variable points at the next), whose earlier links are variables named `<path>--<modifier>`.
 - **Not written.** The plan reports a hole and a `$type` that varies as warnings and writes neither. So it does a reference to a token with no value in a context, which only a token inherited through `$extends` can be: `"ds.small.glow" refers to "ds.button.glow", which has no value at the defaults, and a hole is not filled or guessed, so it is not written.` A context that changes only part of a composite is lib's refusal: one `WARNING` with `stops: true`.
 - **References written as values.** Where a reference cannot be an alias, its `WARNING` ends with the contexts, other than those the cell is for, where the value is wrong: `The document gives it another value in theme=dim.`, `Its value cannot be computed in theme=dark.`, or both. Two contexts that only together make it wrong are joined by ` with `: `theme=dark with density=compact`. It ends without them where the value is right everywhere.
 - **Symbolic ids** are `$col:<collection>`, `$mode:<collection>/<mode>` and `$var:<collection>/<name>`.
@@ -1331,7 +1339,7 @@ A reason is one of four: a part token carries the axis together with another fol
 
 #### Computed values
 
-A value made from other tokens, not one whole reference, is a value cell (`computed: true` on the `SumCell`): the context of its own collection's mode, every other modifier at its default. One that no modifier defines, and that the contexts of exactly one modifier change, has its home in that modifier's collection, with a cell for each context.
+A value made from other tokens, not one whole reference, is a value cell (`computed: true` on the `SumCell`): the context of its own collection's mode, every other modifier at its default. One that no modifier defines, and that the contexts of exactly one modifier change, goes in that modifier's collection, with a cell for each context.
 
 Where another modifier's context gives it another value and the variable has no cell of its own for it, the sum carries one `WARNING` for the token: `"ds.bg.mixed" is computed from "ds.bg.base", which has another value in theme=night, theme=dusk. The variable keeps the value computed at the defaults there; to give it its own, write "bg.mixed" again in the tokens of each such context.`
 
@@ -1441,7 +1449,6 @@ Never one that another token of the plan takes, by the name a person gave it: it
 | Operation | Description |
 |---|---|
 | `BIND_VARIABLE` | Bind a variable to a node property (scalar or paint). A property that is a `field` binding of the field table is bound through the field writer; `fills[0].color` and `strokes[0].color` bind the first paint |
-| `UNBIND_VARIABLE` | Remove a variable binding from a node property. No plan makes one today; the executor carries it out if given one |
 | `APPLY_TOKEN` | Apply: write one token on one field of one layer, through the field writer. No stamp |
 
 #### Apply a token to layers
@@ -1689,10 +1696,11 @@ If a node has no variants, `{variant}` resolves to an empty string.
 - The text must be JSON, and its root value an array
 - Every item must be an object
 - `id`, `pattern`, `property`, `variableType` must be non-empty strings
-- `nodeTypes` must be an array of strings; an empty array and empty strings are accepted
+- `nodeTypes` must be an array of names of Figma layer types, as the Plugin API spells them (`FRAME`, `COMPONENT_SET`, `TEXT`); an empty array is accepted, and applies to no layer
+- `variableType` must be one of the six in the table above
 - Violation → an `ERROR` response with code `INVALID_CONVENTIONS`, whose `commandType` is `LOAD_CONVENTIONS`
 
-The names themselves are not checked. A `nodeTypes` entry Figma has no layer of matches no layer. A `variableType` that is not in the table above matches no variable, so the audit reports `missing_variable` and a scaffold plans to create a variable of that type.
+A name that is not one is refused with the names there are, since it would match nothing: `Convention "fill" has the "variableType" "color", which Figma does not have; the variable types are BOOLEAN, COLOR, EASING, FLOAT, STRING, TIMING.` For a layer: `Convention "fill" has the "nodeTypes" name "FRAMES", which no Figma layer has; the layer types are …`. A page and the document are no layers. Both lists are in `shared/conventions.ts`, and the compiler holds them against Figma's typings.
 
 ---
 
@@ -2324,7 +2332,7 @@ Every name is looked up and none falls back: a name that matches nothing stops t
 | `modes Scale=small` | the local collection named `Scale`, and its mode named `small`; or the collection a declared library holds (`RunOptions.libraries`, `--use`), found through the lock as the one whose variables' ids begin `Scale/`. A name found in both, or in two libraries, stops the build. A library's collection is pinned in FigCraft only, which checks the mode name itself; Figma refuses it until measured (the messages are under *The lock*) |
 | `options.page` | the page of that name |
 
-**A token's purpose must match the field.** `opacity` bound to a token that is not an opacity stops the build (`token ds.button.alpha in member "…" is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it`), and so does an opacity bound to another field (`… is an opacity, bound to width`).
+**A token's purpose must match the field.** `opacity` bound to a token that is not an opacity stops the build, and `check` refuses it (`token ds.button.alpha in member "…" is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it`), and so does an opacity bound to another field (`… is an opacity, bound to width`).
 
 A field outside the token's scopes still binds, and the report's `left` lines note it: `ds.surface.edge is bound to fills but is offered to STROKE_COLOR only; declare figma.scopes to widen it.`
 

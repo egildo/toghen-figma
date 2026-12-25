@@ -36,7 +36,6 @@ export type ErrorCode =
   | 'COMPONENT_RUN_FAILED'
   | 'INVALID_TEMPLATE'
   | 'INVALID_PICK'
-  | 'OPERATION_CANCELLED'
   /** Apply's query names nothing it can write: no token or group, or a field for a group. */
   | 'INVALID_QUERY';
 

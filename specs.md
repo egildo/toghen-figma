@@ -114,7 +114,7 @@ The map of the code. `main/` runs in Figma's sandbox, `ui/` in the plugin's wind
 
 | File | What it holds |
 |---|---|
-| `main/utils/sum.ts` · `standing.ts` · `resolverModes.ts` | A token's home per modifier and its chain of aliases; what an existing collection is; a collection's modes from the document |
+| `main/utils/sum.ts` · `standing.ts` · `resolverModes.ts` | The collection a token's variable goes in, by modifier, and its chain of aliases; what an existing collection is; a collection's modes from the document |
 | `main/utils/folds.ts` · `moves.ts` | Parts folded into modes; the variables a token leaves behind when it changes collection |
 | `main/utils/correspondence.ts` | Where a token stands: the one comparison, read by the sync engine and the Tokens pane |
 | `main/utils/designSource.ts` | Answers a component file's `(modifier)` axes and `tokens=` from the resolver document |
@@ -208,7 +208,7 @@ The rest of `main/utils/` is small helpers.
 Plans variable synchronization by comparing resolved token data against existing Figma collections, modes, and variables.
 
 **Responsibilities:**
-- Build the **sum** of the document's contexts (see *Variables per modifier: the sum*): a base collection, one collection per modifier, each token's home from lib's `contextsOf`, a chain of aliases (variables that each point at the next) for a token two modifiers define (`main/utils/sum.ts`)
+- Build the **sum** of the document's contexts (see *Variables per modifier: the sum*): a base collection, one collection per modifier, the collection of each token's variable from lib's `contextsOf`, a chain of aliases (variables that each point at the next) for a token two modifiers define (`main/utils/sum.ts`)
 - Tell an existing collection's standing: the sum's own, an earlier sync's product layout, or foreign (`main/utils/standing.ts`)
 - Plan operations: `CREATE_COLLECTION`, `ADD_MODE`, `CREATE_VARIABLE`, `SET_VARIABLE_VALUE`, `RENAME_VARIABLE`, `SET_CODE_SYNTAX`, and `DELETE_MODE` behind `allowBreaking`, with a `BREAKING` row for what it would lose
 - Count the variables no token has any more; with `prune`, list them, or plan their removal alone (`DELETE_VARIABLE`)
@@ -318,7 +318,7 @@ A handler is the entry point of one or more messages. What each message carries 
 The plugin depends on `@toghen/lib` for:
 
 - **`Resolver`**: construction, `load()` for everything loaded (a resolver document, one token file or several, an overrides map; the plugin's `read` is a lookup among the picked files, the command line's reads the disk), `getModifiers()` (the modifiers in the order the document declares them, which is the order of the Figma collections), `getModeName()`
-- **The per-modifier queries**: `contextsOf()` for a token's home and its chain (a step that only carries the base says so), `dependsOn()` for the modifiers that can change a token's value, by which the plan finds where a value written in Figma is not the document's, `valueAt()` for a value in a cell; `resolveContextsToDesignSystem()` for the sum
+- **The per-modifier queries**: `contextsOf()` for the collection a token's variable goes in and its chain (a step that only carries the base says so), `dependsOn()` for the modifiers that can change a token's value, by which the plan finds where a value written in Figma is not the document's, `valueAt()` for a value in a cell; `resolveContextsToDesignSystem()` for the sum
 - **`DesignSystem` / `DesignToken`**: token access and resolution; `referencePath()` for a variable's name, and wherever a lookup path loses its collection segment
 - **`Collection`**: `getDefaultMode()` for the default mode (never the first of `getModes()`), `getNodeKind()` for whether a name a component file writes is a token
 - **`referencesOf()`**: what a token refers to, so a reference can be written as an alias, and a composite's member as a binding; the reference grammar (`holdsReference()`, `referenceTarget()`, `parseReferencePath()`, `referencesIn()`) for a raw value and a component file, including the references whose segments a file takes from an axis (`{hue.(input)hue.soft}`)
@@ -512,7 +512,7 @@ model lib's per-modifier queries were built for: `contextsOf`, `dependsOn` and
    default context first (Figma's default mode is `modes[0]`, fixed at creation:
    the existing trap). The mode cap applies per modifier. A component's member can pin a modifier's mode, through an axis that takes its values from the modifier, and its folded part axes pin theirs (see *Parts*).
 
-**One home per token.** Lib's `contextsOf(path)` gives a token's links (the
+**Where a token's variable goes.** Lib's `contextsOf(path)` gives a token's links (the
 modifiers whose contexts define it, in resolution order), their steps and its
 base.
 
@@ -615,7 +615,7 @@ Run in a real file: [measured behaviour §11](.reference/figma/measured_behaviou
 
 - **No collection prefix.** A variable's name is its token path without the
   collection segment, `/` between groups: `button/backgroundColor` in the
-  collection that is its home. A text or effect style is named the same way. Nothing stored has to migrate: the sum writes new collections and never rewrites old ones. `tokenPathToVariableName()` stays the one function that spells it,
+  collection it belongs to. A text or effect style is named the same way. Nothing stored has to migrate: the sum writes new collections and never rewrites old ones. `tokenPathToVariableName()` stays the one function that spells it,
   so component files follow.
 - **Keys keep their spelling.** `button/backgroundColor`, as the token is
   written, is what a designer reads in the variables panel.
@@ -729,7 +729,7 @@ The type never makes a token an opacity. A bare `number` is written as it is, so
 - *A literal stays literal.* A component file's `opacity=(literal)0.8` is set on the layer as `0.8`: a layer's own `opacity` is 0 to 1. Only a variable holds a percentage.
 - `pnpm expectations` prints an opacity as Figma will hold it, and each variable's scopes, for the sample document (*Build & Test Workflow*).
 
-**Component files check what they bind.** Usage is a check, not a source: a variable's purpose never depends on which component files are synced. The check reads the token's purpose by 1 to 4, not the scopes Figma holds, which a designer may have changed. In `main/components/resolve.ts`, where a binding's variable type is already checked:
+**Component files check what they bind.** Usage is a check, not a source: a variable's purpose never depends on which component files are synced. The check reads the token's purpose by 1 to 4, not the scopes Figma holds, which a designer may have changed. In `main/components/resolve.ts`, where a binding's variable type is already checked, for a run, and with no plugin by `toghen-figma check`, through one function (`misuse`), so the two never disagree:
 
 - *A unit mismatch stops the component.* Binding `opacity` to a token that is not an opacity, or binding an opacity to any other field, is a problem like a missing variable: `token ds.button.alpha in member "…" is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it` and `token ds.button.opacity … is an opacity, bound to width`.
 - *A scope mismatch is a note.* A variable bound to a field outside its scopes still draws: Figma's typings say scopes "only limit the variables that are shown in pickers", and the Plugin API binds in any scope. The run report's notes name the token and the field, once per token and field: `ds.surface.edge is bound to fills but is offered to STROKE_COLOR only; declare figma.scopes to widen it.`
@@ -1188,7 +1188,7 @@ So a design system uses Toghen in Figma one way, whatever brings the files, and 
 ### What it depends on
 
 - **`@figma/plugin-typings` 1.139.0 or later.** An older version, such as 1.123.0, declares no `SlotNode`, no `createSlot()` and no `SLOT` property type.
-- **Where an overridden token lives.** One home, settled in variable sync (*Variables per modifier: the sum*): the modifier's collection, the default context as its default mode, a chain's head in its last link's collection.
+- **Where an overridden token lives.** In one collection, settled in variable sync (*Variables per modifier: the sum*): the modifier's collection, the default context as its default mode, a chain's head in its last link's collection.
 
 ### Artboard files
 
@@ -1302,7 +1302,7 @@ A part that refers to its rest takes the rest's cell; a part that refers to a si
 }
 ```
 
-Folded, `chip.hover.background` becomes the `hover` mode of the variable `ui/chip/background`, and its reference points at that same variable. The plan wrote the mode as an alias of the variable to itself. With two folded axes it wrote a loop instead: the head's `rest` falls through to the earlier axis's link, whose `hover` aliased the head. Figma refuses both, the write fails, and the mode keeps the white Figma gives a new colour variable. (The twenty white values that opened *A recorded hash belongs to one variable* were this, not the record; that round's rulings stand on their own.)
+Folded, `chip.hover.background` becomes the `hover` mode of the variable `ui/chip/background`, and its reference points at that same variable. The plan wrote the mode as an alias of the variable to itself. With two folded axes it wrote a loop instead: the head's `rest` pointed at the earlier axis's link, whose `hover` aliased the head. Figma refuses both, the write fails, and the mode keeps the white Figma gives a new colour variable. (The twenty white values that opened *A recorded hash belongs to one variable* were this, not the record; that round's rulings stand on their own.)
 
 **1. A part that refers to its rest falls back to the rest.** A part token whose whole value is a reference to the rest token it folds into gives no cell of its own. The mode takes what it would take if the part token did not exist: the link below when the chain has one, otherwise the rest's own cell, an alias when the rest is a reference and a value when it is not. In the example, `hover` becomes an alias to `ui/brand`. The part token needs no variable, so it is dropped as any folded part is.
 
@@ -1548,7 +1548,8 @@ cannot share a name in the list, since a row is found by its name. Nothing on th
 inputs, so an artboard body that reads them is refused there.
 
 **Not built yet:** building a blueprint as a whole (each component still builds from its own file, one at a
-time, and building a kept blueprint is refused, saying so), a blueprint from the command line, and creating the
+time, and building a kept blueprint is refused, saying so), a blueprint from the command line, which refuses one
+by name, and creating the
 page a run builds into. *Built 22 October 2026:* the Build pane holds `tokens` against what was loaded and resolves
 the needs in Figma, by the locator's dry pass (`LOOK_UP_NEEDS`, `reference.md`, *The Build pane's look*).
 

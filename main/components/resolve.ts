@@ -30,6 +30,7 @@ import { memberReferences, readToken, resolveSumModes, type MultiModeResolution 
 import { fontStack, toFigmaValue } from '../utils/figmaTokenAdapter.js';
 import { toEffectStyleProps, toFigmaLetterSpacing, toFigmaLineHeight, toPaintStyleProps } from '../utils/figmaStyleAdapter.js';
 import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@toghen/lib';
+import { defaultTokenTypeMap } from '../../shared/tokenTypeMap.js';
 import { buildSum, type Sum } from '../utils/sum.js';
 import { keyIn, loadLock } from '../utils/lockStore.js';
 import { withoutAbandoned } from '../utils/moves.js';
@@ -81,6 +82,8 @@ export interface Resolved {
   textValue(field: string, path: string): { value: LineHeight | LetterSpacing; context: string } | undefined;
   /** The families of a `fontFamily` token that is a stack of more than one, as the core gives it; its variable holds the first. */
   stack(path: string): string[] | undefined;
+  /** What a token bound to a number's field is at the declared defaults; with no design system loaded, or where the overrides map names another, what its variable holds in its collection's default mode. */
+  numberOf(path: string): number | undefined;
   /** What a `string` or `boolean` variable holds in its collection's default mode: what a layer wired to a property whose default it is shows. */
   shows(path: string): string | boolean;
 }
@@ -125,6 +128,30 @@ export interface Wanted {
   member?: string;
   /** The member and the axis values a reference was expanded from (`{hue.(input)hue.soft}`), when it was: said beside the line. */
   via?: string;
+  /** The field it was first found on, and, where the field table does not say them, the token types it takes there. */
+  field?: string;
+  types?: readonly string[];
+}
+
+/** Why a field takes no token of this `$type`, as the field table says it; undefined where it does. */
+export function wrongType(type: string, { field = '', types = FIELDS[field]?.token?.types }: Wanted): string | undefined {
+  if (!types || types.includes(type)) return undefined;
+  return `is a ${type || 'token with no type'}, and "${field}" takes a ${types.join(' or a ')}`;
+}
+
+/**
+ * Why a field cannot bind a token for what the token is: a unit that does not fit draws wrongly (an opacity bound to a
+ * width is 1px, a plain number bound to opacity is 1%). Figma refuses a duration by its variable's type; in FigCraft,
+ * where it is a number, only the token says so.
+ */
+export function misuse(sum: Sum, path: string, field: string): string | undefined {
+  const token = sum.tokenByPath.get(`${sum.dsName}.${path}`);
+  if (token?.routing.kind !== 'variable' || !token.purpose) return undefined;
+  if (token.type === 'duration' && token.routing.variableType === 'FLOAT') return `is a duration, bound to ${field}`;
+  if (field === 'opacity' && !token.purpose.opacity)
+    return 'is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it';
+  if (field !== 'opacity' && token.purpose.opacity) return `is an opacity, bound to ${field}`;
+  return undefined;
 }
 
 const at = (wanted: Wanted): string => {
@@ -141,6 +168,7 @@ function references(layer: Layer, into: References, member?: Member): void {
     // A reference expanded from an axis says which member and which axis values made it: the same path is not the same line in every member.
     const axes = layer.fromAxes?.[field];
     const loc: Wanted = {
+      field,
       ...(at ? { loc: at } : {}),
       ...(member ? { member: member.name } : {}),
       ...(member && axes ? { via: `member "${member.name}", ${viaAxes(axes, member.combination)}` } : {}),
@@ -164,7 +192,7 @@ function references(layer: Layer, into: References, member?: Member): void {
     } else if ((spec.value === 'dimension' || spec.value === 'size') && !spec.token?.bind) {
       // A field Figma cannot bind: the token is written as its value, which the core gives.
       const scalar = value as Value;
-      if (scalar.kind === 'token' && !into.values.has(scalar.path)) into.values.set(scalar.path, { ...loc, field });
+      if (scalar.kind === 'token') addValue(into, scalar.path, loc);
     } else if (spec.value === 'dimension' || spec.value === 'size') {
       const scalar = value as Value;
       if (scalar.kind === 'token') {
@@ -173,8 +201,7 @@ function references(layer: Layer, into: References, member?: Member): void {
       }
     } else if (spec.value === 'dashes') {
       // A dash pattern Figma cannot bind: its strokeStyle token is written as its dash array, which the core gives.
-      for (const dash of value as Value[])
-        if (dash.kind === 'token' && !into.values.has(dash.path)) into.values.set(dash.path, { ...loc, field });
+      for (const dash of value as Value[]) if (dash.kind === 'token') addValue(into, dash.path, loc);
     } else if (spec.value === 'paints') {
       for (const paint of value as Value[]) {
         if (paint.kind === 'token') {
@@ -192,7 +219,7 @@ function references(layer: Layer, into: References, member?: Member): void {
         for (const [key, part] of Object.entries(grid)) {
           if (typeof part !== 'object' || part.kind !== 'token') continue;
           if (key === 'color') {
-            if (!into.values.has(part.path)) into.values.set(part.path, { ...loc, field });
+            addValue(into, part.path, { ...loc, types: ['color'] });
           } else {
             into.floats.set(part.path, into.floats.get(part.path) ?? loc);
             bind(part.path);
@@ -215,7 +242,8 @@ function references(layer: Layer, into: References, member?: Member): void {
     } else if (spec.value === 'set') {
       // An instance's property: only the built component says its type, and so the variable's (`checkInstances`).
       for (const { value: set, loc } of Object.values(value as SetField))
-        if (typeof set === 'object' && 'token' in set && !into.set.has(set.token)) into.set.set(set.token, { loc: loc ?? at });
+        if (typeof set === 'object' && 'token' in set && !into.set.has(set.token))
+          into.set.set(set.token, { loc: loc ?? at, field, types: ['string', 'boolean'] });
     }
   }
   for (const child of layer.children) references(child, into, member);
@@ -225,15 +253,11 @@ function references(layer: Layer, into: References, member?: Member): void {
 export function namedTokens(
   members: Member[],
   properties: readonly Property[] = [],
-): Pick<References, 'floats' | 'colors' | 'textStyles' | 'effectStyles' | 'effects' | 'values'> & {
-  others: Map<string, Wanted & { field?: string; type?: VariableResolvedDataType }>;
-} {
+): Omit<References, 'components' | 'modes'> & { others: Array<[path: string, where: Wanted & { type?: VariableResolvedDataType }]> } {
   const wanted = wantedOf(members, properties);
-  // The tokens of the text fields, `visible` and `characters`, of a property's default and of what an instance sets, once each.
-  // `field` is the line height or the letter spacing a token is on, which may be written as its value (`metricOf`).
-  const others = new Map<string, Wanted & { field?: string; type?: VariableResolvedDataType }>(wanted.set);
-  for (const entry of [...wanted.typed.values(), ...wanted.metrics.values()]) if (!others.has(entry.path)) others.set(entry.path, entry);
-  return { ...wanted, others };
+  // The tokens of the text fields, `visible` and `characters`, of a property's default and of what an instance sets.
+  const others = [...wanted.set, ...[...wanted.typed.values(), ...wanted.metrics.values()].map((entry) => [entry.path, entry] as const)];
+  return { ...wanted, others: others.map(([path, where]) => [path, where]) };
 }
 
 const emptyReferences = (): References => ({
@@ -257,6 +281,12 @@ function addTyped(into: References, path: string, type: VariableResolvedDataType
   if (!into.typed.has(key)) into.typed.set(key, { ...where, path, type });
 }
 
+/** A token written as its value, once per field: a field may take a type another does not. */
+function addValue(into: References, path: string, where: Wanted): void {
+  const key = `${where.field}${where.types ? ' color' : ''} ${path}`;
+  if (!into.values.has(key)) into.values.set(key, { ...where, path });
+}
+
 /** The preferred values of an `INSTANCE_SWAP` or a `SLOT`; none for any other property. */
 export const preferredOf = (property: Property): PreferredValue[] =>
   property.type === 'INSTANCE_SWAP' || property.type === 'SLOT' ? (property.preferredValues ?? []) : [];
@@ -277,8 +307,8 @@ export interface References {
   modes: Map<string, Wanted>;
   /** Each token the members bind, to each field it is bound to, and whether that layer is a text. */
   bound: Map<string, Map<string, { text: boolean; where: Wanted }>>;
-  /** Each token on a field Figma cannot bind, with the first field it is on: written as its value. */
-  values: Map<string, Wanted & { field: string }>;
+  /** Each token on a field Figma cannot bind, by field and path: written as its value. */
+  values: Map<string, Wanted & { path: string }>;
   /** Each token bound as a `STRING`, `BOOLEAN` or (a font's weight) `FLOAT` variable, by type and path. */
   typed: Map<string, Wanted & { path: string; type: VariableResolvedDataType }>;
   /** Each token on a line height or letter spacing, by field and path: bound in pixels, written as its value otherwise. */
@@ -353,12 +383,11 @@ function wantedOf(members: readonly Member[], properties: readonly Property[]): 
     for (const value of preferredOf(property)) if ('name' in value) addComponent(wanted, { name: value.name }, value.loc ?? property.loc);
     // A default that is a token binds its variable: a `boolean` one to a BOOLEAN property, a `string` one to a TEXT property.
     if ((property.type === 'BOOLEAN' || property.type === 'TEXT') && typeof property.default === 'object') {
-      addTyped(
-        wanted,
-        property.default.token,
-        property.type === 'BOOLEAN' ? 'BOOLEAN' : 'STRING',
-        property.loc ? { loc: property.loc } : {},
-      );
+      addTyped(wanted, property.default.token, property.type === 'BOOLEAN' ? 'BOOLEAN' : 'STRING', {
+        ...(property.loc ? { loc: property.loc } : {}),
+        field: 'default',
+        types: [property.type === 'BOOLEAN' ? 'boolean' : 'string'],
+      });
     }
   }
   return wanted;
@@ -625,6 +654,10 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     if (matches.length === 0 && coming.length === 1 && coming[0].type === type) {
       pending.push(`${label}: the variable sync would create "${coming[0].name}"`);
     } else if (matches.length + coming.length === 0) {
+      // A number has no fault on a dimension's field, whose variable type is its own: only a type no variable holds is said.
+      const type = core?.valueOf(path)?.type;
+      const wrong = type !== undefined && defaultTokenTypeMap[type]?.target !== 'variable' && wrongType(type, where);
+      if (wrong) return void problems.push(`${label} ${wrong}`);
       const tried =
         collections.length > 0
           ? `"${tokenPathToVariableName(path)}" in ${collections.map((c) => `"${c.name}"`).join(', ')}`
@@ -733,10 +766,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       composites.set(path, { effects, bound, written, context: core.context });
     } else if (type === undefined)
       problems.push(`token ${pathKey(path)}${at(where)} on "effects": the loaded design system has no such token`);
-    else
-      problems.push(
-        `token ${pathKey(path)}${at(where)} is a ${type}, and "effects" takes a shadow, or a dimension for a layer blur's radius`,
-      );
+    else problems.push(`token ${pathKey(path)}${at(where)} ${wrongType(type, where)}`);
   }
 
   for (const [path, where] of wanted.floats) await lookVariable(path, where, 'FLOAT', floats, 'a dimension or opacity');
@@ -785,25 +815,18 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     }
   }
 
-  // What a variable is for is held against what binds it. A unit that does not fit draws wrongly (an opacity bound to a
-  // width is 1px, a plain number bound to opacity is 1%), so it stops the component; a scope that does not fit still draws.
+  // What a variable is for is held against what binds it. A unit that does not fit stops the component (`misuse`); a
+  // scope that does not fit still draws.
   if (sum) {
     for (const [path, byField] of wanted.bound) {
       const token = sum.tokenByPath.get(`${sum.dsName}.${path}`);
-      const routing = token?.routing;
-      const purpose = routing?.kind === 'variable' ? token?.purpose : undefined;
+      const purpose = token?.routing.kind === 'variable' ? token.purpose : undefined;
       if (!purpose) continue;
-      // Figma refuses it above, by the variable's type; in FigCraft, where a duration is a number, only the token says so.
-      const time = token?.type === 'duration' && routing?.kind === 'variable' && routing.variableType === 'FLOAT';
       for (const [field, { text, where }] of byField) {
-        const place = `token ${sum.dsName}.${path}${where.member !== undefined ? ` in member "${where.member}"` : ''}`;
-        const line = where.loc ? ` (line ${where.loc.line})` : '';
-        if (time) {
-          problems.push(`${place} is a duration, bound to ${field}${line}`);
-        } else if (field === 'opacity' && !purpose.opacity) {
-          problems.push(`${place} is bound to opacity but is not an opacity; declare figma.scopes ["OPACITY"] on it${line}`);
-        } else if (field !== 'opacity' && purpose.opacity) {
-          problems.push(`${place} is an opacity, bound to ${field}${line}`);
+        const why = misuse(sum, path, field);
+        if (why) {
+          const member = where.member !== undefined ? ` in member "${where.member}"` : '';
+          problems.push(`token ${sum.dsName}.${path}${member} ${why}${where.loc ? ` (line ${where.loc.line})` : ''}`);
         } else if (purpose.scopes.length > 0) {
           const fits = scopesOfField(field, text);
           const offered = (scope: VariableScope): boolean =>
@@ -827,18 +850,15 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   const valueAt = (path: string, where: Wanted, what: string): void => {
     if (!core) return void problems.push(`token ${pathKey(path)}${at(where)} ${what},${needs}`);
     const answer = core.valueOf(path);
-    // ponytail: a token is held against the first field the file writes it on; another field of another type is not checked.
-    const types = (FIELDS[(where as { field?: string }).field ?? '']?.token?.types ?? []) as readonly string[];
+    const wrong = answer && wrongType(answer.type, where);
     if (answer === undefined) problems.push(`token ${pathKey(path)}${at(where)} ${what}, and the loaded design system has no such token`);
-    else if (types.length > 0 && !types.includes(answer.type)) {
-      problems.push(
-        `token ${pathKey(path)}${at(where)} ${what}; it is a ${answer.type || 'token with no type'}, and "${(where as { field: string }).field}" takes a ${types.join(' or a ')}`,
-      );
-    } else if (answer.value === undefined)
+    else if (wrong) problems.push(`token ${pathKey(path)}${at(where)} ${what}; it ${wrong}`);
+    else if (answer.value === undefined)
       problems.push(`token ${pathKey(path)}${at(where)} ${what}, and its value is not one Figma can take there`);
     else values.set(path, { value: answer.value, context: core.context });
   };
-  for (const [path, where] of wanted.values) valueAt(path, where, `on "${where.field}" is written as its value, which Figma cannot bind`);
+  for (const where of wanted.values.values())
+    valueAt(where.path, where, `on "${where.field}" is written as its value, which Figma cannot bind`);
   for (const [path, where] of wanted.colors) {
     const variable = colors.get(path);
     const translucent =
@@ -898,8 +918,10 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       }
       const coming = (pendingNames ?? []).includes(name) && matches.length === 0 ? [name] : [];
       if (matches.length === 0 && coming.length === 1) pending.push(`${label}: the style sync would create "${coming[0]}"`);
-      else if (matches.length + coming.length === 0) problems.push(`${label} names no ${what}`);
-      else if (matches.length + coming.length > 1) {
+      else if (matches.length + coming.length === 0) {
+        const type = core?.valueOf(target)?.type;
+        problems.push(`${label} ${(type !== undefined && wrongType(type, where)) || `names no ${what}`}`);
+      } else if (matches.length + coming.length > 1) {
         problems.push(
           `${label} is ambiguous, it matches ${[...matches.map((m) => `"${m.name}"`), ...coming.map((c) => `"${c}" (the sync would create it)`)].join(', ')}`,
         );
@@ -1137,6 +1159,10 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     stack: (path) => {
       const families = core?.valueOf(path)?.type === 'fontFamily' ? fontStack(core.raw(path)) : [];
       return families.length > 1 ? families : undefined;
+    },
+    numberOf: (path) => {
+      const value = (overrides[path] === undefined ? core?.valueOf(path)?.value : undefined) ?? atDefault(floats.get(path));
+      return typeof value === 'number' ? value : undefined;
     },
     shows: (path) => atDefault(found(strings.has(path) ? strings : booleans, path, `token ${pathKey(path)}`)) as string | boolean,
   };
