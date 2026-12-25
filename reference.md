@@ -915,6 +915,7 @@ It is said on one line of standard error, followed by the whole usage text, exit
 | an option with no value, or whose value begins with `--` | `--name needs a value` |
 | no entry | `no entry given: a resolver document or token files (.json)` |
 | an entry given to `components` | `components takes the design system with --resolver; <entry> is not a component file` |
+| a blueprint, given to any command that reads files | `<file> is a blueprint, the component and artboard files of one page in one document, and no command reads one: the plugin's Build pane keeps it, checks it and lists what it needs; give each component and artboard as its own file` |
 | no component file | `no component file given`; for `sync`, `no component file given; variables syncs the tokens alone` |
 | anything but `.json` files given to `variables`; a single dash too, `-x`, is read as a file | `variables takes the entry and nothing else; sync runs component files too` |
 | `--input` with no artboard file | `--input is read only when an artboard file (<name>.artboard.kdl) is among the files; none is` |

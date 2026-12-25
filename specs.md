@@ -1547,7 +1547,8 @@ cannot share a name in the list, since a row is found by its name. Nothing on th
 inputs, so an artboard body that reads them is refused there.
 
 **Not built yet:** building a blueprint as a whole (each component still builds from its own file, one at a
-time, and building a kept blueprint is refused, saying so), a blueprint from the command line, and creating the
+time, and building a kept blueprint is refused, saying so), a blueprint from the command line, which refuses one
+by name, and creating the
 page a run builds into. *Built 22 October 2026:* the Build pane holds `tokens` against what was loaded and resolves
 the needs in Figma, by the locator's dry pass (`LOOK_UP_NEEDS`, `reference.md`, *The Build pane's look*).
 

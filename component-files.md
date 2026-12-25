@@ -722,7 +722,7 @@ pnpm toghen-figma sync tokens/ds.resolver.json property-row.component.kdl defini
 
 A page is often several components and the artboard that shows them. A **blueprint**, `<page>.blueprint.kdl`, folds their files into one document and says what the page needs. Component files and artboard files stay readable on their own; a blueprint is a way to keep a page together, not a requirement. The reasons are in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#blueprints).
 
-**What a blueprint does today.** The plugin's Build pane keeps one, checks it and lists what it needs. Nothing builds one as a whole yet: each component is built from its own file, and an artboard from the command line. `toghen-figma` does not read a `.blueprint.kdl`; given one, it reads it as a component file and reports errors that do not fit.
+**What a blueprint does today.** The plugin's Build pane keeps one, checks it and lists what it needs. Nothing builds one as a whole yet: each component is built from its own file, and an artboard from the command line. `toghen-figma` does not read a `.blueprint.kdl`: given one, it stops, says what the file is and names the Build pane.
 
 ```kdl
 page Buttons
