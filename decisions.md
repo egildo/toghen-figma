@@ -2591,3 +2591,25 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 ## Released: 0.3.1 (25 December 2026)
 
 The entries above marked *not released* since the last release are in this version.
+
+## Built: what a check says before a run (25 December 2026)
+
+**Status:** built, not released. Answers 8a, 11a and 17a of the seventeen questions of 25 December 2026.
+
+- **A size outside a limit that is a token is refused in FigCraft (8a).** `width=(literal)30` with `minWidth="{space.lg}"`, where the token is 40 at its default, was written on every run. A run into FigCraft, dry or real, now stops that file before it writes, as for the other pairs that never settle: `width is 30, under its minWidth {space.lg}, which is 40, and FigCraft keeps the limit, so every run would write it again; write a width of at least 40, or drop one of the two`. The Figma check still compares two literals only.
+- **Only where it never settles.** That is on a layer with a layout of its own, hidden or placed by hand too, an instance's being its component's, and on a layer the file shows in the flow of a frame with a layout. With no layout FigCraft keeps the size as written, and a hidden layer with no layout of its own settles on the second run.
+- **The other way round is not refused.** A size that is a token settles, whatever its limit is, a literal or a token.
+- **The check finds what a token's type or purpose makes a run refuse (17a).** Each token is held against every field the file writes it on, by the types of the field table, `FIELDS`, and by what the token is for. The run asks the same two functions, `wrongType` and `misuse`, so there is no list of fields beside the table. Newly refused by `check`: a token that is no opacity on `opacity`, and an opacity elsewhere; a token of the wrong type on `textStyle`, `effectStyle`, `effects`, `dashPattern`, `maxLines`, `letterSpacing` and the other fields that take a value; a keyword stroke style on `dashPattern`; a style on a field that binds a variable; a token that is neither text nor boolean on an instance's `set`; a token with no value at the defaults where a style or a value is read there.
+- **The run names the fault too.** A shadow on `fills` said `names no variable: looked for no collection`, and a dimension on `textStyle` said `names no text style`. Both now say `is a shadow, and "fills" takes a color or a gradient`. It also held a token written as its value against the first field of the file alone; now against each.
+- **A blueprint is refused by name (17a).** `check`, `members`, `components` and `sync` say what it is and that the plugin's Build pane is where it goes.
+- **A conventions file with a name Figma does not have is refused (17a).** The message names the entry, the name and the names there are. The lists are in `shared/conventions.ts`, as records the compiler holds against Figma's typings. An empty `nodeTypes` still loads and applies to no layer.
+- **`OPERATION_CANCELLED` and `UNBIND_VARIABLE` are gone (17a).** A search found nothing that sends the one or plans the other.
+- **Plain words (11a).** `correspondence.ts` and the documents say the collection a token's variable goes in, and the next link of its chain.
+
+**Breaks:** `check` exits 1 on a file it passed when a run would have stopped on it. A run into FigCraft refuses a file it built before, and wrote again each time. A conventions file with an empty string or an unknown name in `nodeTypes`, or an unknown `variableType`, no longer loads. A tool that sends a plan with `UNBIND_VARIABLE`, or lists the error codes, must drop them.
+
+**Measured:** 166 layers, three runs each with `figcraft-cli` 0.20.0 headless: every literal size outside a token limit the third run still wrote is refused, and none that settled. On the tests' stand-in for Figma, every field that takes a token against 18 tokens, one of each type and a few odd ones: the check refuses exactly where a run stops, where before 274 pairs passed the check and stopped the run.
+
+**Not covered:** a minimum over a maximum where one of the two is a token never settles in FigCraft either, with no size given, and is not refused: the answer was about a size. In a dry run, an instance of a component the same run would make is not refused where only that component's layout holds the limit; the real run refuses it.
+
+**Not measured:** Figma itself, the running FigCraft app, and 0.21.0, which is not on this machine.
