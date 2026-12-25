@@ -1279,7 +1279,7 @@ Operations are the atomic units of work. `runOperations` (`main/engines/batchRun
 
 A plan writes the **sum**: a base collection named after the document with one mode, `default`, and one collection per modifier with a mode per context Figma gets, the default first. The rules:
 
-- **Home.** Each token's home comes from lib's `contextsOf`. A token that two or more modifiers define is a chain of aliases (each variable points at the next), whose earlier links are variables named `<path>--<modifier>`.
+- **Collection.** Which collection a token's variable goes in comes from lib's `contextsOf`. A token that two or more modifiers define is a chain of aliases (each variable points at the next), whose earlier links are variables named `<path>--<modifier>`.
 - **Not written.** The plan reports a hole and a `$type` that varies as warnings and writes neither. So it does a reference to a token with no value in a context, which only a token inherited through `$extends` can be: `"ds.small.glow" refers to "ds.button.glow", which has no value at the defaults, and a hole is not filled or guessed, so it is not written.` A context that changes only part of a composite is lib's refusal: one `WARNING` with `stops: true`.
 - **References written as values.** Where a reference cannot be an alias, its `WARNING` ends with the contexts, other than those the cell is for, where the value is wrong: `The document gives it another value in theme=dim.`, `Its value cannot be computed in theme=dark.`, or both. Two contexts that only together make it wrong are joined by ` with `: `theme=dark with density=compact`. It ends without them where the value is right everywhere.
 - **Symbolic ids** are `$col:<collection>`, `$mode:<collection>/<mode>` and `$var:<collection>/<name>`.
@@ -1320,7 +1320,7 @@ A reason is one of four: a part token carries the axis together with another fol
 
 #### Computed values
 
-A value made from other tokens, not one whole reference, is a value cell (`computed: true` on the `SumCell`): the context of its own collection's mode, every other modifier at its default. One that no modifier defines, and that the contexts of exactly one modifier change, has its home in that modifier's collection, with a cell for each context.
+A value made from other tokens, not one whole reference, is a value cell (`computed: true` on the `SumCell`): the context of its own collection's mode, every other modifier at its default. One that no modifier defines, and that the contexts of exactly one modifier change, goes in that modifier's collection, with a cell for each context.
 
 Where another modifier's context gives it another value and the variable has no cell of its own for it, the sum carries one `WARNING` for the token: `"ds.bg.mixed" is computed from "ds.bg.base", which has another value in theme=night, theme=dusk. The variable keeps the value computed at the defaults there; to give it its own, write "bg.mixed" again in the tokens of each such context.`
 
