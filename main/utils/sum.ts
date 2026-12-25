@@ -170,7 +170,7 @@ function routeTypes(types: readonly string[], conversionMap: TokenTypeConversion
 /**
  * The core's reason in the document's names. `valueAt` resolves one combination into a collection of its own, `resolved`,
  * whose one mode is `default`, and a reason names the token by them. Where the sentence around it names the token
- * (`path`) and the context, it is left out.
+ * (`path`) and the context, it is left out. lib holds a link of a `$root`'s chain as `root~<modifier>`.
  */
 function reasonOf(error: unknown, dsName: string, path?: string): string {
   const message = (error instanceof Error ? error.message : String(error))
@@ -178,7 +178,7 @@ function reasonOf(error: unknown, dsName: string, path?: string): string {
     .join('')
     .split('"resolved.')
     .join(`"${dsName}.`);
-  const own = path === undefined ? undefined : `Token "${dsName}.${path}": `;
+  const own = path === undefined ? undefined : `Token "${dsName}.${path}": `.replace('.$root~', '.root~');
   return own !== undefined && message.startsWith(own) ? message.slice(own.length) : message;
 }
 

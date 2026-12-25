@@ -2662,3 +2662,9 @@ A library only enabled in the file has left no copy there. So a `sync` of the li
 **Not covered:** a layer inside a pinned mode. The token is read at its default, so where the pinned mode gives another value a file that settles can be refused, and one that never settles can pass.
 
 **Measured** headless with `figcraft-cli` 0.20.0, three runs of each file: 40 pairs of a width and a limit of three decimals, a slot with a layout and one without, and an instance of each variant. Each is refused exactly where the third run still wrote. The check of names, on the tests' stand-in for Figma: 5076 pairs of a field and a token, in a document of two modifiers with references, holes and tokens of one context alone, and it refuses exactly where a run stops. With an overrides map, in 6580 pairs, it refuses nothing a run takes.
+
+### Found in the last reading: a group's own token named twice, and 0.21.0 measured (25 December 2026)
+
+- **A refused value of a `$root` that two modifiers write said the token twice,** the second time by a path of lib's own: `"ds.brand.$root" cannot be written in theme / night: Token "ds.brand.root~theme": …`. The second name is now left out, as for every other token. The fault was in 0.3.1 too.
+
+**Measured** headless with the `figcraft-cli` 0.21.0 inside the FigCraft app, which the entries above say was not on this machine: the 166 layers, three runs each. Every literal size outside a token limit that the third run still wrote is refused, and none that settled. A minimum over a maximum where one of the two is a token is still written on every run and not refused, as said above.

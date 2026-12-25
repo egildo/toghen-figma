@@ -437,6 +437,24 @@ describe('a value computed from a token that a context changes', () => {
     assert.equal(mock.variable('theme', 'haze'), undefined);
   });
 
+  it("names a group's own token once, where two modifiers write it and one value is refused", async () => {
+    createFigmaMock().install();
+    const fill = (value: string) => ({ brand: { $root: { $type: 'color', $value: value } } });
+    const operations = await planOf({
+      version: '2025.10',
+      name: 'Demo',
+      sets: { base: { sources: [{ ink: color(gray(0)) }, fill('#fff')] } },
+      modifiers: {
+        theme: { default: 'light', contexts: { light: [], night: [fill('color-mix(in srgb, currentColor 40%, {ink})')] } },
+        tone: { default: 'quiet', contexts: { quiet: [], loud: [fill('#f00')] } },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }, { $ref: '#/modifiers/tone' }],
+    });
+    const rows = operations.flatMap((op) => (op.kind === 'SKIP' ? [op.reason] : []));
+    assert.equal(rows.length, 1, JSON.stringify(rows));
+    assert.match(rows[0], /^"Demo\.brand\.\$root" cannot be written in theme \/ night: 'color-mix\(/);
+  });
+
   it('is a variable of its own for a part, which the axis has an alias to', async () => {
     const mock = createFigmaMock().install();
     const parts = { $extensions: { 'com.toghen': { css: { parts: { interaction: { hover: '&:hover' } } } } } };
