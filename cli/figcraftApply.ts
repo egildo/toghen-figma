@@ -20,6 +20,7 @@ import type {
   Layer,
   LayoutGridRecord,
   Member,
+  Modes,
   Property,
   SetField,
   Track,
@@ -214,6 +215,7 @@ function unsettled(
   parent: Layer | undefined,
   resolved: Resolved,
   properties: readonly Property[],
+  modes: Modes | undefined,
 ): Array<[field: string, why: string]> {
   const out: Array<[string, string]> = [];
   const said = (of: Layer, field: string): unknown => (of.fields[field] as { value?: unknown } | undefined)?.value;
@@ -277,11 +279,19 @@ function unsettled(
       ]);
   }
 
-  /** What a limit that is a variable holds. */
+  /** What a limit that is a variable holds in the modes the layer stands in, and those modes where they make it other than its default. */
   const numberIn = (limit: string): number | undefined => {
     const v = layer.fields[limit] as Value | undefined;
-    return v?.kind === 'token' ? resolved.numberOf(v.path) : undefined;
+    return v?.kind === 'token' ? resolved.numberOf(v.path, modes) : undefined;
   };
+  const whichIs = (path: string, held: number | undefined): string =>
+    `which is ${held}${
+      !modes || held === resolved.numberOf(path, {})
+        ? ''
+        : ` in ${Object.entries(modes)
+            .map(([collection, mode]) => `${collection}=${mode}`)
+            .join(' ')}`
+    }`;
 
   // A limit that is a variable, beside a size that is not: FigCraft keeps the limit, to two decimals, where a layout holds
   // the layer: its own, or the one it stands in, where a hidden layer settles on the second run. An instance's layout, and
@@ -289,17 +299,10 @@ function unsettled(
   // (measured 25 December 2026, 0.20.0).
   const laidOut = (of?: Layer, slot?: string): boolean => {
     let mode = of && (said(of, 'layoutMode') as string | undefined);
-    if (of?.kind === 'INSTANCE')
-      try {
-        const usual = componentOf({ resolved, spec: { properties } }, of);
-        const set = (of.fields.set as SetField | undefined) ?? {};
-        const name = (parseCombination(usual.name) ?? []).map(([axis, value]) => `${axis}=${set[axis]?.value ?? value}`).join(', ');
-        const variants = usual.parent?.type === 'COMPONENT_SET' ? (usual.parent.children as ComponentNode[]) : [];
-        const main = variants.find((variant) => variant.name === name) ?? usual;
-        mode = (slot === undefined ? main : slotNodesOf(main).find((node) => node.name === slot))?.layoutMode;
-      } catch (_notHereYet) {
-        return false;
-      }
+    if (of?.kind === 'INSTANCE') {
+      const main = variantOf(of, resolved, properties);
+      mode = (slot === undefined ? main : main && slotNodesOf(main).find((node) => node.name === slot))?.layoutMode;
+    }
     return mode !== undefined && mode !== 'NONE';
   };
   if (laidOut(layer) || (laidOut(parent, layer.slot) && shown(layer, properties) && said(layer, 'layoutPositioning') !== 'ABSOLUTE'))
@@ -321,7 +324,7 @@ function unsettled(
       if (side === 'over' && minimum !== undefined && written === Math.round(minimum * 100) / 100) continue;
       out.push([
         size,
-        `${size} is ${given.value}, ${side} its ${limit} {${token.path}}, which is ${held}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${least} ${kept}, or drop one of the two`,
+        `${size} is ${given.value}, ${side} its ${limit} {${token.path}}, ${whichIs(token.path, held)}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${least} ${kept}, or drop one of the two`,
       ]);
     }
 
@@ -334,7 +337,9 @@ function unsettled(
     const [low, high] = [min, max].map((limit) => {
       const v = layer.fields[limit] as Value | undefined;
       if (v?.kind === 'literal') return { value: v.value as number, says: `(literal)${v.value}` };
-      return v?.kind === 'token' ? { value: numberIn(limit), says: `{${v.path}}, which is ${numberIn(limit)}`, token: true } : undefined;
+      return v?.kind === 'token'
+        ? { value: numberIn(limit), says: `{${v.path}}, ${whichIs(v.path, numberIn(limit))}`, token: true }
+        : undefined;
     });
     if (low?.value === undefined || high?.value === undefined || low.token === high.token || low.value <= high.value) continue;
     out.push([
@@ -346,6 +351,41 @@ function unsettled(
   if (layer.fields.maxLines && layer.fields.maxHeight && said(layer, 'maxHeight') !== null)
     out.push(['maxLines', `it has maxLines and maxHeight, and FigCraft keeps one of the two, ${changed}; drop one`]);
   return out;
+}
+
+/** The variant an instance layer shows, or its component where that is no set; undefined while the file has none. */
+function variantOf(layer: Layer, resolved: Resolved, properties: readonly Property[]): ComponentNode | undefined {
+  try {
+    const usual = componentOf({ resolved, spec: { properties } }, layer);
+    const set = (layer.fields.set as SetField | undefined) ?? {};
+    const name = (parseCombination(usual.name) ?? []).map(([axis, value]) => `${axis}=${set[axis]?.value ?? value}`).join(', ');
+    const variants = usual.parent?.type === 'COMPONENT_SET' ? (usual.parent.children as ComponentNode[]) : [];
+    return variants.find((variant) => variant.name === name) ?? usual;
+  } catch (_notHereYet) {
+    return undefined;
+  }
+}
+
+/**
+ * The modes a layer stands in, given those around it: an instance takes its component's pins, and its own win. `slot`:
+ * those a layer in that slot of it stands in, where what holds the slot may pin its own. Undefined is not known.
+ */
+function modesAt(
+  layer: Layer,
+  around: Modes | undefined,
+  resolved: Resolved,
+  properties: readonly Property[],
+  slot?: string,
+): Modes | undefined {
+  const pins = [around];
+  const main = layer.kind === 'INSTANCE' ? variantOf(layer, resolved, properties) : undefined;
+  if (layer.kind === 'INSTANCE') pins.push(main && resolved.pinsOf(main));
+  pins.push((layer.fields.modes as Modes | undefined) ?? {});
+  const holders: Array<Modes | undefined> = [];
+  let node: BaseNode | null | undefined = slot === undefined || !main ? undefined : slotNodesOf(main).find(({ name }) => name === slot);
+  for (; node && node.type !== 'COMPONENT'; node = node.parent) holders.unshift(resolved.pinsOf(node as SceneNode));
+  pins.push(...holders);
+  return pins.includes(undefined) ? undefined : Object.assign({}, ...pins);
 }
 
 /** Why a run cannot be built in FigCraft: each field, kind or property it would need that is not built here yet. */
@@ -384,14 +424,18 @@ export function refuses(desired: Desired, steps: Step[], resolved: Resolved): st
     else if (step.kind === 'CREATE_LAYER' || step.kind === 'REPLACE_LAYER') visit(step.layer, Object.keys(step.layer.fields), false);
     else if (step.kind === 'PATCH_LAYER') visit(step.layer, step.fields, false);
   }
-  const settle = (layer: Layer, parent?: Layer): void => {
-    for (const [field, why] of unsettled(layer, parent, resolved, desired.component.properties)) {
+  const settle = (layer: Layer, around: Modes | undefined, parent?: Layer): void => {
+    const { properties } = desired.component;
+    const modes = modesAt(layer, around, resolved, properties);
+    for (const [field, why] of unsettled(layer, parent, resolved, properties, modes)) {
       const loc = layer.fieldLoc?.[field] ?? layer.loc;
       out.add(`${where(layer)}: ${why}${loc ? ` (line ${loc.line})` : ''}`);
     }
-    for (const child of layer.children) settle(child, layer);
+    for (const child of layer.children)
+      settle(child, child.slot === undefined ? modes : modesAt(layer, around, resolved, properties, child.slot), layer);
   };
-  for (const { tree } of desired.members) settle(tree);
+  // What a member or an artboard stands in outside its file, a page a person pinned, is not known here: its defaults.
+  for (const { tree } of desired.members) settle(tree, {});
   for (const property of desired.component.properties) {
     if (preferredOf(property).some((value) => 'key' in value)) {
       out.add(

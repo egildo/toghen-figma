@@ -206,6 +206,39 @@ describe("a library collection's mode, into FigCraft", () => {
     }
   });
 
+  it("does not read a token of this file in a library's mode that a component pins, though the collections share a name", async () => {
+    const fake = await startFakeFigcraft(['app']);
+    try {
+      const tones = library(fake, 'tones', { tone: ['rest', 'error'] });
+      const pinned = 'component Chip\n\nFRAME Chip layoutMode=VERTICAL {\n    modes tone=error\n}\n';
+      assert.equal((await run(fake, CHIP, pinned, [tones])).code, 0);
+      const [rest, error] = ['VariableCollectionId:90/1', 'VariableCollectionId:90/2'];
+      fake.tabs[0].collections.push({
+        id: 'VariableCollectionId:90',
+        name: 'tone',
+        modes: [
+          { id: rest, name: 'rest' },
+          { id: error, name: 'error' },
+        ],
+      });
+      const number = (value: number) => ({ type: 'number', value });
+      fake.tabs[0].variables.push({
+        id: 'VariableID:90',
+        name: 'wide',
+        collection: 'VariableCollectionId:90',
+        resolvedType: 'number',
+        values: { [rest]: number(10), [error]: number(60) },
+      });
+      const board = (width: number) =>
+        `artboard Stage\n\nFRAME Stage {\n    INSTANCE I component=Chip width=(literal)${width} minWidth="{wide}"\n}\n`;
+      const taken = await run(fake, STAGE, board(20), [tones]);
+      assert.equal(taken.code, 0, taken.stdout + taken.stderr);
+      assert.match((await run(fake, STAGE, board(9), [tones])).stderr, /width is 9, under its minWidth \{wide\}, which is 10, /);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('refuses a collection in this file and in a library, naming both, and writes nothing', async () => {
     const fake = await startFakeFigcraft(['app']);
     try {

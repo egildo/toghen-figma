@@ -494,6 +494,7 @@ export function resolvedFor(variable: Variable | undefined, atDefaults?: { value
     notes: [],
     valueOf: () => atDefaults,
     numberOf: () => undefined,
+    pinsOf: () => undefined,
     composite: () => undefined,
     variable: bound,
     // A text field is bound whole; Apply writes no text, so no line height is written as a value.

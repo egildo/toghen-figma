@@ -19,6 +19,7 @@ import type {
   LayoutGridRecord,
   Loc,
   Member,
+  Modes,
   PreferredValue,
   Property,
   SetField,
@@ -31,7 +32,8 @@ import { fontStack, toFigmaValue } from '../utils/figmaTokenAdapter.js';
 import { toEffectStyleProps, toFigmaLetterSpacing, toFigmaLineHeight, toPaintStyleProps } from '../utils/figmaStyleAdapter.js';
 import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@toghen/lib';
 import { defaultTokenTypeMap } from '../../shared/tokenTypeMap.js';
-import { buildSum, type Sum } from '../utils/sum.js';
+import { tokenOfKey } from '../utils/correspondence.js';
+import { buildSum, type Sum, type SumVariable } from '../utils/sum.js';
 import { keyIn, loadLock } from '../utils/lockStore.js';
 import { withoutAbandoned } from '../utils/moves.js';
 import { documentOf, looksLikeBase } from '../utils/syncState.js';
@@ -82,8 +84,14 @@ export interface Resolved {
   textValue(field: string, path: string): { value: LineHeight | LetterSpacing; context: string } | undefined;
   /** The families of a `fontFamily` token that is a stack of more than one, as the core gives it; its variable holds the first. */
   stack(path: string): string[] | undefined;
-  /** What a token bound to a number's field is at the declared defaults; with no design system loaded, or where the overrides map names another, what its variable holds in its collection's default mode. */
-  numberOf(path: string): number | undefined;
+  /**
+   * What a token bound to a number's field is where a layer stands in `modes`: at the declared defaults with none. With
+   * no design system loaded, or where the overrides map names another, what its variable holds there. `modes` undefined
+   * is a layer whose modes are not known: only a number no mode changes is answered.
+   */
+  numberOf(path: string, modes: Modes | undefined): number | undefined;
+  /** The modes a node in the file pins, by name; undefined where it pins one of a collection the file does not name. */
+  pinsOf(node: SceneNode): Modes | undefined;
   /** What a `string` or `boolean` variable holds in its collection's default mode: what a layer wired to a property whose default it is shows. */
   shows(path: string): string | boolean;
 }
@@ -1121,11 +1129,14 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     );
   }
 
-  // What a variable holds in its collection's default mode, its aliases followed.
-  const atDefault = (variable: Variable | undefined): VariableValue | undefined => {
+  // What a variable holds in `modes`, or in its collection's default mode, its aliases followed.
+  const heldIn = (variable: Variable | undefined, modes: Modes | undefined): VariableValue | undefined => {
     for (let depth = 0; variable && depth < 16; depth++) {
       const collection = collections.find((candidate) => candidate.id === variable!.variableCollectionId);
-      const value = variable.valuesByMode[collection?.defaultModeId ?? ''];
+      if (!modes && collection && collection.modes.length > 1) return undefined;
+      const pinned = collection && modes?.[collection.name];
+      const mode = pinned === undefined ? collection?.defaultModeId : collection?.modes.find(({ name }) => name === pinned)?.modeId;
+      const value = variable.valuesByMode[mode ?? ''];
       const alias = value as VariableAlias | undefined;
       if (typeof alias !== 'object' || alias === null || alias.type !== 'VARIABLE_ALIAS') return value;
       variable = variables.find((candidate) => candidate.id === alias.id);
@@ -1160,12 +1171,65 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       const families = core?.valueOf(path)?.type === 'fontFamily' ? fontStack(core.raw(path)) : [];
       return families.length > 1 ? families : undefined;
     },
-    numberOf: (path) => {
-      const value = (overrides[path] === undefined ? core?.valueOf(path)?.value : undefined) ?? atDefault(floats.get(path));
+    numberOf: (path, modes) => {
+      const own = overrides[path] === undefined;
+      const pinned = !modes || Object.keys(modes).length > 0;
+      const planned = own && pinned ? sum?.variableByKey.get(`${sum.dsName}.${path}`) : undefined;
+      const value = planned
+        ? plannedIn(sum!, planned, modes)
+        : ((own && !pinned ? core?.valueOf(path)?.value : undefined) ?? heldIn(floats.get(path), modes));
       return typeof value === 'number' ? value : undefined;
     },
-    shows: (path) => atDefault(found(strings.has(path) ? strings : booleans, path, `token ${pathKey(path)}`)) as string | boolean,
+    pinsOf: (node) => {
+      const pins: Modes = {};
+      for (const [id, modeId] of Object.entries((node as FrameNode).explicitVariableModes)) {
+        const collection = collections.find((candidate) => candidate.id === id);
+        const library = Object.keys(lock.libraries).find((name) => id.startsWith(`library:${name}/`));
+        if (collection) pins[collection.name] = collection.modes.find((mode) => mode.modeId === modeId)?.name ?? modeId;
+        else if (library !== undefined) {
+          const name = id.slice(`library:${library}/`.length);
+          // A collection of this file by the same name is another one, and not pinned by it.
+          if (!collections.some((candidate) => candidate.name === name)) pins[name] = modeId;
+        } else return undefined;
+      }
+      return pins;
+    },
+    shows: (path) => heldIn(found(strings.has(path) ? strings : booleans, path, `token ${pathKey(path)}`), {}) as string | boolean,
   };
+}
+
+/**
+ * What a variable the sync writes holds in `modes`: each alias is followed in the mode its own collection is pinned to,
+ * or its default, as the target follows it at the layer. Undefined where that is not known: a value the sync cannot
+ * write, a mode the collection has not, and, with `modes` undefined, a variable of several modes.
+ */
+function plannedIn(sum: Sum, from: SumVariable, modes: Modes | undefined): VariableValue | undefined {
+  for (let variable = from, depth = 0; depth < 16; depth++) {
+    if (!modes && variable.cells.size > 1) return undefined;
+    const first = sum.collections.find(({ name }) => name === variable.collection)?.modes[0];
+    const cell = variable.cells.get(modes?.[variable.collection] ?? first ?? '');
+    if (!cell || (cell.kind !== 'link' && cell.refused !== undefined)) return undefined;
+    const token = tokenOfKey(sum, variable.key);
+    const next = cell.kind === 'value' ? undefined : sum.variableByKey.get(cell.to);
+    const target = next && tokenOfKey(sum, next.key);
+    // An alias joins two variables of one type and one unit; any other reference is written as its value.
+    const follows =
+      next &&
+      (cell.kind === 'link' ||
+        (target?.routing.kind === 'variable' &&
+          target.routing.variableType === 'FLOAT' &&
+          token?.purpose?.opacity === target?.purpose?.opacity));
+    if (follows) {
+      variable = next;
+      continue;
+    }
+    try {
+      return cell.kind === 'link' ? undefined : toFigmaValue(cell.value, token?.type ?? '');
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 /** A line height's or a letter spacing's value as Figma holds it: bound to its variable in pixels, written in any other unit. */

@@ -2759,3 +2759,32 @@ Two literals the wrong way round were refused by the check. With a token for one
 **Not covered:** a layer inside a pinned mode, which is answer 5a.
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+## Ruled and built: a limit is read in the modes the layer stands in (25 December 2026)
+
+**Status:** built, not released. Answer 5a of the nine questions of 25 December 2026. It closes the lines *Not covered: a layer inside a pinned mode* of the two entries on limits above. It is part of the next step that the entry *Built: the field writer* (22 October 2026) foresaw: the context the layer's pinned modes name.
+
+A run into FigCraft compared a size with the default value of the token that limits it. Inside a pinned mode a file that settles could be refused, and one that never settles could pass.
+
+**Now** the limit is read in the modes the layer stands in, for a size outside a limit and for a minimum over a maximum. The line names the modes where they make the value another: `width is 20, under its minWidth {space.lg}, which is 40 in density=compact, and FigCraft keeps the limit, …`.
+
+- **The modes** are the layer's own `modes`, then those of the layers around it, a member's folded axes and modifier axes included. An instance takes the pins of the component it shows, the variant that `set` chooses, before those around it. What fills a slot takes the pins of the layers between the component's root and the slot.
+- **The value** is the one the sync writes in the variable for those modes: each reference and each link of a chain is followed in the mode of its own collection, as FigCraft follows it. With no document loaded, the variables of the file answer the same way. *Rejected:* asking the core for the combination of the pinned contexts, since a folded part axis is no modifier of the document.
+- **A layer with no pin is read as before.**
+- **What is not known is not refused.** An instance in a dry run whose component the same run would make may have pins that nothing can read yet. There only a token with one value in every mode is read.
+- **A library's collection with the name of one in the file is another collection.** A component pinned to the library's says nothing of the file's tokens.
+- **Into Figma nothing changes.** That path reads no token against a size, and the Figma check compares two literals.
+
+**Breaks:** a file FigCraft wrote again on every run is refused, and one that settles is no longer.
+
+**Measured** headless, on random layers in pinned frames, instances, variants and slots, each built and run five times, against what the fifth run still wrote or read as changed: 1,117 layers with `figcraft-cli` 0.20.0 and 1,116 with 0.21.0. 307 and 276 never settled. Each of them is refused, and no other. Version 0.3.2 passed 147 and 129 of them, and refused 30 and 35 that settle. With 0.20.0, 232 more layers gave the same lines with no document loaded. A folded part axis, with 0.20.0; a library's component beside its own tokens, with both; beside another document's tokens, with 0.20.0.
+
+**Not covered:**
+
+- **A value written in place of a binding** still follows the declared defaults, in a pinned mode too. The answer was about the limits.
+- **A mode a person pins** on the page, on a set or on an instance is not read.
+- **An instance of a component that the same dry run would change** is read with the pins the component has now. The real run reads the new ones.
+- **A token of a library with no document that holds it.** Its value is not known, as before.
+- **An instance that pins a mode over its component's pin** may be written again by the second and the third run before it settles.
+
+**Not measured:** Figma itself, and the running FigCraft app.
