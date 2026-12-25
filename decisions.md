@@ -2817,3 +2817,17 @@ A token with a value lib refuses, in a context that another modifier covers at i
 **Measured** headless on new random layers, five runs of each file: 242 with `figcraft-cli` 0.20.0 and 233 with 0.21.0. 63 and 54 never settled. Each of them is refused, and no other.
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+## Checked across the packages: one refused value no longer stops the whole plan (25 December 2026)
+
+**Status:** built, not released. A last reading of the nine answers, with lib, postcss, query, ui and figma linked together.
+
+- **The fault,** older than the nine answers. `size.gap` has a value lib refuses, in a context that another modifier covers at its default, and `size.wide` is `calc({size.gap} * 2)`. To say where `size.wide` has another value, the sum asked lib for the chain of `size.gap`, and lib's error stopped the whole plan. Nothing was synced. Without `size.wide`, the same document was synced and `size.gap` alone was left out.
+- **Now** `size.gap` alone is left out, with the warning that names its context, and `size.wide` is written with its own. Where lib gives no chain, its `dependsOn()` still says which modifiers define the token, and the sum needs no more there.
+- **The protocol's reference** did not say what `kept` holds, in the answer to `CHECK_COMPONENTS`. It does now.
+
+**Measured** on 4,498 random documents of up to three modifiers, each through lib's `valueAt()`, the plugin's stylesheet in a simulated cascade, and figma's sum followed as Figma follows its aliases. Every value that differs from lib's is one a warning names, of the token or of one it leads to, or takes three contexts together, which neither package looks for. lib's error for a refused value came through postcss's message and figma's warning whole, in all 248 documents that had one. Before the repair, 15 of 4,298 documents of the same kind stopped the sum. Headless with `figcraft-cli` 0.20.0: the document above, before and after.
+
+**Not covered:** a token that has a refused value and also refers to itself round a circle between contexts. `dependsOn()` throws there too, and the plan stops, now with the error that names the circle.
+
+**Not measured:** Figma itself, the running FigCraft app, and a browser.

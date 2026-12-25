@@ -505,6 +505,14 @@ function contextsThatChange(
 ): Changes {
   const valueIn = (path: string, input: ResolverInput) => valueAt(resolver, path, input);
   const linksOf = (path: string) => resolver.contextsOf(referencePath(path)).chains.$value?.links ?? [];
+  /** The modifiers that define a token. lib gives no chain for one whose value is refused in some context, and still says these. */
+  const definersOf = (path: string): string[] => {
+    try {
+      return linksOf(path).map(({ modifier }) => modifier);
+    } catch {
+      return resolver.dependsOn(referencePath(path)).direct;
+    }
+  };
   const modifiers = collections.filter((entry) => entry.modifier !== undefined);
   /** The modifiers that can change a token's value, alone or together: all, where lib finds references that go round between contexts. */
   const dependencies = new Map<string, ReadonlySet<string>>();
@@ -547,7 +555,7 @@ function contextsThatChange(
     const walked = [...direct];
     for (const to of walked) {
       if (!differs(to, home, joint)) continue;
-      if (linksOf(to).some(({ modifier }) => names.includes(modifier))) return to;
+      if (definersOf(to).some((modifier) => names.includes(modifier))) return to;
       for (const next of ds.referencesOf(to, modeOf(at))) if (!walked.includes(next.to)) walked.push(next.to);
     }
     return undefined;

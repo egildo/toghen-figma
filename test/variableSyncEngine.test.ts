@@ -273,6 +273,37 @@ describe('VariableSyncEngine — the sum: one collection per modifier', () => {
     );
   });
 
+  it('leaves out a token with a refused value alone, though another is computed from it', async () => {
+    createFigmaMock().install();
+
+    const gap = (value: unknown) => ({ gap: { $type: 'dimension', $value: value } });
+    const wide = { wide: { $type: 'dimension', $value: 'calc({size.gap} * 2)' } };
+    const resolver = themedDocument({
+      sets: { base: { sources: [{ size: { ...gap({ value: 8, unit: 'px' }), ...wide } }] } },
+      modifiers: {
+        density: { default: 'cozy', contexts: { cozy: [{}], compact: [{ size: gap('4em') }] } },
+        theme: { default: 'light', contexts: { light: [{ size: gap({ value: 1, unit: 'px' }) }], dark: [{}] } },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/density' }, { $ref: '#/modifiers/theme' }],
+    } as Partial<ResolverDocument>);
+
+    const result = await plan(resolver);
+
+    assert.deepEqual(
+      creates(result).map((op) => op.path),
+      ['size/wide'],
+    );
+    assert.deepEqual(
+      warnings(result)
+        .map((op) => op.message)
+        .filter((message) => message.includes('Demo.size')),
+      [
+        '"Demo.size.wide" is computed from "Demo.size.gap", which has another value in density=compact with theme=dark. The variable keeps the value computed at the defaults there.',
+        `lib cannot read this token across contexts: Token "Demo.size.gap" (mode "density=compact"): '4em' cannot be computed: an em is a fraction of the font size, which only the element has.`,
+      ],
+    );
+  });
+
   it('writes a value a context gives in place of the whole one beneath it, which leaves nothing of itself', async () => {
     createFigmaMock().install();
 
