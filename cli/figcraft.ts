@@ -25,6 +25,7 @@ import * as handlers from '../main/handlers/index.js';
 import { labelForOperation, writeOperationsWith } from '../main/engines/operationExecutor.js';
 import { nameFaceByWeight } from '../main/engines/styleSyncEngine.js';
 import { collectionsTaken } from '../main/engines/variableSyncEngine.js';
+import { readLibrariesWith, type EnabledLibrary } from '../main/utils/enabledLibraries.js';
 import { withoutPaintOpacity } from '../main/utils/purpose.js';
 import { setState } from '../main/runtimeState.js';
 import { defaultTokenTypeMap, figcraftTokenTypeMap, figcraftTokenTypeMapBefore021 } from '../shared/tokenTypeMap.js';
@@ -47,7 +48,7 @@ import {
   type StampRecord,
 } from './figcraftRecord.js';
 import { figcraftWriter } from './figcraftApply.js';
-import { splitKey, type FcLibrary } from './figcraftLibrary.js';
+import { lockedFrom, splitKey, type FcLibrary } from './figcraftLibrary.js';
 import { clearWrites, hasWrites, noWrites, sceneOf, writeSteps, type FcNode, type Scene } from './figcraftScene.js';
 
 /** One connection to FigCraft, its control socket or a headless session: one reply to each request, by its id. */
@@ -987,7 +988,18 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
     changed = false;
   };
   const copiedCollections = async () => ((await fresh()).copies?.collections ?? []).map(({ name }) => name);
-  return { figma, write, flush, loadScene, flushScene, copiedCollections };
+  const enabledLibraries = async (): Promise<EnabledLibrary[]> => {
+    const [list] = (await inFile(control, pin, 'Read', [{ command: 'library.list', params: { assets: true } }])) as [
+      { libraries: FcLibrary[] },
+    ];
+    return list.libraries.map((library) => ({
+      name: library.name,
+      id: library.id,
+      variables: Object.keys(lockedFrom(library, 'command line').variables),
+      ...(library.error !== undefined ? { unread: library.error } : {}),
+    }));
+  };
+  return { figma, write, flush, loadScene, flushScene, copiedCollections, enabledLibraries };
 }
 
 /** A bridge to one pinned file: the plugin's handlers, run here, reading and writing that file. */
@@ -1047,6 +1059,7 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
     writeComponentsWith(writer);
     pinLibraryModes(true);
     collectionsTaken(target.copiedCollections);
+    readLibrariesWith(target.enabledLibraries);
     nameFaceByWeight(true);
     withoutPaintOpacity('FigCraft');
     setState({ conversionMap });
@@ -1110,6 +1123,7 @@ export async function bridgeOn(control: Control, pin: Pin, say: Say, owns: boole
         pinLibraryModes(false);
         nameFaceByWeight(false);
         collectionsTaken(undefined);
+        readLibrariesWith(undefined);
         withoutPaintOpacity(undefined);
         setState({ conversionMap: defaultTokenTypeMap });
         delete global.figma;

@@ -923,6 +923,14 @@ A library's components and styles cannot be found from a file that uses it (see 
 - The lock holds the library file's key only when the plugin could read it: a development plugin can, a published one could not. Nothing depends on it.
 - A dry run with `--library` lists the same lines and writes no lock.
 
+**Do not sync the library's own tokens into a file that uses it.** Without `--library`, the run would make every variable a second time there, and a component that uses the library would find each name twice. So where an enabled library already has a variable the run would make, and the file has none of this document's yet, `sync` and `variables` stop before they write, a dry run included, in Figma and in FigCraft. The message names the library and says what to do:
+
+- to write the variables into the library, name it with `--library`;
+- to use the library's, run `components` with `--use`;
+- to give the file a set of its own, disable the library in it first.
+
+A document with other names goes through. A library that cannot be read is answered from the lock, where the lock has an entry for it. Where that names none of the variables, the run warns that it does not know, and goes on.
+
 ### Building the files that use it
 
 The lock is read by a run that declares the library. `--use "Example Library"` on `components` or `sync` says the files' names may come from it. A name the lock holds for it is then imported by its key, and a name found both in the file and in the library stops the run, naming both. Without `--use`, every name is found in the file, as before.

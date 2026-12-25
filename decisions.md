@@ -2607,3 +2607,23 @@ The entries above marked *not released* since the last release are in this versi
 **Measured** headless with `figcraft-cli` 0.20.0: a member removed and a layout dropped, each dry and for real, with the flag and without; the exit codes agree, and a run with nothing to change exits 0. A removed mode, an artboard's layer and a stray against the tests' stand-ins.
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+## Ruled and built: a sync stops at a library that already has its variables (25 December 2026)
+
+**Status:** built, not released. Answer 3a of 25 December 2026.
+
+A library only enabled in the file has left no copy there. So a `sync` of the library's own tokens without `--library` went through and made a second set of everything, and the next run with `--use` stopped at each name. In FigCraft the plan stopped only once a collection had been copied in; in Figma it never did.
+
+**Now** the variable plan stops before its first write, a dry run included, in both targets and on the plugin's screen, names the library, and says the three ways on: `--library`, `components` with `--use`, or disabling the library.
+
+- **What tells an unrelated document apart is the names both hold**, collection and variable together. *Rejected:* a collection's name alone, since `theme` is everybody's.
+- **A file that has a set of its own goes on**, known by the document's stamps or, after a rename, by the names in its collections. A new modifier must not stop a file that was synced before the library was enabled.
+- **A library that cannot be read is unknown, not absent.** A headless session reads only the folders the run names, so an enabled library in another folder is listed with an error and no names (measured). Its lock entry answers for it. Where that names none of the variables, the plan warns and goes on. *Rejected:* stopping, which would stop every unrelated document beside a library that moved.
+
+**Breaks:** a first sync of a library's tokens into a file that has it enabled stops, where it made a second set.
+
+**Measured** headless with `figcraft-cli` 0.20.0: the library's tokens stopped with the library in a readable folder and in one the session may not read; another document with a `theme` of its own synced, and its second run wrote nothing; the same tokens with `--library`, and a component with `--use`, whose second run planned nothing.
+
+**Not measured:** Figma itself, where `figma.teamLibrary` is still read by its typings, and the running FigCraft app.
+
+**Not covered:** a document with styles and no variables, since Figma lists no library's styles; and a dry run with a `--use` library that is not enabled yet, which the real run enables first.

@@ -120,6 +120,7 @@ The map of the code. `main/` runs in Figma's sandbox, `ui/` in the plugin's wind
 | `main/utils/designSource.ts` | Answers a component file's `(modifier)` axes and `tokens=` from the resolver document |
 | `main/utils/tokenStamps.ts` · `syncState.ts` | The stamps the syncs keep, and what they say to the screen |
 | `main/utils/lockStore.ts` · `templateStore.ts` | The lock, and the templates kept in the file |
+| `main/utils/enabledLibraries.ts` | What the enabled libraries hold of a document's variables |
 | `main/utils/shardedData.ts` | A record too large for one entry of plugin data, split across several |
 | `main/utils/tokenPath.ts` · `styleTarget.ts` | A token's path as a Figma name; the token a style's name is spelled from, through references |
 | `main/utils/purpose.ts` | What a variable is for: its scopes, and whether it is an opacity |
@@ -1636,6 +1637,12 @@ folder of whoever ran last (FigCraft's own link to the library, absolute, still 
 file's own listing of the library (`library.list {assets}`), which names every component, style and variable. No
 second plugin is needed, and nobody has to pick. FigCraft's root holds no data, so the root's shared plugin data, and
 the lock with it, is kept in the record on the `-toghen` divider (*FigCraft*).
+
+**A library that already has the variables** (*ruled 25 December 2026*). A library that is only enabled has left no copy in the file, so a sync of its own tokens found nothing in the way and made a second set of everything; the next build that declared the library then stopped at each name. The variable plan now asks the enabled libraries before its first write, and stops where one holds a variable the plan would make.
+
+- *What tells it from an unrelated document* is the names both hold, a collection's and a variable's together. A shared collection name alone, `theme`, says nothing.
+- *A file with a set of its own is left alone:* one variable stamped for the document, or, in a collection, one variable of the document's by name, which a document renamed since still has. That file is no worse for the sync, and a new modifier must not stop it.
+- *A library that cannot be read is unknown, not absent.* The lock's entry for it answers instead: a headless FigCraft session reads only the folders the run names, so this is the common case there. Where the lock gives no answer the plan says so and goes on, since stopping would stop every unrelated document too.
 
 **Not built:** building a blueprint as a whole. The Build pane (22 October 2026) passes a blueprint's `library`
 lines to the locator in its dry passes only: looking up its needs, and planning a relink (`PLAN_RELINK`), which keeps
