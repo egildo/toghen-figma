@@ -45,6 +45,13 @@ pnpm add -D @toghen/figma
 
 The package holds the plugin already built, in `node_modules/@toghen/figma/dist/`. The command line needs Node 24 or later; a much older one stops with a syntax error that does not say why.
 
+With pnpm 11 or later, the install ends with `ERR_PNPM_IGNORED_BUILDS`, naming `esbuild`, and exit code 1, and so does each later `pnpm install`, in continuous integration too. The package is installed and works without that build. To settle it, write this in the project's `pnpm-workspace.yaml`:
+
+```yaml
+allowBuilds:
+  esbuild: false
+```
+
 To work on the plugin itself, build it from a clone of this repository:
 
 ```sh
