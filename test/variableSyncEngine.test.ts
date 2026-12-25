@@ -247,6 +247,32 @@ describe('VariableSyncEngine — the sum: one collection per modifier', () => {
     assert.ok(warnings(result).some((op) => op.path === 'Demo.size.gap' && /different types/.test(op.message)));
   });
 
+  it('names the modifier and the context a refused value is written in, though another modifier covers it at its default', async () => {
+    createFigmaMock().install();
+
+    const gap = (value: unknown) => ({ size: { gap: { $type: 'dimension', $value: value } } });
+    const resolver = themedDocument({
+      sets: { base: { sources: [gap({ value: 8, unit: 'px' })] } },
+      modifiers: {
+        density: { default: 'cozy', contexts: { cozy: [{}], compact: [gap('4em')] } },
+        theme: { default: 'light', contexts: { light: [gap({ value: 1, unit: 'px' })], dark: [{}] } },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/density' }, { $ref: '#/modifiers/theme' }],
+    } as Partial<ResolverDocument>);
+
+    const result = await plan(resolver);
+
+    assert.ok(!creates(result).some((op) => op.path === 'size/gap'));
+    assert.deepEqual(
+      warnings(result)
+        .filter((op) => op.path === 'Demo.size.gap')
+        .map((op) => op.message),
+      [
+        `lib cannot read this token across contexts: Token "Demo.size.gap" (mode "density=compact"): '4em' cannot be computed: an em is a fraction of the font size, which only the element has.`,
+      ],
+    );
+  });
+
   it('writes a value a context gives in place of the whole one beneath it, which leaves nothing of itself', async () => {
     createFigmaMock().install();
 

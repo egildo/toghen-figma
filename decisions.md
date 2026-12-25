@@ -2788,3 +2788,21 @@ A run into FigCraft compared a size with the default value of the token that lim
 - **An instance that pins a mode over its component's pin** may be written again by the second and the third run before it settles.
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+## Built: the plan names where a refused value is written (25 December 2026)
+
+**Status:** built, not released. Answer 7a of the nine questions of 25 December 2026. The other half is lib's.
+
+A token with a value lib refuses, in a context that another modifier covers at its default, passed the load. The variable plan then named the token and not the context.
+
+**Now** the plan's warning says both: `lib cannot read this token across contexts: Token "ds.space.md" (mode "density=compact"): '4em' cannot be computed: …`. The words are lib's, and the plan prints them whole, so no code changed here. A test holds the message.
+
+- **It says where the value is written,** not where it fails. That context alone may still resolve, since another modifier covers it.
+- **A value of a set** names the token alone, as before.
+- **A refused value that nothing covers** never reached the plan: the load stops, and its message already named a context of each modifier.
+
+**Needs** the release of `@toghen/lib` after 0.4.2. With 0.4.2 the message is the old one, and the new test fails.
+
+**Measured** on the tests' stand-in for FigCraft: a value and a `calc()` in a covered context, the same two not covered, and a value of a set.
+
+**Not measured:** Figma itself, and the running FigCraft app.
