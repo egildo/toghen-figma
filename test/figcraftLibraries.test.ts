@@ -203,6 +203,21 @@ describe('a library run into FigCraft', () => {
     }
   });
 
+  it('a dry run of lock exits 1 where FigCraft cannot read the library, as the run does', async () => {
+    const fake = await startFakeFigcraft(['target']);
+    try {
+      const port = String(fake.port);
+      const built = await command(['sync', 'fixtures/sample.resolver.json', ...COMPONENTS, '--figcraft', port, '--library', LIBRARY]);
+      assert.equal(built.code, 0, built.stderr);
+      fake.disk.delete(LIBRARY);
+      const dry = await command(['lock', LIBRARY, '--figcraft', port, '--dry-run']);
+      assert.match(dry.stdout, /Dry run: "target" cannot read .*ds\.figcraft: /);
+      assert.deepEqual([dry.code, (await command(['lock', LIBRARY, '--figcraft', port])).code], [1, 1]);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it("finds a library moved to another folder by the id the target's lock holds: a dry run says a run would point it there, and the run does", async () => {
     const fake = await startFakeFigcraft(['target']);
     const moved = join(folder, 'moved', 'ds.figcraft');

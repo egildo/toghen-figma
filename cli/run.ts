@@ -538,9 +538,10 @@ async function finishFigcraftLibrary(
     // A moved library is found by the id the lock holds for it, not at the path it was enabled from.
     const lock = await target.request({ type: 'GET_LOCK', payload: {} }, ['LOCK']);
     const id = lock.type === 'LOCK' ? lock.payload.libraries[name]?.id : undefined;
-    await describeTarget(control, target.pin, path, given, id, library !== undefined, io);
+    const readable = await describeTarget(control, target.pin, path, given, id, library !== undefined, io);
     io.stdout(`Dry run: ${library ? 'the library was not published or saved, and ' : ''}the lock in the target was not written.\n`);
-    return 0;
+    // A run that builds saves the library anew, so only `lock` stops on one that cannot be read.
+    return library || readable ? 0 : 1;
   }
   if (library) {
     // The library's own record goes in first, so the file saved holds it.

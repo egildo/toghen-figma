@@ -2600,6 +2600,7 @@ The entries above marked *not released* since the last release are in this versi
 - **So does a dry run of a file the run refuses**: one that drops its `layoutMode`, a set of the component's name that Toghen did not make, and every other `REFUSE_FOREIGN`. The real run stops at each with one check (`stopOnRefusal`), so the exit code has one too.
 - **With `--allow-breaking` the dry run exits 0 on a breaking step**, as the run would, and still 1 on a refusal, which the flag does not allow.
 - **One line on standard error says why**, as `--prune --dry-run` has its own.
+- **`lock --dry-run` exits 1 where the target's enabled library cannot be read.** It printed `cannot read` and exited 0, and `lock` then stopped at the same file (measured headless, with a file that is no FigCraft file).
 - **What `--prune` lists still exits 1 with `--allow-breaking` too.** That is the ruling of 27 October 2026, a dry run with `--prune` is the listing, and it stands.
 
 **Breaks:** a job whose dry run listed a breaking step and passed now fails. Where the build is given `--allow-breaking`, the check takes it as well.
@@ -2607,6 +2608,8 @@ The entries above marked *not released* since the last release are in this versi
 **Measured** headless with `figcraft-cli` 0.20.0: a member removed and a layout dropped, each dry and for real, with the flag and without; the exit codes agree, and a run with nothing to change exits 0. A removed mode, an artboard's layer and a stray against the tests' stand-ins.
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+**Not covered:** `lock --dry-run` for a library not enabled yet, whose file FigCraft cannot read: a dry run does not open it.
 
 ## Ruled and built: a sync stops at a library that already has its variables (25 December 2026)
 

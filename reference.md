@@ -1246,7 +1246,7 @@ Then `LOCK_WRITE` with the entry from the target's `library.list {assets: true}`
 |---|---|
 | the library is not enabled | `<path> is not enabled in "<target>"; a run would enable it.` |
 | FigCraft lists it at another path | `"<target>" has the library at <the path FigCraft lists>; a run would point it at <path>.` |
-| FigCraft cannot read it | `"<target>" cannot read <path>: <FigCraft's reason>` |
+| FigCraft cannot read it | `"<target>" cannot read <path>: <FigCraft's reason>`; from `lock`, exit code 1, as the run |
 | updates wait there | `"<target>" has N updates from <path> waiting; a run would publish the library first, then accept them.` |
 | the same, from `lock`, which publishes nothing | `…waiting; a run would accept them, then write the lock.` |
 

@@ -900,7 +900,7 @@ Each set's line says how many members the real run would create, write to and de
 
 The exit code is 0 when every step succeeded, and 1 when a check failed, a variable plan stopped, Figma refused a step, the plugin went away, or another program holds port 3055, the only one the plugin may reach. A file with an error builds nothing; a warning stops nothing.
 
-**A dry run exits as the real run would.** It exits 1 when it lists a breaking step, or meets a file the run would refuse, such as one that drops its layout. Give the check the flags of the run after it: with `--allow-breaking` a breaking step no longer fails it, and a refusal still does. What `--prune` lists fails a dry run with or without `--allow-breaking`. What only the writing shows, such as a step Figma refuses, a dry run cannot foresee.
+**A dry run exits as the real run would.** It exits 1 when it lists a breaking step, or meets a file the run would refuse, such as one that drops its layout. Give the check the flags of the run after it: with `--allow-breaking` a breaking step no longer fails it, and a refusal still does. What `--prune` lists fails a dry run with or without `--allow-breaking`. What only the writing shows, such as a step Figma refuses, a dry run cannot foresee. Nor does it open a library that the file has not enabled yet, so what such a library would stop shows only in the real run.
 
 ### A library and the files that use it
 
