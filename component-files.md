@@ -3,11 +3,15 @@
 > What a `.component.kdl` file may say, node by node, for whoever writes one.
 > How to write one, with a worked example, is in [guide.md](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#write-a-component-file); why the format is shaped this way is in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#components-from-files); the reader's API, the engine and the command line are in [reference.md](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#component-files).
 
+**In this page.** Writing a file: [the skeleton](#the-skeleton), [top-level nodes](#top-level-nodes), [properties](#properties), [a segment from an axis](#a-segment-of-a-reference-from-an-axis), [layers](#layers) with [the fields each kind takes](#fields-by-layer-kind), [values](#values), [conditions](#conditions-as-a-component-file-uses-them), [an instance's properties](#an-instances-properties), [exclusions and inclusions](#exclusions-and-inclusions). Taking axes and bindings [from the tokens](#from-the-tokens). What comes of it: [expansion and names](#expansion-and-names), [what is checked](#what-is-checked), [worked examples](#worked-examples). The other two kinds of file: [artboard files](#artboard-files) and [blueprints](#blueprints). Last, [from the file to Figma](#from-the-file-to-figma).
+
 ---
 
 ## What a component file is
 
 A design system describes each Figma component in a text file, `<component>.component.kdl`, kept in its own repository beside the code the component mirrors. The file says what the component is: its properties, its layers, and what makes one variant differ from another. Toghen reads it, expands it into one member per combination of variant values, checks every member, and makes Figma agree with it in place: every node it creates carries a stamp in plugin data naming the part of the file it came from, so running the file again finds that work and changes only the difference, never rebuilding the set.
+
+The same files also build into [FigCraft](https://github.com/storytold/figcraft), a separate design application with a file format of its own. Where the two targets differ, this page says so.
 
 The file is a [kdlet](https://codeberg.org/egildo/kdlet) file: [KDL](https://kdl.dev/) with a small template language on top. kdlet owns the language, `guard`, `when`, `else`, `define` and `+call`; its [manual](https://codeberg.org/egildo/kdlet/src/branch/main/docs/manual.md) is the reference for those. Toghen owns five top-level words and the vocabulary of layers, fields and values, which is Figma's, spelled as the Plugin API spells it. This page is the reference for Toghen's part, and names kdlet's part where a component file meets it.
 
@@ -78,7 +82,7 @@ Each child of `properties` is named for the Figma property type it declares. All
 
 `preferred COMPONENT` and `preferred COMPONENT_SET` are the only children an `INSTANCE_SWAP` or a `SLOT` takes. Each names its component by exactly one of `key="<published key>"` or `name="<component name>"`; both, or neither, is refused with its line.
 
-- **A name** is found as an instance swap's default is: the overrides map, then a declared library, then the file. A `COMPONENT` named after a set offers the set's default variant; a `COMPONENT_SET` must name a set. A name found nowhere, or found twice, stops the run before any write, with its line.
+- **A name** is found as an instance swap's default is: first through the overrides map of names (kept in the Figma file, a name as written to the name to use instead), then in a library the run declares with `--use`, found through [the lock](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#the-lock), the record of each library's keys, then in the file. A `COMPONENT` named after a set offers the set's default variant; a `COMPONENT_SET` must name a set. A name found nowhere, or found twice, stops the run before any write, with its line.
 - **Where each is written.** FigCraft has no published keys, so it takes preferred values by name only, written as the components' ids; one by key is refused there. Figma takes them by key only: one by name is refused by name, before any write, until the desktop app shows that Figma takes a resolved component's key ([what waits for that measurement](https://codeberg.org/Toghen/figma/src/branch/main/decisions.md#measurements-only-the-desktop-app-can-give)). A file meant for both targets leaves preferred values out.
 
 **The rules for an axis.** An axis name may not contain `,` or `=`, which the members' names use, nor `.`, which a guard cannot read: an axis is an input, and kdlet's reference `(input)<Axis>` names a field with no dot. An axis needs at least one value, may not repeat one, and a value may not be empty or contain `,` or `=`. An axis with a space in its name is written in quotes everywhere: `VARIANT "Header in" page content`, `(input)"Header in"`, `exclude "Header in"=content`.
@@ -129,7 +133,7 @@ A **scalar field** is a KDL property on the layer, named as the Plugin API names
 | `grid row=<n> column=<n> [rowSpan=<n>] [columnSpan=<n>]` | The cell a child of a `GRID` layer sits in. `row` and `column` are required, whole numbers of at least 0; a span is a whole number of at least 1 |
 | `dashPattern <value>…` | Dash and gap lengths, as arguments: one token reference to a `strokeStyle` token (its `dashArray` is written, in pixels, at the defaults), or `(literal)` numbers of at least 0. `dashPattern` with no arguments is a solid stroke |
 | `constraints horizontal=<c> vertical=<c>` | How the layer follows its parent's resizing, both axes required, each `MIN` `CENTER` `MAX` `STRETCH` `SCALE` |
-| `modes <Collection>=<mode>…` | Pins the layer to a mode of a variable collection, at least one pair: a local collection, or one a library the run declares with `--use` holds (found through the lock, as the collection its variables are named under). A library's collection is pinned in FigCraft, which checks the mode's name; Figma refuses it until pinning one is measured there. A name found both here and in a library, or in two libraries, is an error. With variable sync's collection per modifier, a pin names a modifier and a context: `modes density=compact`. A member pins its folded axes on its root itself, so the reader refuses a `modes` line on the root that names one of them |
+| `modes <Collection>=<mode>…` | Pins the layer to a mode of a variable collection, at least one pair: a local collection, or one a library the run declares with `--use` holds (found through [the lock](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#the-lock), as the collection its variables are named under). A library's collection is pinned in FigCraft, which checks the mode's name; Figma refuses it until pinning one is measured there. A name found both here and in a library, or in two libraries, is an error. With variable sync's collection per modifier, a pin names a modifier and a context: `modes density=compact`. A member pins its folded axes on its root itself, so the reader refuses a `modes` line on the root that names one of them |
 | `effects <value>…` | Effects, as arguments: shadow tokens, dimension tokens (a layer blur's radius), `(literal)` radii. See [Gradients, effects and layout grids](#gradients-effects-and-layout-grids) |
 | `layoutGrids { … }` | Layout grids, one child node each: `COLUMNS`, `ROWS` or `GRID`, its fields as properties. At least one grid. See [Gradients, effects and layout grids](#gradients-effects-and-layout-grids) |
 
@@ -137,27 +141,63 @@ The reader refuses a structured field written as a KDL property, and a scalar fi
 
 ### Fields by layer kind
 
+In the tables, *all* is every kind of layer. A field sits under the subject it belongs to, and its first column says which kinds take it.
+
+**Every kind, or nearly: showing, size and place**
+
 | Layers | Field | Value |
 |---|---|---|
 | all | `visible` | boolean, a token reference to a `boolean` token (bound), or `(property)` to a `BOOLEAN` property |
-| all | `opacity` | an opacity token, or `(literal)` from 0 to 1. The token must be an opacity (named `opacity`, declared `["OPACITY"]`, or referred to only by opacities); any other token is refused. Its variable holds a percentage, the literal does not: see [the guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#an-opacity-is-a-percentage-in-figma) |
+| all | `opacity` | an opacity token, or `(literal)` from 0 to 1. The token must be an opacity (named `opacity`, declared `["OPACITY"]`, or referred to only by opacities); the run refuses any other token. Its variable holds a percentage, the literal does not: see [the guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#an-opacity-is-a-percentage-in-figma) |
 | all | `rotation` | an angle: a number of degrees from -180 to 180, counter-clockwise as Figma turns, bare or `(literal)`. No token holds an angle, so a bare number is accepted here |
 | all | `modes` | structured |
 | all | `grid` | structured |
 | all | `layoutSizingHorizontal`, `layoutSizingVertical` | `FIXED` `HUG` `FILL` |
-| all | `width`, `height` | size: a dimension. Not on an axis the layer sizes itself on (`HUG`, `FILL`, a text's `textAutoResize`) |
-| all | `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | size: a dimension, or `#null` |
+| all | `width` | size: a dimension. Not on an axis the layer sizes itself on (`HUG`, `FILL`, a text's `textAutoResize`) |
+| `FRAME` `SLOT` `TEXT` `INSTANCE` | `height` | size: a dimension. Not on an axis the layer sizes itself on (`HUG`, `FILL`, a text's `textAutoResize`). A `LINE` has a length and no height |
+| all | `minWidth`, `maxWidth` | size: a dimension, or `#null` |
+| `FRAME` `SLOT` `TEXT` `INSTANCE` | `minHeight`, `maxHeight` | size: a dimension, or `#null` |
+| all | `gridChildHorizontalAlign`, `gridChildVerticalAlign` | `MIN` `CENTER` `MAX` `AUTO`: how a child of a `GRID` layer sits in its cell. Only on a child of a `GRID` |
+| all | `layoutPositioning` | `AUTO` `ABSOLUTE`. Only on a child of a layer with a layout. An `ABSOLUTE` one does not `FILL` |
+| all | `x`, `y` | a dimension, written as a value: Figma cannot bind it. Not on the root, which Toghen places; on a child of a layer with a layout only with `layoutPositioning=ABSOLUTE` |
+| all | `constraints` | structured |
+| all | `blendMode` | Figma's `BlendMode`: `PASS_THROUGH` `NORMAL` `DARKEN` `MULTIPLY` `LINEAR_BURN` `COLOR_BURN` `LIGHTEN` `SCREEN` `LINEAR_DODGE` `COLOR_DODGE` `OVERLAY` `SOFT_LIGHT` `HARD_LIGHT` `DIFFERENCE` `EXCLUSION` `HUE` `SATURATION` `COLOR` `LUMINOSITY` |
+| all | `effects` | structured; not beside `effectStyle` |
 | `FRAME` `SLOT` `TEXT` | `tokens` | a token reference naming a group (see [Bindings from a group](#bindings-from-a-group)) |
+
+**Frames and slots: layout, corners and effects**
+
+| Layers | Field | Value |
+|---|---|---|
 | `FRAME` `SLOT` | `layoutMode` | `NONE` `HORIZONTAL` `VERTICAL` `GRID`; a `SLOT` is never `GRID` |
 | `FRAME` `SLOT` | `primaryAxisAlignItems` | `MIN` `MAX` `CENTER` `SPACE_BETWEEN` `SPACE_EVENLY` `SPACE_AROUND` |
 | `FRAME` `SLOT` | `counterAxisAlignItems` | `MIN` `MAX` `CENTER` `BASELINE` |
 | `FRAME` `SLOT` | `itemSpacing`, `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft`, `gridRowGap`, `gridColumnGap`, `strokeWeight`, `strokeTopWeight`, `strokeRightWeight`, `strokeBottomWeight`, `strokeLeftWeight`, `cornerRadius`, `topLeftRadius`, `topRightRadius`, `bottomRightRadius`, `bottomLeftRadius` | dimension. `cornerRadius` is set first, and a corner field overrides its corner. `itemSpacing` needs a `HORIZONTAL` or `VERTICAL` layer, and a padding a layer with a layout, a `GRID` among them |
-| `FRAME` `SLOT` | `effectStyle` | a token reference to an effect style, made by style sync from a `shadow` token; a token that is only a reference to such a shadow binds its target's style, and a text style named through a typography reference does the same |
+| `FRAME` `SLOT` | `layoutWrap` | `NO_WRAP` `WRAP`. Only on a `HORIZONTAL` or `VERTICAL` layer; a `VERTICAL` one wraps into columns |
+| `FRAME` `SLOT` | `counterAxisAlignContent` | `AUTO` `SPACE_BETWEEN`. Only on a `HORIZONTAL` or `VERTICAL` layer |
+| `FRAME` `SLOT` | `counterAxisSpacing` | dimension, bound: the gap between the rows (or columns) of a wrapping flow. Only on a `HORIZONTAL` or `VERTICAL` layer |
 | `FRAME` `SLOT` | `gridRowSizes`, `gridColumnSizes` | structured |
 | `FRAME` `SLOT` | `clipsContent` | boolean |
+| `FRAME` `SLOT` `INSTANCE` | `layoutGrids` | structured |
+| `FRAME` `SLOT` | `effectStyle` | a token reference to an effect style, made by style sync from a `shadow` token; a token that is only a reference to such a shadow binds its target's style, and a text style named through a typography reference does the same |
+| `FRAME` `SLOT` | `cornerSmoothing` | a number token or `(literal)` from 0 to 1, written as a value: Figma cannot bind it |
+
+**Paint and stroke**
+
+| Layers | Field | Value |
+|---|---|---|
 | `FRAME` `SLOT` `TEXT` | `fills` | structured |
 | `FRAME` `SLOT` `LINE` | `strokes` | structured |
 | `LINE` | `strokeWeight` | dimension |
+| `FRAME` `SLOT` `LINE` | `strokeAlign` | `INSIDE` `OUTSIDE` `CENTER` |
+| `FRAME` `SLOT` `LINE` | `strokeJoin` | `MITER` `BEVEL` `ROUND` |
+| `FRAME` `SLOT` `LINE` | `dashPattern` | structured |
+| `LINE` | `strokeCap` | `NONE` `ROUND` `SQUARE` `ARROW_LINES` `ARROW_EQUILATERAL` `DIAMOND_FILLED` `TRIANGLE_FILLED` `CIRCLE_FILLED` |
+
+**Texts**
+
+| Layers | Field | Value |
+|---|---|---|
 | `TEXT` | `characters` | text, a token reference to a `string` token (bound), or `(property)` to a `TEXT` property |
 | `TEXT` | `textStyle` | a token reference to a text style |
 | `TEXT` | `textAutoResize` | `NONE` `HEIGHT` `WIDTH_AND_HEIGHT` |
@@ -175,24 +215,14 @@ The reader refuses a structured field written as a KDL property, and a scalar fi
 | `TEXT` | `textDecoration` | `NONE` `UNDERLINE` `STRIKETHROUGH` |
 | `TEXT` | `textTruncation` | `DISABLED` `ENDING` |
 | `TEXT` | `leadingTrim` | `CAP_HEIGHT` `NONE` |
+
+**Instances**
+
+| Layers | Field | Value |
+|---|---|---|
 | `INSTANCE` | `component` | a component's name, `(key)"…"`, or `(property)` to an `INSTANCE_SWAP` property; required |
 | `INSTANCE` | `set` | structured: the instance's properties by display name, see [below](#an-instances-properties) |
 | `INSTANCE` | `isExposedInstance` | `#true` or `#false`: its properties listed on the component's instances, see [below](#an-instances-properties) |
-| all | `effects` | structured; not beside `effectStyle` |
-| `FRAME` `SLOT` `INSTANCE` | `layoutGrids` | structured |
-| `FRAME` `SLOT` | `layoutWrap` | `NO_WRAP` `WRAP`. Only on a `HORIZONTAL` or `VERTICAL` layer; a `VERTICAL` one wraps into columns |
-| `FRAME` `SLOT` | `counterAxisAlignContent` | `AUTO` `SPACE_BETWEEN`. Only on a `HORIZONTAL` or `VERTICAL` layer |
-| `FRAME` `SLOT` | `counterAxisSpacing` | dimension, bound: the gap between the rows (or columns) of a wrapping flow. Only on a `HORIZONTAL` or `VERTICAL` layer |
-| `FRAME` `SLOT` | `cornerSmoothing` | a number token or `(literal)` from 0 to 1, written as a value: Figma cannot bind it |
-| all | `gridChildHorizontalAlign`, `gridChildVerticalAlign` | `MIN` `CENTER` `MAX` `AUTO`: how a child of a `GRID` layer sits in its cell. Only on a child of a `GRID` |
-| all | `layoutPositioning` | `AUTO` `ABSOLUTE`. Only on a child of a layer with a layout. An `ABSOLUTE` one does not `FILL` |
-| all | `x`, `y` | a dimension, written as a value: Figma cannot bind it. Not on the root, which Toghen places; on a child of a layer with a layout only with `layoutPositioning=ABSOLUTE` |
-| all | `constraints` | structured |
-| all | `blendMode` | Figma's `BlendMode`: `PASS_THROUGH` `NORMAL` `DARKEN` `MULTIPLY` `LINEAR_BURN` `COLOR_BURN` `LIGHTEN` `SCREEN` `LINEAR_DODGE` `COLOR_DODGE` `OVERLAY` `SOFT_LIGHT` `HARD_LIGHT` `DIFFERENCE` `EXCLUSION` `HUE` `SATURATION` `COLOR` `LUMINOSITY` |
-| `FRAME` `SLOT` `LINE` | `strokeAlign` | `INSIDE` `OUTSIDE` `CENTER` |
-| `FRAME` `SLOT` `LINE` | `strokeJoin` | `MITER` `BEVEL` `ROUND` |
-| `FRAME` `SLOT` `LINE` | `dashPattern` | structured |
-| `LINE` | `strokeCap` | `NONE` `ROUND` `SQUARE` `ARROW_LINES` `ARROW_EQUILATERAL` `DIAMOND_FILLED` `TRIANGLE_FILLED` `CIRCLE_FILLED` |
 
 The format narrows Figma in a few places, on purpose. The wrap fields and `cornerSmoothing` are on `FRAME` and `SLOT`, as the other auto-layout and corner fields are. The stroke fields are on the kinds that take `strokes`. `strokeCap` is on a `LINE` only: a frame's outline has no open end to cap. `x` and `y` are refused where Figma would ignore them, so a run never writes a position the next run reads back as moved.
 
@@ -211,6 +241,8 @@ The engine sets only the fields the file declares, with these exceptions, so tha
 - **A text's sizing** is set after its style, characters and text fields, so an empty text does not freeze at zero width. The font's halves come first among the text fields, since every later write needs the font they make loaded; `maxLines` comes after `textTruncation`, since Figma drops it silently while truncation is off.
 
 A field the file stops declaring keeps the value it has in Figma; the run reports it once. A `layoutMode` is the exception: a layout left on would go on placing what the frame holds, so a file that drops it from a frame that has a layout stops the run before it writes. Write `layoutMode=NONE` to turn the layout off, or give the layout back.
+
+**A field edited by hand.** What a person changed in Figma on a field the file declares is kept, whatever else the file changes on that layer, and every run notes it until the two match: change the file, or pass `--overwrite-drift` to write the file's value over it. What the file never mentions is left alone. The same holds in an artboard file.
 
 ### Gradients, effects and layout grids
 
@@ -266,7 +298,18 @@ Each field it takes is required but `offset`, which is 0 when left out. `count` 
 | `"{{size.sm}}"` | A doubled brace is a literal brace, as in a token's value ([reference grammar](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#reference-grammar)): the text `{size.sm}`, never the token. Written the same in KDL and in the JSON of a data file |
 | a bare word, number, `#true`, `#false` | Plain: an enum, a boolean, text |
 
-**A token where Figma cannot bind it.** A token on a field, or on part of a field, that Figma cannot bind is written as its value at the design system's defaults (the default context of every modifier), and the run's report says so once: the layer will not follow the token until the next run. The value comes from the loaded resolver document, so such a token needs one: with none loaded, the run stops at its line, and a token of a type the field does not take stops it too. Such fields are `x` and `y` (a dimension), `cornerSmoothing` (a number) and `dashPattern` (a `strokeStyle`, as its dash array). Such a part is a colour's alpha in `fills` or `strokes`: the paint's colour is bound to the token's variable, and its opacity is written as the alpha. In FigCraft the bound colour brings its alpha along, which follows the token as the colour does, and nothing is said. A colour with no alpha, or an alpha of 1, is bound and needs nothing more. On a text, `listSpacing` and `maxLines` are always written as their value, and a line height or letter spacing is whenever it is not in pixels: Figma binds those two in pixels only. Which a line height or letter spacing is, only the token's unit says, so a token on either needs the resolver document loaded, in pixels too.
+**A token where Figma cannot bind it.** A token on a field, or on part of a field, that Figma cannot bind is written as its value at the design system's defaults (the default context of every modifier), and the run's report says so once: the layer will not follow the token until the next run. The value comes from the loaded resolver document, so such a token needs one: with none loaded, the run stops at its line, and a token of a type the field does not take stops it too.
+
+| Field | What is written | When |
+|---|---|---|
+| `x`, `y` | a dimension | always |
+| `cornerSmoothing` | a number | always |
+| `dashPattern` | a `strokeStyle`, as its dash array | always |
+| `listSpacing`, `maxLines` | the token's value | always |
+| `lineHeight`, `letterSpacing` | the token's value | when it is not in pixels: Figma binds those two in pixels only |
+| `fills`, `strokes` | the colour's alpha, as the paint's opacity | when the alpha is below 1, and into Figma only |
+
+The colour of a paint is bound to the token's variable whatever its alpha. In FigCraft the bound colour brings its alpha along, which follows the token as the colour does, and nothing is said. Whether a line height or a letter spacing is in pixels, only the token's unit says, so a token on either needs the resolver document loaded, in pixels too.
 
 `literal`, `property`, `key` and `modifier` are the tags the vocabulary gives kdlet. A **dimension** is a token or a `(literal)` number; the reader refuses a bare number, with a message that says what to write instead. A **paint** is a token or a `(literal)` colour; it refuses a bare colour string the same way. Any other tag, or a tag where it is not accepted, is an error.
 
@@ -274,7 +317,7 @@ Each field it takes is required but `offset`, which is 0 when left out. `count` 
 
 The language is kdlet's, and the [manual](https://codeberg.org/egildo/kdlet/src/branch/main/docs/manual.md) is the reference for it. A component file uses it this way.
 
-**A guard names a condition once.** `is (input)state hover pressed` is true when the axis has either value; `not <guard>`, `all { … }` and `any { … }` build larger conditions. A guard reads only variant axes and lists only values the axis has; a guard with no body, which in kdlet marks one the host supplies, is supplied by Toghen when its name is a part key: `guard selected`, written alone, holds where the axis the parts give `selected` to has that value, as `is (input)selection selected` would. Any other guard with no body is refused, and so is one inside a `define`, whose `(input)` reads a parameter. A part key is a value, other than `rest`, of exactly one axis, that axis taken from the parts; a declared axis that has the same value makes it ambiguous, and the guard needs its body. A `when` that names a part key no guard declares fails as any undeclared guard does, and the error says the line to write: kdlet checks a guard's name when it reads the file, before the axes from the tokens are known, so the line stays. A guard is visible in the body it is written in and inward, so one written at the top of the file is visible everywhere except inside a `define`, which is closed.
+**A guard names a condition once.** `is (input)state hover pressed` is true when the axis has either value; `not <guard>`, `all { … }` and `any { … }` build larger conditions. A guard reads only variant axes and lists only values the axis has.
 
 ```kdl
 guard on { is (input)State on }
@@ -283,6 +326,14 @@ guard primary { is (input)variant primary }
 guard header-in-page { not header-in-content }
 guard upcoming { all { not current; not done } }
 ```
+
+**A guard for a part key** needs no body. In kdlet a guard with none is one the host supplies, and Toghen supplies it when its name is a part key: `guard selected`, written alone, holds where the axis the parts give `selected` to has that value, as `is (input)selection selected` would.
+
+- A part key is a value, other than `rest`, of exactly one axis, that axis taken from the parts. A declared axis that has the same value makes it ambiguous, and the guard needs its body.
+- Any other guard with no body is refused, and so is one inside a `define`, whose `(input)` reads a parameter.
+- A `when` that names a part key no guard declares fails as any undeclared guard does, and the error says the line to write: kdlet checks a guard's name when it reads the file, before the axes from the tokens are known, so the line stays.
+
+**Where a guard is visible.** In the body it is written in and inward, so one written at the top of the file is visible everywhere except inside a `define`, which is closed.
 
 **`when` stands inside the layer it changes** and names one or more guards; all must hold. Its properties are fields of that layer, and its children are fields written as child nodes, or child layers.
 
@@ -399,7 +450,7 @@ Axes fold in the vocabulary's order, so an earlier axis folds first. Put variant
 
 A part that a modifier varies keeps its own variable, and its name passes. The check reads every file's `layout=parts` before it checks any name, so a file with `layout=parts` keeps its parts whatever order the files come in.
 
-The command line checks the files before it plans the variables, so the sync learns the layout from the check. A sync that did not check the file folds the component, and a build of a `layout=parts` file then stops, as a reference to a missing variable does. The fold is tested against the Figma mock, and ran in a real file on 13 October 2026; the [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#choose-how-parts-become-variables) says what the file held.
+The command line checks the files before it plans the variables, so the sync learns the layout from the check. A sync that did not check the file folds the component, and a build of a `layout=parts` file then stops, as a reference to a missing variable does.
 
 ### Bindings from a group
 
@@ -430,7 +481,15 @@ The command line checks the files before it plans the variables, so the sync lea
 - **A composite `border`** binds its members written as references to the referenced tokens' variables. A literal member has no variable; the reader warns and does not write it. A `style` other than `solid`, in any context, is an error when the file is read: a layer's dashes are its `dashPattern`, written on the layer itself.
 - **Skipped into the run report's notes**, once per key and layer: a key the table lacks for the layer kind (`transition`, `cursor`, `backgroundColor` on a text), a gap key on a layout where it means nothing, a padding key on a layer with no layout.
 - **Refused:** `tokens` on an `INSTANCE`; a value that is not a whole reference; a reference that names a token, or nothing; no design system given.
-- **A member follows its parts.** A folded axis pins its collection on the member's root, and the bound variable takes that mode's value. An axis left in the path binds the part group the member selects: `button.selected.backgroundColor` for `selection=selected`, and the rest's token where that group does not give the key. Of two part groups that give one key, the one with more parts wins, so `selected.hover` outranks `selected`; on a tie, the later axis in the vocabulary wins. The ranking counts a folded axis's parts too, as the stylesheet does: where the winner is a folded part, the member binds the variable it is a mode of, and its pin selects it. So with `pointer` in the path and `availability` folded, the member `pointer=hover, availability=disabled` binds the rest's `backgroundColor`, whose `disabled` mode is `disabled.backgroundColor`, and not `hover.backgroundColor`, which has no such mode. A reference written outright, `fills "{button.color}"`, names one variable: it follows a folded axis through that variable's modes, but not an axis left in the path. Where a member's selection gives its own token for the key, the read warns, once for the reference, naming each member and the token it skips; bind the group with `tokens=` to follow it, or keep the rest if that is meant.
+
+**A member follows its parts**, by how each axis is laid out:
+
+- **A folded axis** pins its collection on the member's root, and the bound variable takes that mode's value.
+- **An axis left in the path** binds the part group the member selects: `button.selected.backgroundColor` for `selection=selected`, and the rest's token where that group does not give the key.
+- **Of two part groups that give one key,** the one with more parts wins, so `selected.hover` outranks `selected`; on a tie, the later axis in the vocabulary wins. The ranking counts a folded axis's parts too, as the stylesheet does: where the winner is a folded part, the member binds the variable it is a mode of, and its pin selects it.
+- **A reference written outright,** `fills "{button.color}"`, names one variable: it follows a folded axis through that variable's modes, but not an axis left in the path. Where a member's selection gives its own token for the key, the read warns, once for the reference, naming each member and the token it skips. Bind the group with `tokens=` to follow it, or keep the rest if that is meant.
+
+An example of the ranking, with `pointer` in the path and `availability` folded: the member `pointer=hover, availability=disabled` binds the rest's `backgroundColor`, whose `disabled` mode is `disabled.backgroundColor`, and not `hover.backgroundColor`, which has no such mode.
 
 ```kdl
 component Button tokens="{button}"
@@ -472,12 +531,22 @@ The checks run in stages that share one report, and a stage that cannot run says
    - **A size is within its own limits.** On each axis, a size is not under its minimum nor over its maximum, and a minimum is not over its maximum: `FRAME "Box": "width" is (literal)50 and "minWidth" is (literal)100: a width is not under its own minimum; change one of the two`. Only `(literal)` numbers are compared: a token has a value for each mode, and this check reads none.
    - **Something must size a frame that hugs.** A `HORIZONTAL` or `VERTICAL` frame does not hug an axis that every child in its flow fills, since the target sets one of the two back: `FRAME "Face" fills the width of FRAME "Card", which hugs it: a frame cannot hug children that only fill it; give "Card" a fixed width, or a child a width of its own`.
 5. **All members together.** Every `BOOLEAN`, `TEXT` and `INSTANCE_SWAP` property is wired by some layer of some member.
-6. **Names against the design system**, by `toghen-figma check` and by the plugin's check before a sync: every token and style a file names is in the design system, is not one the sync skips where the file needs its variable (a colour that is `currentColor`, or is computed from it, and names no Figma value, a number written as text, the second of two tokens with one name in Figma), does not hold a gradient, a shadow or a text style Figma cannot take, and is not a part the fold took into its rest's variable ([How parts become variables](#how-parts-become-variables)). What only Figma holds, such as a variable that is ambiguous between collections, is the dry run's.
+6. **Names against the design system**, by `toghen-figma check` and by the plugin's check before a sync: every token and style a file names is in the design system, gives a variable of the type its field takes, where the field binds one (a colour on `paddingTop` is refused), is not one the sync skips where the file needs its variable (a colour that is `currentColor`, or is computed from it, and names no Figma value, a number written as text, the second of two tokens with one name in Figma), does not hold a gradient, a shadow or a text style Figma cannot take, and is not a part the fold took into its rest's variable ([How parts become variables](#how-parts-become-variables)). What only Figma holds, such as a variable that is ambiguous between collections, is the dry run's.
+
+   Some faults the tokens alone show pass this check, and the run, dry or real, stops that component before writing it:
+   - on `opacity`, a token that is not an opacity; on another field, one that is;
+   - a token of the wrong kind on `textStyle`, `effectStyle`, `effects`, `dashPattern` or `maxLines`;
+   - a shadow on `fills`.
 7. **What the target does not hold**, by the run, dry or real, before it writes.
    - Into Figma: two layers in one cell of a grid, a `width` or `height` below 0.01, a `maxLines` without `textTruncation=ENDING`, and a preferred value by name. FigCraft holds all four, but for a size of more than two decimals.
    - Into FigCraft: `textTruncation`, `textCase=SMALL_CAPS_FORCED`, `strokeCap=TRIANGLE_FILLED`, a component or a preferred value by a Figma key, a token as the default of a `TEXT` or `BOOLEAN` property, and what FigCraft never settles on, so that every run would write it again or find it changed: more than two decimals on `width`, `height`, `x`, `y`, `rotation`, `lineHeight` or `letterSpacing`, given or in a token that is written as its value; `rotation=-180`; a turned layer the file shows that fills one axis and gives a `(literal)` size on the other; a layer that fills the axis its frame hugs, along the frame's flow or in a grid; `maxLines` beside `maxHeight`. Figma holds them all. The lines are in the [reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#into-figcraft).
 
-A **warning**, found per member: a declared `BOOLEAN`, `TEXT` or `INSTANCE_SWAP` property wired to nothing in that member. It is sometimes what a `when` means, and it is also how a property goes dead by accident. A warning does not stop anything; an error builds nothing.
+A **warning** stops nothing; an error builds nothing. There are four:
+
+- **A property wired to nothing in a member**, a `BOOLEAN`, a `TEXT` or an `INSTANCE_SWAP`. It is sometimes what a `when` means, and it is also how a property goes dead by accident. Where it is meant, write the value as `(literal)`, and nothing is said.
+- **A part key a declared axis leaves out** ([Axes from the parts](#axes-from-the-parts)).
+- **A literal member of a composite `border`**, which has no variable to bind ([Bindings from a group](#bindings-from-a-group)).
+- **A reference that names the rest** where a member's parts give a token of their own (the same section).
 
 A problem with one paint in `fills` or `strokes` points at the node and not at the paint, since kdlet carries one position for a list of arguments.
 
@@ -598,7 +667,7 @@ FRAME Stepper layoutMode=HORIZONTAL layoutSizingHorizontal=HUG layoutSizingVerti
 
 ## Artboard files
 
-A page that documents a system is a frame of instances, not a component. An **artboard file**, `<name>.artboard.kdl`, builds one. It shares this format's layers, fields, values and `when`, `define` and `+call`, and differs in five ways. The reasons are in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#artboard-files).
+A page that documents a system is a frame of instances, not a component. An **artboard file**, `<name>.artboard.kdl`, builds one. It shares this format's layers, fields, values and `when`, `define` and `+call`, and differs as below; where a bullet says so, it works as in a component file. The reasons are in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#artboard-files).
 
 ```kdl
 artboard Reference
@@ -617,18 +686,38 @@ FRAME Page layoutMode=VERTICAL itemSpacing=(literal)16 {
 }
 ```
 
+The data it reads is a token file, here `button.data.json`. A list is a token whose `$value` is a list of records, with no `$type`:
+
+```json
+{
+  "name": { "$type": "string", "$value": "Button" },
+  "properties": { "$value": [
+    { "name": "Variant", "default": "solid" },
+    { "name": "Size", "default": "medium" }
+  ] }
+}
+```
+
+The artboard is run with the components it shows and its data, first as a dry run. The key after `(key)` is a published component's own; a component's name stands there as well.
+
+```sh
+pnpm toghen-figma sync tokens/ds.resolver.json property-row.component.kdl definition-frame.component.kdl reference.artboard.kdl --input button.data.json --dry-run
+```
+
 - **The header is `artboard <Name>`** in place of `component <Name>`, and it takes no `properties`, `exclude`, `include` or `description`; there are no axes and no members. The root `FRAME` is an ordinary frame on the run's page (`--page`, else the current page), found again by its stamp wherever a person moved it, and reconciled in place by address and key. A stamped layer the file stops producing is removed, a breaking step that stops a real run unless `--allow-breaking` is given; what it holds goes with it, in the same step. A layer with no stamp is never touched and is reported.
 - **`set <Name>=<value>…` on an `INSTANCE`** gives the instance's properties, as in a component file ([above](#an-instances-properties)); here a value may also come from the inputs, `set Name=(p)name`.
 - **An `INSTANCE` takes its size:** `width`, `height`, the four limits, `layoutSizingHorizontal` and `layoutSizingVertical`, as in a component file. Its properties are written first and its sizing after, and again whenever a run switches its variant or its component, since either resizes an instance: `INSTANCE Stage component=Panel width=(literal)480 layoutSizingVertical=HUG { set Tone=calm }` stays 480 wide whichever tone it shows. Measured in FigCraft; in Figma it is written the same way and not measured.
 - **`slot <Name> { … }` on an `INSTANCE`** fills the instance's slot with layers written inside it. A slot the component does not have is refused. `each` and `when` work inside it.
-- **Inputs.** `--input <document>` is a resolver-like document, read by lib and resolved at the default contexts. A template reads its resolved tokens by path with `(input)`, and a token whose `$value` is a list of records is a list `each` repeats over. Records are flat, because kdlet reads no dotted path: write `(p)width`, not `(p)size.width`. A reference inside a record resolves like any other, so the data can point at the system's tokens. A reference to something the document lacks is an error with the line. A doubled brace in the data, `"{{size.sm}}"`, is the text `{size.sm}`; but a value that arrives as exactly one reference and lands on `characters` is then read as a token reference, a limit still open.
+- **Inputs.** `--input <document>` is a resolver document or a token file, read by `@toghen/lib` and resolved at the default contexts. A template reads its resolved tokens by path with `(input)`, and a token whose `$value` is a list of records is a list `each` repeats over. Records are flat, because kdlet reads no dotted path: write `(p)width`, not `(p)size.width`. A reference inside a record resolves like any other, so the data can point at the system's tokens. A reference to something the document lacks is an error with the line. A doubled brace in the data, `"{{size.sm}}"`, is the text `{size.sm}`; but a value that arrives as exactly one reference and lands on `characters` is then read as a token reference, a limit still open.
 - **`each` needs a key** (`key=name`), and a repeated layer's address is its name plus the key, so a second run with an inserted row patches that row and leaves the others.
-- **A hand edit** to what the file declares is kept, whatever else the file changes on that layer, and every run notes it until the two match: change the file, or pass `--overwrite-drift` to write the file's value over it. What the file never mentions is left alone.
+- **A hand edit** is kept and noted as in a component file ([above](#what-an-omitted-field-means)).
 - **Refused in an artboard file:** `tokens=`, `(property)`, `isExposedInstance`, a `SLOT` layer, `description`, and a file named `.component.kdl` that holds an `artboard` (and the reverse). A component file still refuses `each` and `slot`.
 
 ## Blueprints
 
 A page is often several components and the artboard that shows them. A **blueprint**, `<page>.blueprint.kdl`, folds their files into one document and says what the page needs. Component files and artboard files stay readable on their own; a blueprint is a way to keep a page together, not a requirement. The reasons are in [specs.md](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#blueprints).
+
+**What a blueprint does today.** The plugin's Build pane keeps one, checks it and lists what it needs. Nothing builds one as a whole yet: each component is built from its own file, and an artboard from the command line. `toghen-figma` does not read a `.blueprint.kdl`; given one, it reads it as a component file and reports errors that do not fit.
 
 ```kdl
 page Buttons
@@ -654,8 +743,8 @@ artboard "Button reference" {
 
 | Node | How many | What it says |
 |---|---|---|
-| `page <Name>` | exactly one | The Figma page the blueprint builds into |
-| `tokens <entry>… [name="…"] [overrides="…"]` | at most one | What the core's `load` is given, in its three forms: one resolver document, one token file, or several token files. `name` is the collection's name for token files; `overrides` the file that holds the overrides map. In the plugin it is held against what was loaded; it reads no file |
+| `page <Name>` | exactly one | The Figma page the blueprint is for |
+| `tokens <entry>… [name="…"] [overrides="…"]` | at most one | What the core's `load` is given, in its three forms: one resolver document, one token file, or several token files. `name` is the collection's name for token files; `overrides` the file that holds the load's overrides map, which sends a `$ref` to another location. In the plugin it is held against what was loaded; it reads no file |
 | `library <Name>` | any number | A library whose components, styles and variables the page names |
 | `component <Name> … { … }` | any number | A component file: the header's attributes (`tokens=`, `layout=`, `across=`) stay on this line, and the braces hold the rest of the file |
 | `artboard <Name> { … }` | any number | An artboard file, the same way |
@@ -677,4 +766,4 @@ artboard "Button reference" {
 
 ## From the file to Figma
 
-The plugin reads and checks the file, compares it with what Figma holds, and changes the difference. Two ways bring it the file: `toghen-figma sync` or `components` from the repository, and the Build pane, which keeps a file in the Figma file. The drill is in the [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#from-the-repository-to-figma), and the engine's contract (what it resolves, the steps, the stamps, what breaks instances) is in the [reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#rundesired-options-promisereport).
+The plugin reads and checks the file, compares it with what Figma holds, and changes the difference. Two ways bring it the file: `toghen-figma sync` or `components` from the repository, and the Build pane, which keeps a component file or a blueprint in the Figma file; an artboard file is built from the command line only. To try a file with no plugin, `check` reads it against the tokens, and `--figcraft-file <path>` builds it into a FigCraft file with no app open. The drill is in the [guide](https://codeberg.org/Toghen/figma/src/branch/main/guide.md#from-the-repository-to-figma), and the engine's contract (what it resolves, the steps, the stamps, what breaks instances) is in the [reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#rundesired-options-promisereport).
