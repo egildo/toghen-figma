@@ -87,7 +87,7 @@ Each is said in full where the link goes. The component model's own words, compo
 
 - **The sum**: the collections a document builds in Figma, one for its base and one per modifier and per folded part axis, whose modes add up instead of multiplying into every combination ([specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#variables-per-modifier-the-sum)).
 - **To fold**: to keep a part axis of the components, such as `state`, in a collection of its own with a mode per part, so that one variable carries every part. An axis that does not fold stays in the path, one variable per part ([Axis collections](#axis-collections-and-a-components-layout)).
-- **A chain**: the variables of a token two or more modifiers define, each in one modifier's collection and pointing at the next. The earlier ones are its links ([Variable sync operations](#variable-sync-operations)).
+- **A chain**: the variables of a token two or more modifiers define, each in one modifier's collection and pointing at the next. Each is a link; the last has the token's own name, the earlier ones `<path>--<modifier>` ([Variable sync operations](#variable-sync-operations)).
 - **A stamp**: the mark Toghen keeps on each object it writes, saying what the object is, so that a run finds it again whatever its name ([The stamp](#the-stamp)).
 - **A receipt**: the part of a stamp that holds, for each field Toghen wrote, a hash of what Figma reported right after. A field that reports something else since was changed by hand, which is drift ([Drift](#drift)).
 - **A stray**: a stamped member of a component that is outside any set ([The end of a run](#the-end-of-a-run)).
@@ -724,13 +724,15 @@ A token counts as covered when the variable stamped for it, in the collection it
 
 | In | The line | When |
 |---|---|---|
-| `removed` | `removed "x" (id)`, and `; its copy "x" (id) keeps no stamp` where a person had copied one | a stray was removed |
-| `removed` | `removed the set "Gone" (12:3) from page "Old"` | a set or an artboard with no source was removed |
+| `removed` | `removed "x" (id)` | a stray was removed |
+| `removed` | `removed the set "Gone" (12:3) from page "Old"` | a set, or `the artboard`, with no source was removed |
+| `removed` | either line, then `; its copy "x" (id) keeps no stamp` | a person had copied what was removed |
 | `moved` | `moved "Dot" to 0, 7381` | the restack moved a set |
 | `notes` | `page "Components": a run would restack "B", "C"` | a dry run: the sets that would move at today's sizes, with no positions |
 | `notes` | `page "Components": "H" was moved by hand and would be left where it is` | a dry run |
 | `notes` | `page "Old" holds nothing now; it is left as it is` | the removals emptied a page |
-| `notes` | | a set moved by hand overlaps something |
+| `notes` | `"H" was moved by hand and overlaps "Dot"; it was left where it is.` | a set moved by hand overlaps something |
+| `notes` | `"x" (id) is a copy of Toghen's member "x", outside any set, left alone` | a person's copy of a member is outside any set |
 
 ### Running from the command line
 
@@ -849,11 +851,11 @@ To standard output, one JSON array: per file, in the order given, `{ file, compo
 
 | Option | Commands | What it does | Beside it, and the exit code |
 |---|---|---|---|
-| `--name <name>` | all but `lock` | `options.name` of `load`, and `name` of `LOAD_DOCUMENT`: the collection's name for token files, the name of their common folder when absent | A resolver document ignores it. Token files that share no folder need it, else exit 1 |
+| `--name <name>` | all but `lock` | `options.name` of `load`, and `name` of `LOAD_DOCUMENT`: the collection's name for token files, the name of their common folder when absent | A resolver document ignores it. Token files that share no folder need it, else exit 1. With `components` it is read only beside `--resolver` |
 | `--overrides <map.json>` | all but `lock` | A JSON object read from the file, `options.overrides` of `load` and `overrides` of `LOAD_DOCUMENT`: a `$ref` as written → the location to read instead | With `components` it is read only beside `--resolver`. A file that is not one JSON object stops the run before it listens, exit 1: `--overrides <file> must hold one JSON object: …` |
 | `--collection <name>` | `variables`, `sync` | `collectionName` for `PLAN_VARIABLE_SYNC` and `PLAN_STYLE_SYNC`: the base collection's name, the document's when absent | See [A collection under another name](#a-collection-under-another-name) |
 | `--resolver <entry.json>` | `components` | The entry, loaded into the plugin first, that a file's `(modifier)` axes and `tokens=` are answered from | A file that needs one and gets none stops with a problem, exit 1 |
-| `--page <name>` | `components`, `sync` | `RunOptions.page` | |
+| `--page <name>` | `components`, `sync` | `RunOptions.page`: the page a new set or artboard goes on; the current page when absent | A page the file does not have stops each component, exit 1: `no page named "<name>" in this file` |
 | `--input <document>` | `components`, `sync`, `check`, `members` | The resolver document an artboard file's `(input)` is answered from, bundled by lib's `load` and resolved at the default contexts, its tokens nested by path with each leaf its resolved `$value`. See [artboard files](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md#artboard-files) | Refused when no artboard file is among the files. A document that does not resolve stops the run before it waits for the plugin, exit 1 |
 | `--dry-run` | all three; `lock` in FigCraft | Plans every step and writes nothing. Its `LOAD_DOCUMENT` carries `dryRun`, so an older build's root record is read in memory and left in the file. See [What a dry run is told](#what-a-dry-run-is-told) | A breaking step alone leaves the exit code 0. It is 1 when a check fails, a plan or a component stops, or `--prune` lists something |
 | `--overwrite-drift` | all three | `overwriteDrift` of both plans and of `RunOptions`: every drifted mode and style, and every component or artboard field edited by hand since Toghen wrote it, is written with the document's value | Without it a hand edit is kept and reported, and the exit code stays 0 |
@@ -917,7 +919,7 @@ It is said on one line of standard error, followed by the whole usage text, exit
 | no component file | `no component file given`; for `sync`, `no component file given; variables syncs the tokens alone` |
 | anything but `.json` files given to `variables`; a single dash too, `-x`, is read as a file | `variables takes the entry and nothing else; sync runs component files too` |
 | `--input` with no artboard file | `--input is read only when an artboard file (<name>.artboard.kdl) is among the files; none is` |
-| `--figcraft` with no port from 1 to 65535 | `--figcraft takes the port FigCraft's control socket listens on, a number; got <value>` |
+| a `--figcraft` that is not a whole number from 1 to 65535 | `--figcraft takes the port FigCraft's control socket listens on, a number; got <value>` |
 | a `--figcraft-file` of another kind | `--figcraft-file takes a .figcraft file, which the run saves; got <path>` |
 | `--figcraft` with `--figcraft-file` | `--figcraft and --figcraft-file do not go together: one runs into the app, the other into a file with no app` |
 | `--use` with `--library` | `--use and --library do not go together: …` |
@@ -1114,7 +1116,7 @@ Before the plan is reported or written, `refuses` lists what the writer does not
 | `CREATE_ARTBOARD` | the frame and its layers as above; then, as a second batch, what fills the new instances' slots, each layer made with the instance's slot layer as its parent |
 | `ADD_PROPERTY` · `EDIT_PROPERTY` · `DELETE_PROPERTY` · `RENAME_AXIS` | `component.addProperty` · `component.editProperty {default, preferred}`, each where it changed, then, for an `INSTANCE_SWAP`, `variable.bind` for the layout grids of the instances that follow it, for a `TEXT` `node.set {x, y}` for the texts that do, and `instance.setProperties` for each stamped instance of the set that shows the last default · `component.deleteProperty` · `component.editProperty {name, newName}` |
 | `CREATE_MEMBER` | every new member in one batch, `Add members to <component>`: built as above, given each of the set's properties (`component.addProperty {id: <the member>}`), wired, moved off the set's top-left corner, whose member FigCraft takes for the default, then `node.reparent`ed after the members there |
-| `CREATE_LAYER` | the layer made, then `node.reorder`; a `SLOT` layer by `component.makeSlot` where the set has no such property, which gives it to every member, else by `component.bindProperty {layer, property, field: "slot"}`, `makeSlot` refusing a property that exists. One that went with its instance's slot is made again, with what it holds |
+| `CREATE_LAYER` | the layer made, then `node.reorder`; a `SLOT` layer by `component.makeSlot` where the set has no such property, which gives it to every member, else by `component.bindProperty {layer, property, field: "slot"}`, `makeSlot` refusing a property that exists. A layer that went with its instance's slot, when the instance took another component or variant, is made again, with what it holds |
 | `REPLACE_LAYER` | as `CREATE_LAYER`, then the old one is deleted, its children, or the ones in `rescue`, moved out before with `node.reparent` |
 | `MOVE_LAYER` | `node.reparent {parent, index}`, then the `rotation`, `x` and `y` the layer had, since FigCraft keeps its place on the canvas. The `index` counts the parent's children as the run's earlier steps left them, without the layer that moves |
 | `PATCH_LAYER` · `SWAP_COMPONENT` | `instance.swap` for a swap, to the variant nearest to the one shown (`variantFor`), the new component's defaults for the old one's (`instance.setProperties`), an instance's properties, then the fields the patch writes, with every field of the instance nobody changed by hand when a property is written, then what a person changed and those writes took (`giveBack`: a sizing a size fixes, an instance's own fields another variant drops), then its name again |
@@ -1463,7 +1465,7 @@ Never executed. They carry the plan's findings to the UI.
 
 | Operation | Description |
 |---|---|
-| `SKIP` | A path needing no work: Figma agrees, holds a local edit, or cannot take the value ([A skip](#a-skip)) |
+| `SKIP` | A path the plan writes nothing for: Figma agrees, holds a local edit, or cannot take the value ([A skip](#a-skip)) |
 | `NOTE` | Something said that is neither a problem nor a step: the variables left offered to every field, the variables or styles no token has any more (`3 variables are left over: …`), a token given the same value twice in a load, a row of a discovery or a relink. Carries `message`. Shown by the dry run and in the run report, not counted as a warning |
 | `SWAP_COMPONENT` | A relink plan's row: one stamped instance a build would swap to another component. Carries `path` (the kept file's name) and `message`, the step's summary (`"Glyph" in "Badge/Tone=calm" swaps from … to …`). Only `PLAN_RELINK` makes it |
 | `WARNING` | Something the user should know. Carries `message`, an optional `path`, and `stops: true` when the plan cannot go on ([A warning](#a-warning)) |
