@@ -33,7 +33,7 @@ In the tokens, a component is a group; a part is a state or a variant of it, suc
 
 The drill, from a fresh checkout to a synced file. The rest of this guide explains each step; this is the order. To work on the plugin's screen alone, with no command line, take steps 1 and 2, then [load a token document](#load-a-token-document) there.
 
-For a [FigCraft](https://github.com/storytold/figcraft) file, take step 1 and go to [Syncing into FigCraft](#syncing-into-figcraft), or, with no app open, to [A FigCraft file with no app](#a-figcraft-file-with-no-app-continuous-integration): there is no plugin to import and nothing to pair.
+For a [FigCraft](https://github.com/storytold/figcraft) file, take step 1 and go to [Syncing into FigCraft](#syncing-into-figcraft), or, with no app open, to [A FigCraft file with no app](#a-figcraft-file-with-no-app-continuous-integration): there is no plugin to import and nothing to pair. The component file of step 3 serves there too.
 
 ### 1. Get the plugin
 
@@ -288,9 +288,9 @@ Remove a context, say `dim` from a `theme` of three, and its mode in Figma has n
 
   Where the collection would hold more than ten modes until then, one context replaced by another in a modifier of ten, the mode goes first, and the row says so: `it is deleted before "c20" is added, since Figma allows 10 modes`. A run that stops in between is finished by the next.
 
-A modifier cannot be left with one context: the document is refused when it loads. Remove the modifier too.
+**Execute** from the screen, which deletes no mode, writes nothing in that last case, and names the mode that has to go: run the command line with `--allow-breaking`, or delete the mode in Figma and plan again.
 
-**Execute** from the screen, which deletes no mode, writes nothing in the case of the full collection, and names the mode that has to go: run the command line with `--allow-breaking`, or delete the mode in Figma and plan again.
+A modifier cannot be left with one context: the document is refused when it loads. Remove the modifier too; its collection then stays, as below.
 
 A modifier's **default** context is never deleted this way: Figma fixes a collection's default mode when it is created, so a removed default is reported and that collection is left alone. Removing a whole modifier, or the last part of a folded axis, leaves its collection in place, reported. Its tokens get new variables in the collection the document now gives them, and component files and **Apply** take those. What someone bound to an old variable by hand stays bound to it; delete the collection in Figma once nothing uses it.
 
@@ -408,7 +408,7 @@ Export writes the design system you loaded, not what the Figma file holds: no va
 
 ## Apply tokens to layers
 
-Two ways put tokens on layers that no component file built: **Apply**, which takes tokens from the loaded document, and **conventions**, which take variables by a naming pattern. Both bind through the same field writer a build uses.
+Two ways put tokens on layers that no component file built: **Apply**, which takes tokens from the loaded document, and **conventions**, which take variables by a naming pattern. Apply binds through the same field writer a build uses.
 
 ### Apply a token or a group
 
@@ -871,6 +871,8 @@ The entry is one resolver document, one token file, or several token files merge
 | build the sets on another page | `--page <name>`, a page the file already has: Toghen makes none |
 | name the collection token files make | `--name <name>` |
 | swap one file for another without editing the document | `--overrides <map.json>`, such as `{ "./brand.tokens.json": "./brand-dark.tokens.json" }` |
+| write into FigCraft, not through the plugin | `--figcraft` or `--figcraft-file`; see [FigCraft](#figcraft) |
+| give an artboard file its data | `--input <document>`; see [artboard files](#a-documentation-page-from-the-repository-artboard-files) |
 | use a library | `--library` or `--use`; see [A library and the files that use it](#a-library-and-the-files-that-use-it) |
 
 The [reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#the-command-line-toghen-figma) defines every option, says which command takes it, and lists what a run prints. Three of them can cost you something:
@@ -885,9 +887,13 @@ Without it, a breaking step in the variables stops the run before anything is wr
 
 ### What a dry run tells you, and the exit code
 
-A dry run goes through every step. A name a component uses that an earlier step would create counts as present and is listed as `pending`, so `figma:check` passes where the real run would; a name that nothing would create stops it.
+A dry run goes through every step. A name a component uses that an earlier step would create counts as present and is listed as `pending`, so `figma:check` passes where the real run would; a name that nothing would create stops it. A variable someone renamed in the file counts under the name the sync would give it back.
 
-The exit code is 0 when every step succeeded, and 1 when a check failed, a variable plan stopped, Figma refused a step, or the plugin went away. A file with an error builds nothing; a warning stops nothing. **A dry run that lists a breaking step still exits 0**, except for what `--prune` lists. So a green check does not promise that the real run goes through: look for `breaking:` in its output.
+An instance of a set that an earlier file of the run creates or changes is checked by the set's name only. Its properties and slots are checked when the set is built, so the real run can still stop on one the set no longer has.
+
+Each set's line says how many members the real run would create, write to and delete, and each artboard's how many layers, so a dry run also tells whether the file is up to date. It imports nothing from a library; what an earlier run imported is found in the file and compared.
+
+The exit code is 0 when every step succeeded, and 1 when a check failed, a variable plan stopped, Figma refused a step, the plugin went away, or another program holds port 3055, the only one the plugin may reach. A file with an error builds nothing; a warning stops nothing. **A dry run that lists a breaking step still exits 0**, except for what `--prune` lists. So a green check does not promise that the real run goes through: look for `breaking:` in its output.
 
 ### A library and the files that use it
 
@@ -960,9 +966,11 @@ What differs from Figma:
 - **A slot's limits hold in FigCraft from 0.21.0.** The run writes them there, and a set built by an earlier version gets them on its next run. A designer who fills an instance's slot meets them, and so does an artboard: one that puts more in a slot than it holds stops with FigCraft's own line, such as `the slot "Body" holds at most 1 layer`.
 
   In 0.20.0, which takes no limits, Toghen keeps them beside its stamp and nothing holds a slot to them.
-- **Figma's keys are refused.** A component named by a Figma key, and preferred values written `key=`, stop the run before it writes anything, the dry run included. Name components instead: preferred values take `name=` (see [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md)).
+- **Some things a file says are refused.** The component or artboard that says one of them is not built, a dry run included; the variables, the styles and the other files are written, and the run exits 1. With no app open, nothing is saved.
 
-  So do `textTruncation`, since FigCraft's truncation is a sizing mode rather than Figma's ending, the line cap `TRIANGLE_FILLED` and the text case `SMALL_CAPS_FORCED`, which FigCraft has no match for, and a `TEXT` or `BOOLEAN` property whose default is a token.
+  Figma's keys are the first: a component named by a Figma key, and preferred values written `key=`. Name components instead: preferred values take `name=` (see [component-files.md](https://codeberg.org/Toghen/figma/src/branch/main/component-files.md)).
+
+  Others are `textTruncation`, since FigCraft's truncation is a sizing mode rather than Figma's ending, the line cap `TRIANGLE_FILLED` and the text case `SMALL_CAPS_FORCED`, which FigCraft has no match for, and a `TEXT` or `BOOLEAN` property whose default is a token. The [reference](https://codeberg.org/Toghen/figma/src/branch/main/reference.md#into-figcraft) lists them all, with the line each prints.
 - **Close other tabs carefully.** Closing a tab before the target during a run moves the target, and the run stops; the step it was on may have gone to the file now in its place. Undo it there.
 - **One program at a time.** FigCraft's commands act on the file a window shows. Two programs driving the same FigCraft switch it under each other. Start a second FigCraft on another port for the second one.
 
@@ -1129,7 +1137,7 @@ After, the `VARIANT State (modifier)"state"` line goes. The axes come from the p
   If your FigCraft keeps its settings elsewhere, set `FIGCRAFT_CONFIG_DIR` for the run to that folder (for a portable copy, `config` beside the app), or `FIGCRAFT_CONTROL_DIR` to the folder that holds the tokens.
 
   Where the run cannot read that file, as in a sandbox, start FigCraft with a `FIGCRAFT_CONTROL_TOKEN` of your own, 32 characters or more, and give the run the same one.
-- **The conventions file is refused.** The root value must be a JSON array, and every item needs `id`, `pattern`, `property`, `nodeTypes` and `variableType`, non-empty.
+- **The conventions file is refused.** The root value must be a JSON array, and every item needs `id`, `pattern`, `property` and `variableType`, non-empty strings, and `nodeTypes`, a list of strings.
 - **Audit shows `MISSING`.** No variable has the name the pattern gives. Run variable sync first, then audit again.
 - **The export has more in it than expected.** Untick **$extensions**.
 - **The command line reports `names no variable`.** The variables are not in the file yet: run `sync`, or `variables` before `components`. In a dry run of `sync` the names its own plan would create count as present. A file with `layout=parts` run against a folded sync reports the same. A name of a folded part is caught earlier, by `check`, which names the variable to use.
