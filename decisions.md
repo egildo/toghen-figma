@@ -2806,3 +2806,14 @@ A token with a value lib refuses, in a context that another modifier covers at i
 **Measured** on the tests' stand-in for FigCraft: a value and a `calc()` in a covered context, the same two not covered, and a value of a set.
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+## Checked: the answers above, by another reader (25 December 2026)
+
+**Status:** checked, not released. Each repair of the four entries above that changed the source was undone in turn, and its test failed, but for one line.
+
+- **A test was missing.** The command line also says `noDocument` with each component it builds. Without that, a plugin that holds a document from an earlier load would record it in a set built with none, and only that document's `--prune` would list the set. The code was right. `test/figcraftPrune.test.ts` now holds it.
+- **What a shared set costs,** measured with 0.20.0 and 0.21.0, and now in the guide. Where two documents declare a component of one name, the set counts as built from the one that ran last. Once that document drops its component, its `--prune` lists the set, though the other still declares it. Version 0.3.2 listed it for either.
+
+**Measured** headless on new random layers, five runs of each file: 242 with `figcraft-cli` 0.20.0 and 233 with 0.21.0. 63 and 54 never settled. Each of them is refused, and no other.
+
+**Not measured:** Figma itself, and the running FigCraft app.

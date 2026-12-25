@@ -217,5 +217,10 @@ describe('--prune for tokens', () => {
       /^warning: 1 set is declared by no file of this run and is left alone: "Note"; it was built from the token document "Demo"/m,
     );
     assert.deepEqual(sets().sort(), ['Card', 'Note']);
+
+    // What that command builds records none, though this process still holds "Other": any run may list it.
+    io.readFile = () => 'component Loose\nFRAME Loose layoutMode=VERTICAL\n';
+    assert.equal(await main(['components', 'loose.component.kdl', '--figcraft', String(fake.port)], io), 0, said);
+    assert.match((await sync(BEFORE, note('lead'), '--prune', '--dry-run')).stdout, /breaking: the set "Loose"/);
   });
 });
