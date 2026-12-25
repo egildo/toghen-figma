@@ -2668,3 +2668,23 @@ A library only enabled in the file has left no copy there. So a `sync` of the li
 - **A refused value of a `$root` that two modifiers write said the token twice,** the second time by a path of lib's own: `"ds.brand.$root" cannot be written in theme / night: Token "ds.brand.root~theme": …`. The second name is now left out, as for every other token. The fault was in 0.3.1 too.
 
 **Measured** headless with the `figcraft-cli` 0.21.0 inside the FigCraft app, which the entries above say was not on this machine: the 166 layers, three runs each. Every literal size outside a token limit that the third run still wrote is refused, and none that settled. A minimum over a maximum where one of the two is a token is still written on every run and not refused, as said above.
+
+## Ruled and built: every run says what no file of it declares (25 December 2026)
+
+**Status:** built, not released. Answer 2a of 25 December 2026. It replaces one part of the ruling of 27 October 2026 (*Ruled and built: removing what has no source*): that a run not told its files are the whole system lists nothing outside them. The rest of that ruling stands.
+
+A component renamed in its file built a new set beside the old one, and no run said a word of the old one unless it was given `--prune`. Variables and styles left over were already counted on every sync.
+
+**Now** every `components` and `sync` run, dry or real, into Figma and into FigCraft, prints one note before its plans: `note: 1 set and 1 artboard are declared by no file of this run: "Gone", "Old"; if these files are the whole system, --prune lists them, and with --allow-breaking removes them.`
+
+- **True of a partial run.** It says *this run*, and makes the advice depend on the files being all of them.
+- **Ten names at most**, sets first, then `and N more`. The counts are whole.
+- **A note:** no exit code changes, nothing is removed, and with `--prune` the listing stands alone.
+- **One search.** The note and `--prune` read the same list. The note leaves out the look for a person's copies, which only a removal needs.
+- **The screen is as it was.** Its note of variables left over is the Sync pane's, which reads no component file. The Build pane builds one file at a time and shows no such note.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, the same output from both: a renamed component, whose old set is named by the dry run, the build and each run after it; a deleted artboard; one file of several, with `--skip-unchanged` and `--allow-breaking` too; 15 left out, ten named; a run on every file, which prints no note and plans nothing; `--prune`, which prints its listing and no note, and after the removal nothing. With 0.20.0 alone, an artboard in a file that uses a library: the library's set is not named.
+
+**Not covered:** two systems built into one file. A set's stamp does not name its token document, so a run of either names the other's sets, and `--prune` lists them, as it did before (measured).
+
+**Not measured:** Figma itself, and the running FigCraft app.

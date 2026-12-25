@@ -111,3 +111,51 @@ describe('--prune: what no file declares', () => {
     assert.equal(lastOf(mock, 'COMPONENTS_CHECKED').orphans, undefined);
   });
 });
+
+describe('without --prune: what no file of the run declares is said, once, in a note', () => {
+  useFigmaMock();
+
+  const noteOf = async (mock: FigmaMockHandle, files: Array<{ fileName: string; text: string }>, options = {}) => {
+    await CHECK_COMPONENTS({ files, dryRun: true, ...options });
+    return lastOf(mock, 'COMPONENTS_CHECKED').undeclared;
+  };
+  const rest = (them: string): string =>
+    `if these files are the whole system, --prune lists ${them}, and with --allow-breaking removes ${them}.`;
+
+  it('names one set, in a dry run and a real one, and removes nothing', async () => {
+    const { mock, gone } = await built();
+    const said = `1 set is declared by no file of this run: "Gone"; ${rest('it')}`;
+    assert.equal(await noteOf(mock, [KEPT]), said);
+    assert.equal(await noteOf(mock, [KEPT], { dryRun: false }), said);
+    assert.equal(await noteOf(mock, [KEPT], { dryRun: false, allowBreaking: true }), said);
+    await FINISH_COMPONENTS({ allowBreaking: true });
+    assert.ok(mock.node(gone));
+  });
+
+  it('is silent with --prune, whose listing says it, and where the files declare everything', async () => {
+    const { mock } = await built();
+    assert.equal(await noteOf(mock, [KEPT], { prune: true }), undefined);
+    assert.equal(await noteOf(mock, [KEPT, { fileName: 'gone.component.kdl', text: GONE }]), undefined);
+  });
+
+  it("names no copy of a person's and no set or frame Toghen did not make", async () => {
+    const { mock, kept } = await built();
+    page('Page 1').appendChild((mock.node(kept) as Node).clone());
+    figmaOf().createFrame().name = 'Mine';
+    assert.equal(await noteOf(mock, [KEPT, { fileName: 'gone.component.kdl', text: GONE }]), undefined);
+  });
+
+  it('counts sets and artboards apart, and names ten at most', async () => {
+    const { mock } = await built();
+    await runFile(mock, BOARD, {}, 'board.artboard.kdl');
+    assert.equal(await noteOf(mock, [KEPT]), `1 set and 1 artboard are declared by no file of this run: "Gone", "Board"; ${rest('them')}`);
+    const more = Array.from({ length: 9 }, (_, at) => `More${at}`);
+    for (const name of more) await run(desiredFromText(component(name)));
+    const ten = ['Gone', ...more].map((name) => `"${name}"`);
+    const note = (await noteOf(mock, [KEPT])) ?? '';
+    assert.ok(note.startsWith('10 sets and 1 artboard are declared by no file of this run: '), note);
+    assert.ok(note.endsWith(` and 1 more; ${rest('them')}`), note);
+    for (const name of ten) assert.ok(note.includes(name), `${name} in ${note}`);
+    assert.ok(!note.includes('"Board"'), note);
+  });
+});

@@ -803,6 +803,13 @@ Edit the file and run it again. The set is never rebuilt: rebuilding would chang
     The check before a sync writes anything lists them: `"interaction=disabled" (26:522) is a member outside any set, left by an earlier run; it is removed with --allow-breaking.`
 
   Figma does not detach an instance of a removed member or move it to another variant: it keeps pointing at the removed component, and someone has to swap it. An instance loses a removed property together with its override of it, and keeps every other override.
+- **A renamed component is a new set.** The run builds a set of the new name, and the component files and artboards of the run that name it move to it. The old set stays, as does the set of a deleted file, or an artboard whose file was renamed or deleted. Every `components` and `sync` run says so in one note:
+
+  ```
+  note: 1 set is declared by no file of this run: "Chip"; if these files are the whole system, --prune lists it, and with --allow-breaking removes it.
+  ```
+
+  A run on some of your files names the others' too, ten at most: it cannot know what you left out. The note removes nothing and fails no run. The options are in [Syncing from a repository](#syncing-from-a-repository).
 - **A renamed axis is renamed.** When the only change to the axes is one name, in the same place and with the same values, the run renames the axis in Figma: every member keeps its node and every instance keeps its value. The dry run says `axis "state" is renamed "interaction"`.
 
   Rename two axes at once, or rename one and change its values, and it reads as members removed and added, which breaks instances; rename in two runs to keep them.
@@ -889,6 +896,8 @@ Without it, a breaking step in the variables stops the run before anything is wr
 **`--skip-unchanged`** leaves a set or an artboard unread when nothing it is built from has changed since the last real run. **A change made by hand in one is not looked for**, so keep a run without the flag for that.
 
 **`--prune`** takes the files you give as the whole system. Give it every file, or it takes the ones left out for gone. Each set and artboard Toghen made in the file that none of them declares is listed as breaking, and, where tokens are synced, so is [each variable and style no token has any more](#a-token-that-moves-or-goes). With `--allow-breaking` they are removed at the end of the run; without it, a real run stops before its first write. Where a library and a file of artboards are built by two runs, the `sync` into the library and the `components` run into the artboards each take it, for their own file.
+
+Without it, a run only says in a note how many there are, and names up to ten of the sets and artboards. A set does not say which token document it was built from: where two systems are built into one file, a run of either names the other's sets, and `--prune` lists them too. Do not prune such a file.
 
 ### What a dry run tells you, and the exit code
 

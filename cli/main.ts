@@ -65,6 +65,7 @@ it trusts the fingerprint: a change made by hand in such a set or artboard is no
 --prune says the files given are the whole system: each set and artboard Toghen made in the file that none of them declares is listed as breaking,
 and, where tokens are synced, so is each variable and style the document's sync wrote that no token has any more. A real run with --allow-breaking too
 removes them at its end; a page or a collection it leaves empty stays. A dry run that lists any exits 1, for a check to fail on.
+Without --prune a note says how many there are, names up to ten of the sets and artboards, and changes no exit code.
 `;
 
 /** An artboard file by its name; any other file is a component file. */

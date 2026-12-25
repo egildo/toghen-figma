@@ -1,6 +1,15 @@
 import type { Command, Response } from '../../shared/protocol.js';
 import { ComponentRunError } from '../components/errors.js';
-import { beginRun, findOrphans, findStrays, finishRun, notePruning, orphanLine, strayLine } from '../components/endOfRun.js';
+import {
+  beginRun,
+  findOrphans,
+  findStrays,
+  finishRun,
+  notePruning,
+  orphanLine,
+  strayLine,
+  undeclaredNote,
+} from '../components/endOfRun.js';
 import { checkComponents, runComponentFile } from '../components/file.js';
 import { brokenSetProblems } from '../components/snapshot.js';
 import { getState } from '../runtimeState.js';
@@ -44,17 +53,24 @@ export async function CHECK_COMPONENTS(payload: CheckComponentsCommand['payload'
   const strays = payload.files.length > 0 ? (await findStrays()).map(strayLine) : [];
   if (strays.length > 0 && !payload.dryRun && !payload.allowBreaking) problems.push(...strays);
   // With --prune the files are the whole system: what none declares is breaking, as a stray is, and goes at the end.
+  // Without it they may be some of the files, so it is a note.
   let orphans: string[] = [];
+  let undeclared: string | undefined;
+  const declared = { components: new Set(components), artboards: new Set(artboards) };
   if (payload.prune && errors.length === 0) {
-    const declared = { components: new Set(components), artboards: new Set(artboards) };
     notePruning(declared);
     orphans = (await findOrphans(declared)).map(orphanLine);
     if (orphans.length > 0 && !payload.dryRun && !payload.allowBreaking) problems.push(...orphans);
-  }
+  } else if (problems.length === 0 && payload.files.length > 0) undeclared = await undeclaredNote(declared);
   if (problems.length === 0)
     return postToUi({
       type: 'COMPONENTS_CHECKED',
-      payload: { files: payload.files.length, ...(strays.length > 0 ? { strays } : {}), ...(orphans.length > 0 ? { orphans } : {}) },
+      payload: {
+        files: payload.files.length,
+        ...(strays.length > 0 ? { strays } : {}),
+        ...(orphans.length > 0 ? { orphans } : {}),
+        ...(undeclared !== undefined ? { undeclared } : {}),
+      },
     });
   postToUi({
     type: 'ERROR',

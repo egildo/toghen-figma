@@ -1225,7 +1225,7 @@ FRAME Nest layoutMode=VERTICAL {
     }
   });
 
-  it('lists, with --prune, an artboard no file declares: a dry run fails on it, and a run allowed to break removes it from the file', async () => {
+  it('says in a note that no file declares an artboard, and lists it with --prune: a dry run fails on it, and a run allowed to break removes it from the file', async () => {
     const fake = await startFakeFigcraft();
     const without = async (flags: string[]) => {
       let stdout = '';
@@ -1238,7 +1238,7 @@ FRAME Nest layoutMode=VERTICAL {
         pairingFile: join(here, 'never-written'),
       };
       const code = await main(
-        ['sync', 'fixtures/sample.resolver.json', ...FILES.slice(0, 2), '--figcraft', String(fake.port), '--prune', ...flags],
+        ['sync', 'fixtures/sample.resolver.json', ...FILES.slice(0, 2), '--figcraft', String(fake.port), ...flags],
         io,
       );
       return { code, stdout, stderr };
@@ -1246,14 +1246,23 @@ FRAME Nest layoutMode=VERTICAL {
     try {
       assert.equal((await sync(fake)).code, 0);
       const showcase = named(fake, 'FRAME', 'Showcase');
-      const dry = await without(['--dry-run']);
+      const NOTE =
+        /^note: 1 artboard is declared by no file of this run: "Showcase"; if these files are the whole system, --prune lists it, and with --allow-breaking removes it\.$/gm;
+      for (const flags of [['--dry-run'], []]) {
+        const plain = await without(flags);
+        assert.equal(plain.code, 0, plain.stderr);
+        assert.equal(plain.stdout.match(NOTE)?.length, 1, plain.stdout);
+      }
+      assert.ok(layers(fake).includes(showcase), 'a note removes nothing');
+      const dry = await without(['--prune', '--dry-run']);
       assert.equal(dry.code, 1);
       assert.match(dry.stdout, new RegExp(`breaking: the artboard "Showcase" \\(${showcase.id}\\) on page "[^"]+" has no source`));
+      assert.doesNotMatch(dry.stdout, NOTE);
       assert.match(dry.stderr, /one set or artboard has no source; a run with --prune and --allow-breaking removes it/);
-      const stopped = await without([]);
+      const stopped = await without(['--prune']);
       assert.equal(stopped.code, 1);
       assert.ok(layers(fake).includes(showcase), 'a run without --allow-breaking writes nothing');
-      const done = await without(['--allow-breaking']);
+      const done = await without(['--prune', '--allow-breaking']);
       assert.equal(done.code, 0, done.stderr);
       assert.match(done.stdout, new RegExp(`removed the artboard "Showcase" \\(${showcase.id}\\)`));
       assert.ok(!layers(fake).some((node) => node.name === 'Showcase'), 'the artboard is gone from the file');

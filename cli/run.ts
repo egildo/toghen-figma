@@ -639,6 +639,9 @@ async function runSteps(
     // With --prune, so are the sets and artboards no file declares; a dry run that lists any fails, for a check to catch it.
     if (checked.type === 'COMPONENTS_CHECKED') orphans = checked.payload.orphans?.length ?? 0;
     for (const line of (checked.type === 'COMPONENTS_CHECKED' && checked.payload.orphans) || []) io.stdout(`breaking: ${line}\n`);
+    // Without it, one note counts them: the files may be some of the system's.
+    if (checked.type === 'COMPONENTS_CHECKED' && checked.payload.undeclared !== undefined)
+      io.stdout(`note: ${checked.payload.undeclared}\n`);
   }
 
   // The component files go in dependency order, in a real run and a dry run alike (`shared/components/order.ts`):
