@@ -58,8 +58,10 @@ function operationRow(op) {
     case 'SET_VARIABLE_VALUE':
       return row('UPDATE', op.tokenPath, op.modeName);
     case 'RENAME_VARIABLE':
-    case 'RENAME_STYLE':
       return row('UPDATE', op.path, `renamed ${op.name}`);
+    case 'RENAME_STYLE':
+      // A name given by hand is lost, so the step says it on its own row (R14).
+      return row('UPDATE', op.path, `renamed ${op.name}`, { problem: 'warn', message: op.message });
     case 'SET_CODE_SYNTAX':
       return row('UPDATE', op.path, `code ${op.value}`);
     case 'SET_VARIABLE_SCOPES':

@@ -5,7 +5,7 @@ import { render } from './render.js';
 import { getState, setState, showResults } from './state.js';
 import { initShell } from './shell.js';
 import { initBridge } from './bridge.js';
-import { inspect, inspectIfShowing } from './inspect.js';
+import { inspect, inspectIfShowing, inspectionWithout } from './inspect.js';
 import { initTabs } from './components/tabs.js';
 import './components/results.js';
 import './components/status-bar.js';
@@ -66,13 +66,11 @@ function initResponses() {
           componentResult: null,
           resultsExecute: null,
           errorMessage: null,
-          // A picture of the previous document describes nothing here. Cleared
+          // A picture of another document describes nothing here. Cleared
           // rather than left standing, because a stale one looks exactly like a
-          // fresh one.
-          inspection: null,
+          // fresh one. The same document loaded again keeps what of it still holds.
+          ...(p.changed ? { inspection: inspectionWithout(p.changed) } : { inspection: null, inspectOpenPath: null, tokensTrail: null }),
           popover: null,
-          inspectOpenPath: null,
-          tokensTrail: null,
           // A new document brings its own graph right behind this message.
           tokenGraph: response.type === 'DOCUMENT_LOADED' ? null : getState().tokenGraph,
           // Sync, Tokens and Apply need a document; with none, the Load pane is the way in.
@@ -85,6 +83,8 @@ function initResponses() {
         if (loaded) {
           lookAtCollections();
           inspectIfShowing();
+          // As after a run: the Tokens pane in front looks again, and a picture it kept stays until the answer.
+          if (getState().activePanel === 'tokens') inspect();
         }
         break;
       }

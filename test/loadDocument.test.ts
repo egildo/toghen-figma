@@ -470,3 +470,75 @@ describe('LOAD_DOCUMENT: through the core', () => {
     assert.equal(state.report, undefined, 'a load’s rows are its answer’s, not the state’s');
   });
 });
+
+describe('loading the document that is already loaded says which tokens changed', () => {
+  useFigmaMock();
+  beforeEach(() => resetState());
+
+  const color = (red: number) => ({ $type: 'color', $value: { colorSpace: 'srgb', components: [red, 0, 0] } });
+  const to = (path: string) => ({ $type: 'color', $value: `{${path}}` });
+  const documentOf = (tokens: object, name: string | undefined = 'Demo', dark: object = {}) =>
+    JSON.stringify({
+      version: '2025-11-01',
+      ...(name ? { name } : {}),
+      sets: { base: { sources: [tokens] } },
+      modifiers: { theme: { default: 'light', contexts: { light: [], dark: [dark] } } },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
+    });
+  const TOKENS = { ink: color(0), paper: color(1), text: to('ink') };
+  /** Loads one document after another, and gives what the last load says changed, without the collection's name. */
+  const changed = async (...jsons: [string, string?][]) => {
+    const messages = setupFigmaMock();
+    for (const [json, fileName] of jsons) await LOAD_DOCUMENT(oneFile(json, fileName));
+    const loads = [...messages].filter((message) => message.type === 'DOCUMENT_LOADED');
+    assert.equal(loads.length, jsons.length);
+    return (loads.at(-1)!.payload!.changed as string[] | undefined)?.map((path) => path.slice(path.indexOf('.') + 1)).sort();
+  };
+
+  it('none, when it is as it was; and nothing at all on a first load', async () => {
+    assert.equal(await changed([documentOf(TOKENS)]), undefined);
+    resetState();
+    assert.deepEqual(await changed([documentOf(TOKENS)], [documentOf(TOKENS)]), []);
+  });
+
+  it('a value, and the token that refers to it, however small the difference', async () => {
+    assert.deepEqual(await changed([documentOf(TOKENS)], [documentOf({ ...TOKENS, ink: color(0.0001) })]), ['ink', 'text']);
+  });
+
+  it('a reference sent to another token of the same value', async () => {
+    const twins = { ...TOKENS, coal: color(0) };
+    assert.deepEqual(await changed([documentOf(twins)], [documentOf({ ...twins, text: to('coal') })]), ['text']);
+  });
+
+  it('a token that refers to one through another, though its own value is the same', async () => {
+    const chain = { ...TOKENS, note: to('text') };
+    const dark = { ink: color(0.5) };
+    assert.deepEqual(await changed([documentOf(chain)], [documentOf(chain, 'Demo', dark)]), ['ink', 'note', 'text']);
+  });
+
+  it('a token that comes to live in another collection, one added and one removed', async () => {
+    assert.deepEqual(await changed([documentOf(TOKENS)], [documentOf(TOKENS, 'Demo', { paper: color(1) })]), ['paper']);
+    resetState();
+    const { paper: _paper, ...rest } = TOKENS;
+    assert.deepEqual(await changed([documentOf(TOKENS)], [documentOf({ ...rest, line: color(1) })]), ['line', 'paper']);
+  });
+
+  it('a token with a folded part that keeps a variable of its own, when that part changes: its mode is an alias to it', async () => {
+    const vocabulary = { 'com.toghen': { css: { parts: { pointer: { hover: ':hover' } } } } };
+    const chip = (dark: number) => ({ ui: { chip: { hover: { bg: color(dark) } } } });
+    const tokens = { ...TOKENS, ui: { $extensions: vocabulary, chip: { bg: color(1), hover: { bg: color(0.5) } } } };
+    assert.deepEqual(await changed([documentOf(tokens, 'Demo', chip(0.2))], [documentOf(tokens, 'Demo', chip(0.3))]), [
+      'ui.chip.bg',
+      'ui.chip.hover.bg',
+    ]);
+  });
+
+  it('nothing for another document: another name, or, with no name, another file', async () => {
+    assert.equal(await changed([documentOf(TOKENS)], [documentOf(TOKENS, 'Other')]), undefined);
+    resetState();
+    const unnamed = documentOf(TOKENS, '');
+    assert.equal(await changed([unnamed, 'a.resolver.json'], [unnamed, 'b.resolver.json']), undefined);
+    resetState();
+    assert.deepEqual(await changed([unnamed, 'a.resolver.json'], [unnamed, 'a.resolver.json']), []);
+  });
+});

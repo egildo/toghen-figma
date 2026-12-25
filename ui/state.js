@@ -61,6 +61,8 @@ const initialState = {
    * must not render the same way. A run leaves it standing, so it may be older
    * than the file, and wherever it is drawn it says when it was taken (R15).
    * Another document clears it: a picture compares one document with the file.
+   * The same document loaded again takes out only the tokens that changed, and
+   * marks it `partial`.
    */
   inspection: null,
   inspecting: false,

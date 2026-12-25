@@ -150,7 +150,13 @@ function checkScalar(sink: Sink, name: string, spec: FieldSpec, json: Json, at: 
       return;
 
     case 'angle':
-      if ((tagName === null || tagName === 'literal') && typeof raw === 'number' && Number.isFinite(raw)) return;
+      if ((tagName === null || tagName === 'literal') && typeof raw === 'number' && Number.isFinite(raw)) {
+        // A target reads back the same angle within half a turn, so another number would be written on every run.
+        if (Math.abs(raw) <= 180) return;
+        const turn = raw - 360 * Math.ceil((raw - 180) / 360);
+        sink.error(`"${name}" takes a number of degrees from -180 to 180, not ${show(json)}: write ${Number(turn.toFixed(6))}`, at);
+        return;
+      }
       fail('a number of degrees');
       return;
 

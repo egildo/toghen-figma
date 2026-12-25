@@ -140,9 +140,10 @@ export type Operation =
     }
   /**
    * Gives a style Toghen wrote the name of its token again, after a person renamed it: a component file names a style by
-   * its token. Runs before every create and update, and is said by a `WARNING`. The name is not in the receipt, so no stamp is written.
+   * its token. Runs before every create and update. `message` says which name went: the screen draws it on the step's row, and
+   * the command line prints it as a warning. The name is not in the receipt, so no stamp is written.
    */
-  | { kind: 'RENAME_STYLE'; styleId: string; name: string; path: string }
+  | { kind: 'RENAME_STYLE'; styleId: string; name: string; path: string; message: string }
   /**
    * Removes a style no token has any more, at the end of a run. Planned only with `prune: 'remove'`, and always beside
    * the `BREAKING` row that says so. `strip` names the person's copies of it, as `DELETE_VARIABLE`'s does.

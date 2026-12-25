@@ -77,8 +77,8 @@ export type Step =
   | { kind: 'CREATE_ARTBOARD'; member: Member }
   /**
    * What stops the run before it writes: a set of the component's name that Toghen did not make, or in its own a property
-   * of a declared name and another type, neither of which is adopted by name; or a layout a person changed, in which the
-   * file asks for what it cannot hold.
+   * of a declared name and another type, neither of which is adopted by name; a layout a person changed, in which the
+   * file asks for what it cannot hold; or a layout the file no longer names, which would stay.
    */
   | { kind: 'REFUSE_FOREIGN'; component: string; nodeIds: string[]; message: string }
 

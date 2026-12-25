@@ -414,8 +414,17 @@ function diffMember(
   const what = artboard ? 'artboard' : 'member';
   /** The fields a person changed that the run keeps, by the layer's address. */
   const left = new Map<string, string[]>();
-  /** The frames whose layout a person changed and the run keeps, each with the fields of it that differ. */
+  /** The frames whose layout a person changed and the run keeps, each with the fields of it that differ: none where the file names no layout. */
   const relaid: Array<{ layer: Layer; existing: LayerSnapshot; changed: string[] }> = [];
+  const refuse = (layer: Layer, id: string, why: string): void =>
+    void steps.push({
+      kind: 'REFUSE_FOREIGN',
+      component,
+      nodeIds: [id],
+      message: `${what} "${member.name}", layer "${layer.address}": ${why}`,
+    });
+  /** The two ways on where a frame has a layout and the file names none. */
+  const eitherWay = (mode: string): string => `write layoutMode=NONE to turn it off, or layoutMode=${mode} to keep it`;
 
   /**
    * Which of a layer's fields to write, from the two comparisons with its receipt. Figma against the receipt: a field
@@ -459,9 +468,16 @@ function diffMember(
     }
     if (kept.length > 0) left.set(layer.address, kept);
     const changed = kept.filter((field) => FRAME_LAYOUT.includes(field));
-    if (existing && changed.length > 0) relaid.push({ layer, existing, changed });
+    const unnamed = existing?.layout !== undefined && existing.layout.mode !== 'NONE' && !declared.includes('layoutMode');
+    if (existing && (changed.length > 0 || (unnamed && !('layoutMode' in existing.receipt)))) relaid.push({ layer, existing, changed });
     const dropped = Object.keys(existing?.receipt ?? {}).filter((field) => !declared.includes(field));
     for (const field of dropped) {
+      // A layout left as it is would go on placing what the frame holds, whatever place the file gives it.
+      if (field === 'layoutMode' && unnamed) {
+        const { mode } = existing!.layout!;
+        refuse(layer, nodeId, `the file no longer gives it a layoutMode, and its layout, ${mode}, would stay; ${eitherWay(mode)}`);
+        continue;
+      }
       // A corner the file drops beside a `cornerRadius` is the radius's again, unless a person changed it; a side likewise.
       const whole = declared.find((name) => FIELDS[name]?.token?.bind?.parts?.includes(field));
       if (whole !== undefined && existing!.reported[field] === existing!.receipt[field] && !kept.includes(whole)) {
@@ -656,13 +672,16 @@ function diffMember(
       }
     }
     if (asks.size === 0) continue;
+    const wants = `and the file ${[...asks].join(', and ')}`;
     const [was, is] = changed.length === 1 ? ['was', 'is'] : ['were', 'are'];
-    steps.push({
-      kind: 'REFUSE_FOREIGN',
-      component,
-      nodeIds: [existing.id],
-      message: `${what} "${member.name}", layer "${layer.address}": its ${changed.join(' and ')} ${was} changed by hand and ${is} kept, and the file ${[...asks].join(', and ')}; pass --overwrite-drift to write the file's layout, or put the layout back`,
-    });
+    const mode = existing.layout!.mode;
+    refuse(
+      layer,
+      existing.id,
+      changed.length === 0
+        ? `the file gives it no layoutMode, it has a layout, ${mode}, ${wants}; ${eitherWay(mode)}`
+        : `its ${changed.join(' and ')} ${was} changed by hand and ${is} kept, ${wants}; pass --overwrite-drift to write the file's layout, or put the layout back`,
+    );
   }
 
   if (touched || steps.some(({ kind }) => kind !== 'LEAVE' && kind !== 'OVERWRITE')) {

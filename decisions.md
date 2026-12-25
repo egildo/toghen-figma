@@ -2483,3 +2483,111 @@ Released in 0.1.16. Found by a consumer's sync against `figcraft-cli` 0.15.1, he
 **Not measured:** Figma itself, and the running FigCraft app.
 
 **Closes:** the first and the third *Noticed, not fixed* lines of the entry above.
+
+## Ruled and built: files that never settle, and a layout the file drops (24 December 2026)
+
+**Status:** done, not released.
+
+**Where it comes from.** Answers 6a and 7a of [the questions of 24 December 2026](https://codeberg.org/Toghen/house), both Egildo's.
+
+**Built, 6a, in the check.** What says two things in either target, or reads back as another number, is refused with its line:
+
+- **A text's sizing against its `textAutoResize`:** `HUG` beside `NONE`, and `FILL` beside `WIDTH_AND_HEIGHT`, on either axis; a width of `HUG` beside `HEIGHT`, in a frame with a layout. The last passes where the text is placed by hand, fills the height, or has a `minWidth` or a `maxWidth`, since it can settle there. A hidden text passes too, but for `HUG` beside `NONE`: it settles on the second run.
+- **A `rotation` past half a turn.** 270 reads back as -90. Figma's typings say the same: it returns -180 to 180.
+
+**Built, 6a, in a run into FigCraft only.** Figma's documentation has nothing against these, so the check passes them. A run into FigCraft, dry or real, stops before it writes and says what to write instead:
+
+- **More than two decimals** on `width`, `height`, `x`, `y`, `rotation`, `lineHeight` and `letterSpacing`, the last two and the place also where a token is written as its value. The other fields keep their decimals.
+- **`rotation=-180`**, which FigCraft keeps as 180.
+- **A turned layer that fills one axis and gives a literal size on the other.** Filling moves both. At half a turn, with a token for the size, or with none, it settles. Hidden, it settles on the second run.
+- **A layer that fills the axis its frame hugs**, beside another, along the flow or in a grid. This supersedes *Measured but left alone* in the entry of 25 October 2026 on two sizing issues.
+- **`maxLines` beside `maxHeight`.** FigCraft keeps the one written last.
+
+**Built, 7a.** A file that drops `layoutMode` from a frame or a slot that has a layout stops the run before it writes, in both targets, in a set and in an artboard, `--overwrite-drift` or not. The line names the layer and both ways on: `layoutMode=NONE`, or the layout back. Where the receipt no longer holds the field, because an earlier version ran after the file dropped it, the run stops only if the file places a layer in that frame.
+
+**What breaks.** A file that says one of these stops, where it was built and then written, or called changed by hand, on every run. A unitless line height such as 1.33333 stops a run into FigCraft; 1.3333, which is 133.33%, passes.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, each file run three times by 0.3.0 from npm and by this version: some 2000 written cases on both, 3500 random files on one of the two (1050 on 0.20.0), and on both the examples of the documents that are whole files, or could be made whole. Every pair above failed on both. No file that 0.3.0 settles is refused, but for one kind: a layer turned by 90 degrees whose literal size happens to be the one that filling gives it.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Noticed, not refused:**
+
+- **A text with `textAutoResize` and a `minWidth` or a `maxWidth`**, in a frame with a layout, settles or not by how long its characters are: `WIDTH_AND_HEIGHT` never does where the limit is met, `HEIGHT` beside `HUG` where it is not. Without `textAutoResize` both settle.
+- **A layer whose `visible` is a token** passes the rules that a hidden one passes, since the token may hide it. A `visible` wired to a property goes by the property's default.
+- **A size outside a limit that is a token**, or the reverse, never settles. The check compares two literals only, as decided under 31a.
+- **`HEIGHT` beside a width of `HUG` in an instance's slot**, whose layout the file does not say.
+- **A frame that hugs across its flow, whose first layer fills it**, is built fixed by the first run and put right by the second. The third has nothing to do. So is a layer whose size the first run squeezes, in a small frame with a large gap.
+- **A size smaller than the frame's own paddings and stroke** never settles in 0.20.0, and does in 0.21.0.
+
+**Closes** two lines of the list that ends the entry of 23 December 2026 on what FigCraft keeps, drops and reports: *A width or a height with more than two decimals*, and *A layer that is turned and fills grows with each write*. *A field the file drops keeps its value* is closed for `layoutMode`.
+
+## Found in review: files that never settle, and a dropped layout (24 December 2026)
+
+**Status:** fixed, not released. A second reading of the entry above, held against 0.3.0 from npm.
+
+- **A `rotation` just above -180, such as -179.996,** stopped a run into FigCraft with the advice to write -180, which the next run refused. The line now says 180.
+- **Two tests were missing:** a layer that only the second member has is refused too, and a dropped `layoutMode` is said once for each layer.
+
+**Measured** headless with `figcraft-cli` 0.21.0 and 0.20.0, three runs of each file by both versions: some 1900 written cases on both, 1400 new random files on one of the two, and the examples of the documents. No file that settles with 0.3.0 was refused. Every number the FigCraft lines say to write for a layer inside the root settles, with the fix above. In 60 files that 0.3.0 had built in 0.21.0, none that had settled gained a step or a stop.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+**Noticed, not refused:** a `fontSize` below 1, or in the thousands (1234.567 settles, 12345.678 does not), is patched on every run by both versions.
+
+## Built: a style renamed by hand is one row, and the same document keeps the picture (24 December 2026)
+
+**Status:** built, not released. Answers 12 and 13 of 24 December 2026.
+
+- **A style renamed by hand gives one row (12).** The plan held a `RENAME_STYLE` step and a `WARNING` beside it. The sentence is now the step's own `message`, drawn on its row as a problem, since a name given by hand is lost. The command line prints it as the same `warning:` line. The plan's `warnings` no longer count it; `renames` does, as before.
+- **The document already loaded, loaded again, keeps the Tokens pane's picture, with its time (13).** So a sync from the command line does not clear it. It is the same document when it has the same name, as its stamps are read, or, with no name, the same file. Another document still clears the picture.
+- **A token the document changed leaves the picture.** The load compares the two documents' sums, and `DOCUMENT_LOADED` names in `changed` the tokens that differ, came or went, and those that refer to one of them at any distance. They read *not inspected*, so no old value stands beside a new one. A picture some tokens have left can say what drifted, and never that nothing did (R11, R16): Sync gives no `no drift` and no clean collection from it.
+- **With the Tokens pane in front, a load looks again**, and the kept picture stays until the answer, as after a run.
+- **A token nobody has looked at says *not looked* beside *bound to*.** It said that there was no variable, which now could stand for as long as the picture does.
+
+**Breaks:** a tool that reads the rename's `WARNING` in a style plan must read `RENAME_STYLE`'s `message`.
+
+**Measured** on the tests' stand-in for Figma: 14,000 random pairs of documents, one an edit of the other, with hand edits and renames in the file. Of 92,291 tokens kept in the picture, a fresh look said something else of 33. In 31 the state and the document's values were the same, and only the reason or what Figma holds differed. Of the other two, one was blocked in both looks, for another reason, and one read as current where it is now outdated: the same colour, a value before and an alias now. The picture says when it was taken. The screen was driven in the preview page in both themes, at the three window sizes, and by keyboard. Headless in `figcraft-cli` 0.21.0 and 0.20.0: a style renamed by hand gives the `warning:` line in a dry run and a real one, and the run after has nothing to do.
+
+**Not measured:** Figma itself.
+
+## Found in review: the kept picture and folded parts (24 December 2026)
+
+**Status:** fixed, not released. A second reading of the entry above, on random documents with folded parts, two modifiers and computed values.
+
+- **A token with a folded part could keep an old answer.** A part that contexts vary keeps a variable of its own, and the mode of its rest links to that one. A change to the part took only the part out of the picture, and the rest could still read as agreeing with Figma, or show a mode the document no longer gives it. `changed` now follows those links too, as it follows references.
+- **A folded part said *not looked* beside *bound to* right after a look.** It has no variable, so a look has no answer for it. After a whole look it says *no variable to be bound to* again; *not looked* is for when nothing has looked, or when tokens have left the picture.
+
+**Measured** on the tests' stand-in, a fresh look against the kept picture: before, of 62,378 tokens kept over 5,218 pairs of documents, 41 showed the document's side otherwise and 25 more had another state. Now, of 112,649 over 9,557 pairs, one differs: blocked in both looks, for another reason. Of the tokens taken out, about a quarter would have read the same. For 8,000 tokens the comparison takes 57 ms, beside the 0.6 s it takes to read the document.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+## A computed value wrong only where two modifiers act together is said (24 December 2026)
+
+**Status:** decided by Egildo and built, not released. Tight points `u` at `v`, night changes `v`, and `pad` is `calc({u} * 2)`: neither context alone changes `pad`, both together do, and no collection has a mode for the two. The variable was written with no warning.
+
+**Now:** the warning a computed value already had names the pair: `"ds.pad" is computed from "ds.u", which has another value in theme=night with density=tight. The variable keeps the value computed at the defaults there.` It gives no way out, since writing the token again in either context would not give the value there. So does the sentence at the end of the warning of a reference written as its value.
+
+**Two warnings change their words.** Where the token's cell is for `theme=night` and tight changes the source only beside night, the warning named `density=tight` alone, where the source has its usual value. It names the two.
+
+**Also found, and closed:** a cell of an earlier modifier that a later modifier's default covers and its other context uncovers had no warning at all, because the search for the source started from the covering definition. It starts from the cell's own.
+
+**What is asked.** Only pairs of the modifiers lib says the token depends on, and only where what the cell refers to has another value in the pair; the values are shared between tokens. No product of all the contexts is walked.
+
+**Measured:** 43,513 random documents of two or three modifiers, against lib: no value wrong at one context or at two without a warning, where 11,972 with the released code had 1616 such values. A document with some 1800 tokens, 300 of them computed, and seven modifiers of 2 to 10 contexts: the sum took 1.1 s before and 1.4 s after where each computed token has two sources and 258 warnings are due, and 1.8 s before and 3.2 s after where each has seven and 300 are. At worst, seven sources that every context changes and a product with zero that never does, 1.8 s and 6.2 s.
+
+**Not covered:** a value that only three contexts together change, 153 of the 43,933 wrong values met at three contexts in 29,755 of those documents, is written with no warning. In a chain, a pair can be named where a third modifier's default hides the wrong value, and one pair in some 8500 was named where the value was right.
+
+**Not measured:** Figma itself, and FigCraft. Only warnings change, and no value written does.
+
+### Found in review: a context named where the value is right (24 December 2026)
+
+- **A context is named only where Figma can show the cell and it is wrong.** Where a later modifier's default covers a cell, the context that uncovers it may write the source too, and the value is then right in every combination. The warning named another modifier's context all the same, which 0.3.0 did in fewer cases. Now the contexts that uncover the cell are asked first. They are walked only for a cell that is covered.
+
+**Measured:** 54,946 random documents of two to four modifiers, 10,247 of them with colours, `$extends`, folded parts, `currentColor` and `figma.include`: no value wrong at one context or at two without a warning, and no context or pair named that is right in every combination. This closes the last clause of *Not covered* above. The times of the entry above did not change. Values that only three contexts change are still not looked for.
+
+**Measured again, 25 December 2026.** A size that is a token, outside a literal limit, settles: 0 steps on the second and third run, headless on figcraft-cli 0.20.0 and 0.21.0. Only a literal size outside a limit that is a token is written on every run, so *or the reverse* in the entry on files that never settle is wrong.
+
+## Released: 0.3.1 (25 December 2026)
+
+The entries above marked *not released* since the last release are in this version.

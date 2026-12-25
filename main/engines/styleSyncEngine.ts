@@ -457,11 +457,12 @@ export class StyleSyncEngine {
 
       const stamped = styleIndex.byToken[keyOf(route.styleType, path)];
       if (stamped && stamped.style.name !== styleName) {
-        renames.push({ kind: 'RENAME_STYLE', styleId: stamped.id, name: styleName, path });
-        operations.push({
-          kind: 'WARNING',
-          message: `The style of "${path}" was renamed "${stamped.style.name}" in Figma; it is named "${styleName}" again.`,
+        renames.push({
+          kind: 'RENAME_STYLE',
+          styleId: stamped.id,
+          name: styleName,
           path,
+          message: `The style of "${path}" was renamed "${stamped.style.name}" in Figma; it is named "${styleName}" again.`,
         });
       }
 

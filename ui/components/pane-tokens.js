@@ -83,6 +83,8 @@ export function tokenModel(state) {
   }
   for (const token of byPath.values()) {
     const own = base.get(token.path);
+    // A whole look has no answer for a folded part, which has no variable; one that tokens have left says nothing of it.
+    token.looked = !!token.report || (!!state.inspection && !state.inspection.partial);
     token.dot = own === 'none' && upstream.has(token.path) ? 'upstream' : own;
     if (token.dot === 'upstream') token.upstreamOf = upstream.get(token.path);
   }
@@ -309,7 +311,7 @@ function edges(token, boundLayers) {
   rows.push([
     'bound to',
     !report?.variableName
-      ? '<span class="faint">no variable to be bound to</span>'
+      ? `<span class="faint">${token.looked ? 'no variable to be bound to' : 'not looked'}</span>`
       : !bound
         ? '<span class="faint">counting…</span>'
         : bound.failed
@@ -514,7 +516,9 @@ class TgPaneTokens extends TgElement {
           ? 'Nothing has been compared yet. Look again to compare the document with Figma.'
           : state.tokensQuery.trim()
             ? 'No token matches.'
-            : 'Nothing differs.'
+            : state.inspection.partial
+              ? 'Nothing differs among the tokens inspected.'
+              : 'Nothing differs.'
         : 'No token matches.';
       this.patch(`${head}<p class="empty-line">${why}</p>`);
       return;

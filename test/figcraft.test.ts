@@ -758,7 +758,7 @@ describe("Figma's operations as FigCraft commands", () => {
   });
 
   it('gives a style its name back with its name alone', () => {
-    const translation = translate({ kind: 'RENAME_STYLE', styleId: 'S:1', name: 'fx/low', path: 'Demo.fx.low' });
+    const translation = translate({ kind: 'RENAME_STYLE', styleId: 'S:1', name: 'fx/low', path: 'Demo.fx.low', message: 'renamed' });
     assert.deepEqual(translation.steps, [{ command: 'style.update', params: { style: 'S:1', name: 'fx/low' } }]);
     assert.equal(translation.idOf([{ ok: true }]), 'S:1');
   });

@@ -36,7 +36,9 @@ export function driftKnownFrom(state) {
   };
   const plan = state.plan;
   // ISO-8601 UTC strings compare correctly as strings.
-  if (state.inspection) look('variables', state.inspection.checkedAt, state.inspection.counts?.drifted ?? 0, 'inspected');
+  // A picture some tokens have left can say what drifted, never that nothing did.
+  const inspected = state.inspection?.counts?.drifted ?? 0;
+  if (state.inspection && (inspected || !state.inspection.partial)) look('variables', state.inspection.checkedAt, inspected, 'inspected');
   if (plan?.planType === 'variable_sync') look('variables', state.planAt ?? '', plan.summary?.drifted ?? 0, 'planned');
   if (plan?.planType === 'style_sync') look('styles', state.planAt ?? '', plan.summary?.drifted ?? 0, 'planned');
   const looks = Object.values(latest);
@@ -58,7 +60,8 @@ export function driftKnownFrom(state) {
  */
 function collectionDot(state, name) {
   if (!state.inspection) return 'unread';
-  let dot = 'none';
+  // Which collection a token that left the picture lives in is not known, so none is said to agree in full.
+  let dot = state.inspection.partial ? 'unread' : 'none';
   for (const token of tokenModel(state).byPath.values()) {
     if (token.report?.modes.some((mode) => mode.mode.startsWith(`${name} / `))) dot = worseDot(dot, token.dot);
   }
