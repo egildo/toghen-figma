@@ -277,6 +277,12 @@ function unsettled(
       ]);
   }
 
+  /** What a limit that is a variable holds. */
+  const numberIn = (limit: string): number | undefined => {
+    const v = layer.fields[limit] as Value | undefined;
+    return v?.kind === 'token' ? resolved.numberOf(v.path) : undefined;
+  };
+
   // A limit that is a variable, beside a size that is not: FigCraft keeps the limit, to two decimals, where a layout holds
   // the layer: its own, or the one it stands in, where a hidden layer settles on the second run. An instance's layout, and
   // that of a slot it fills, are those of the variant it shows. A size that is a variable settles, whatever its limit
@@ -306,15 +312,36 @@ function unsettled(
       const given = layer.fields[size] as Value | undefined;
       const token = layer.fields[limit] as Value | undefined;
       if (given?.kind !== 'literal' || token?.kind !== 'token') continue;
-      const held = resolved.numberOf(token.path);
+      const held = numberIn(limit);
       if (held === undefined) continue;
       const [written, kept] = [given.value as number, held].map((value) => Math.round(value * 100) / 100);
       if (side === 'under' ? written >= kept : written <= kept) continue;
+      // Of two variables the wrong way round, FigCraft keeps the minimum.
+      const minimum = numberIn(limit.replace('max', 'min'));
+      if (side === 'over' && minimum !== undefined && written === Math.round(minimum * 100) / 100) continue;
       out.push([
         size,
         `${size} is ${given.value}, ${side} its ${limit} {${token.path}}, which is ${held}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${least} ${kept}, or drop one of the two`,
       ]);
     }
+
+  // A minimum over its maximum, one of the two a variable: FigCraft writes one of them over, whatever holds the layer. Two
+  // literals are the check's to refuse, and two variables settle (measured 25 December 2026, 0.20.0 and 0.21.0).
+  for (const [min, max] of [
+    ['minWidth', 'maxWidth'],
+    ['minHeight', 'maxHeight'],
+  ]) {
+    const [low, high] = [min, max].map((limit) => {
+      const v = layer.fields[limit] as Value | undefined;
+      if (v?.kind === 'literal') return { value: v.value as number, says: `(literal)${v.value}` };
+      return v?.kind === 'token' ? { value: numberIn(limit), says: `{${v.path}}, which is ${numberIn(limit)}`, token: true } : undefined;
+    });
+    if (low?.value === undefined || high?.value === undefined || low.token === high.token || low.value <= high.value) continue;
+    out.push([
+      min,
+      `its ${min} is ${low.says}${low.token ? ',' : ''} and its ${max} is ${high.says}, and FigCraft keeps no minimum over a maximum, ${changed}; change one of the two`,
+    ]);
+  }
 
   if (layer.fields.maxLines && layer.fields.maxHeight && said(layer, 'maxHeight') !== null)
     out.push(['maxLines', `it has maxLines and maxHeight, and FigCraft keeps one of the two, ${changed}; drop one`]);

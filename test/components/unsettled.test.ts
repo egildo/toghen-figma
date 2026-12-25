@@ -176,6 +176,8 @@ describe('what FigCraft never settles on', () => {
       // A size that is a token settles, whatever the limit is.
       'width="{even}" minWidth=(literal)30',
       'width="{even}" minWidth="{odd}"',
+      // Of two tokens the wrong way round FigCraft keeps the minimum.
+      'width=(literal)10.13 minWidth="{odd}" maxWidth="{even}"',
       'width=(literal)9 minWidth="{even}" layoutPositioning=ABSOLUTE',
       // Hidden, it settles on the second run.
       'width=(literal)9 minWidth="{even}" visible=#false',
@@ -191,6 +193,34 @@ describe('what FigCraft never settles on', () => {
       );
     assert.equal(inSlot('Row').length, 1);
     assert.deepEqual(inSlot('Icon'), []);
+  });
+
+  it('a minimum over a maximum where one of the two is a token, whatever holds the layer', () => {
+    const line = (min: string, value: string, max: string, other: string): string[] => [
+      `"Card" A: its ${min} is ${value} and its ${max} is ${other}, and FigCraft keeps no minimum over a maximum, so every run would find it changed; change one of the two (line 3)`,
+    ];
+    assert.deepEqual(
+      inBox('FRAME A minWidth="{even}" maxWidth=(literal)9'),
+      line('minWidth', '{even}, which is 10,', 'maxWidth', '(literal)9'),
+    );
+    assert.deepEqual(
+      inBox('FRAME A minHeight=(literal)11 maxHeight="{even}"'),
+      line('minHeight', '(literal)11', 'maxHeight', '{even}, which is 10'),
+    );
+    // Hidden, placed by hand, or an instance of a component with no layout.
+    assert.equal(inBox('FRAME A minWidth="{even}" maxWidth=(literal)9 visible=#false', 'layoutMode=VERTICAL').length, 1);
+    assert.equal(inBox('FRAME A minWidth="{even}" maxWidth=(literal)9 layoutPositioning=ABSOLUTE', 'layoutMode=VERTICAL').length, 1);
+    assert.equal(inBox('INSTANCE A component=Icon minWidth="{even}" maxWidth=(literal)9').length, 1);
+
+    for (const fine of [
+      'minWidth="{even}" maxWidth=(literal)10',
+      'minWidth=(literal)10 maxWidth="{odd}"',
+      // Two tokens settle.
+      'minWidth="{odd}" maxWidth="{even}"',
+      'minWidth="{even}" maxWidth=#null',
+      'minWidth="{even}" maxHeight=(literal)9',
+    ])
+      assert.deepEqual(inBox(`FRAME A ${fine}`), [], fine);
   });
 
   it('says it once for a layer several members share, and in an artboard, inside an instance’s slot', () => {

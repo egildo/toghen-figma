@@ -2738,3 +2738,24 @@ A set's stamp held the component's name alone. So `--prune --allow-breaking` wit
 - **A set whose first build failed partway** has no record until a build finishes it.
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+## Ruled and built: a minimum over a maximum, where one of the two is a token (25 December 2026)
+
+**Status:** built, not released. Answer 4a of the nine questions of 25 December 2026. It closes the line *Not covered: a minimum over a maximum where one of the two is a token* of the entry *Built: what a check says before a run*.
+
+Two literals the wrong way round were refused by the check. With a token for one of them, FigCraft wrote one limit over with the other: the next run wrote it again, and the one after read it as a change made by hand.
+
+**Now** a run into FigCraft, dry or real, stops that file before it writes: `its minWidth is {space.lg}, which is 40, and its maxWidth is (literal)30, and FigCraft keeps no minimum over a maximum, so every run would find it changed; change one of the two`.
+
+- **On every layer,** with a layout around it or none, hidden, placed by hand, an instance too. This differs from a size outside a limit, which only a layout holds.
+- **Two tokens are not refused.** The file settles, as ruled.
+- **Found on the way: a size beside two such tokens.** FigCraft keeps the minimum there. A literal size equal to that minimum settles, and was refused for being over the maximum. It no longer is.
+- **The Figma check still compares two literals only.** It reads no token.
+
+**Breaks:** a run into FigCraft refuses a file it built before, and never settled.
+
+**Measured** headless, on random layers without modes, each built and run three times, against what the third run still wrote or read as changed: 1,570 layers with `figcraft-cli` 0.20.0 and 1,561 with 0.21.0. 403 and 417 never settled. Each of them is refused, and no other. Version 0.3.2 passed 160 and 152 of them, and refused 3 in each that settle.
+
+**Not covered:** a layer inside a pinned mode, which is answer 5a.
+
+**Not measured:** Figma itself, and the running FigCraft app.
