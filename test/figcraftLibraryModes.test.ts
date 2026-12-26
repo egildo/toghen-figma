@@ -239,6 +239,42 @@ describe("a library collection's mode, into FigCraft", () => {
     }
   });
 
+  it("writes a value in place in the mode a library's component pins, from the run that first copies it in", async () => {
+    const fake = await startFakeFigcraft(['app']);
+    try {
+      const kit = join(folder, 'kit.figcraft');
+      writeFileSync(kit, '');
+      const at = (value: number) => ({ at: { x: { $type: 'dimension', $value: { value, unit: 'px' } } } });
+      const files = {
+        'kit.resolver.json': JSON.stringify({
+          version: '2025-11-01',
+          name: 'Kit',
+          sets: { base: { sources: [at(10)] } },
+          modifiers: { theme: { default: 'light', contexts: { light: [], dark: [at(30)] } } },
+          resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
+        }),
+        [CHIP]: 'component Chip\n\nFRAME Chip layoutMode=VERTICAL {\n    modes theme=dark\n}\n',
+        [STAGE]: 'artboard Stage\n\nFRAME Stage {\n    INSTANCE I component=Chip x="{at.x}"\n}\n',
+      };
+      const into = async (...argv: string[]) => {
+        fake.active = 0;
+        const { code, stdout, stderr } = await command([...argv, '--figcraft', String(fake.port)], {
+          ...files,
+          [join(here, 'kit.resolver.json')]: files['kit.resolver.json'],
+        });
+        assert.equal(code, 0, stdout + stderr);
+        return stdout;
+      };
+      await into('sync', 'kit.resolver.json', CHIP, '--library', kit);
+      const use = ['components', STAGE, '--resolver', 'kit.resolver.json', '--use', kit];
+      assert.match(await into(...use), /"x" of "Stage\/I": the token is written as its value in theme=dark;/);
+      assert.equal(nodes(fake).find((node) => node.name === 'I')!.x, 30);
+      assert.match(await into(...use), /Stage: 0 steps/);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('refuses a collection in this file and in a library, naming both, and writes nothing', async () => {
     const fake = await startFakeFigcraft(['app']);
     try {

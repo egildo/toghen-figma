@@ -144,6 +144,7 @@ function copyTree(
   node: Record<string, any>,
   library: string,
   renamed: (id: string) => string,
+  collected: (id: string) => string,
 ): Record<string, any> {
   const { id, children, hidden: _hidden, ...rest } = copyOf(node);
   const copy: Record<string, any> = { ...rest, id: helpers.newId(f), hidden: { from: id } };
@@ -151,8 +152,25 @@ function copyTree(
     copy.boundVariables = Object.fromEntries(
       Object.entries(copy.boundVariables).map(([field, variable]) => [field, renamed(String(variable))]),
     );
-  if (children) copy.children = children.map((child: Record<string, any>) => copyTree(helpers, f, child, library, renamed));
+  // A collection a layer is pinned to is copied in, its id prefixed (measured 26 December 2026, 0.20.0 and 0.21.0).
+  if (copy.variableModes)
+    copy.variableModes = Object.fromEntries(Object.entries(copy.variableModes).map(([collection, mode]) => [collected(collection), mode]));
+  if (children) copy.children = children.map((child: Record<string, any>) => copyTree(helpers, f, child, library, renamed, collected));
   return copy;
+}
+
+/** Copies a published collection in, with no variable of its own. */
+function copyCollection(f: LibraryFile, published: Published, collection: Asset['collection']): string {
+  const asset = published.collections.find((c) => c.id === collection);
+  const id = `${published.id}:${collection}`;
+  if (asset && !f.collections.some((c) => c.id === id))
+    f.collections.push({
+      id,
+      name: asset.name,
+      modes: copyOf(asset.value.modes),
+      hidden: { library: published.id, key: asset.id, version: asset.version },
+    } as any);
+  return id;
 }
 
 /** Copies a published variable in, with its collection and what it aliases: ids prefixed, mode ids not. */
@@ -160,15 +178,7 @@ function copyVariable(f: LibraryFile, published: Published, asset: Asset): strin
   const id = `${published.id}:${asset.id}`;
   const held = f.variables.find((variable) => variable.id === id);
   if (held) return id;
-  const collection = published.collections.find((c) => c.id === asset.collection);
-  const collectionId = `${published.id}:${asset.collection}`;
-  if (collection && !f.collections.some((c) => c.id === collectionId))
-    f.collections.push({
-      id: collectionId,
-      name: collection.name,
-      modes: copyOf(collection.value.modes),
-      hidden: { library: published.id, key: collection.id, version: collection.version },
-    } as any);
+  const collectionId = copyCollection(f, published, asset.collection);
   const value = copyOf(asset.value);
   f.variables.push({ ...value, id, collection: collectionId, hidden: { library: published.id, key: asset.id, version: asset.version } });
   for (const held of Object.values(value.values ?? {}) as Array<{ type: string; value: unknown }>) {
@@ -188,7 +198,7 @@ function copyComponent(helpers: LibraryHelpers, f: LibraryFile, published: Publi
     const target = published.variables.find((candidate) => candidate.id === variable);
     return target ? copyVariable(f, published, target) : variable;
   };
-  const copy = copyTree(helpers, f, asset.value, published.id, renamed);
+  const copy = copyTree(helpers, f, asset.value, published.id, renamed, (id) => copyCollection(f, published, id));
   copy.hidden = { ...copy.hidden, library: published.id, key: asset.id, version: asset.version };
   copies.push(copy);
   return copy.id;
@@ -257,7 +267,7 @@ function acceptComponent(helpers: LibraryHelpers, f: LibraryFile, copy: Record<s
     const kept = (held.children ?? []) as Array<Record<string, any>>;
     held.children = children.map((child: Record<string, any>) => {
       const match = kept.find((old) => old.hidden?.from === child.id);
-      if (!match) return copyTree(helpers, f, child, published.id, renamed);
+      if (!match) return copyTree(helpers, f, child, published.id, renamed, (id) => copyCollection(f, published, id));
       update(match, child);
       return match;
     });

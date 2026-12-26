@@ -844,6 +844,9 @@ async function figmaFor(control: Control, pin: Pin, say: Say, posted: Response[]
     if (copies.get(id) !== key) {
       copies.set(id, key);
       changed = true;
+      // The collections it is pinned to are copied in with it: listed again, for `pinOf`.
+      view = undefined;
+      await fresh();
     }
     return scene.byId(id) ?? scene.adopt((await readCopies(control, pin, [id]))[0], key);
   };
