@@ -186,4 +186,132 @@ describe('--prune for tokens', () => {
     assert.match(real.stdout, /Note: 0 steps/);
     assert.equal(fake.tabs[0].styles.find((style) => style.id === lead.id)!.name, 'lead');
   });
+
+  it("leaves another document's set alone, and with no document says why it deletes none", async () => {
+    const other = BEFORE.replace('"Demo"', '"Other"');
+    const card = 'component Card\nFRAME Card layoutMode=VERTICAL\n';
+    await built();
+    assert.equal((await sync(other, card)).code, 0);
+    const sets = () =>
+      fake.tabs[0].pages.flatMap((page) => page.children ?? []).flatMap(({ type, name }) => (type === 'COMPONENT_SET' ? [name] : []));
+    assert.deepEqual(sets().sort(), ['Card', 'Note']);
+
+    const plain = await sync(other, card, '--dry-run');
+    assert.doesNotMatch(plain.stdout, /declared by no file/);
+    const pruned = await sync(other, card, '--prune', '--allow-breaking');
+    assert.equal(pruned.code, 0, pruned.stdout + pruned.stderr);
+    assert.deepEqual(sets().sort(), ['Card', 'Note']);
+
+    let said = '';
+    const io: Io = {
+      cwd: '/',
+      readFile: () => card,
+      stdout: (line) => (said += line),
+      stderr: (line) => (said += line),
+      pairingFile: '/never-written',
+    };
+    const code = await main(['components', 'card.component.kdl', '--figcraft', String(fake.port), '--prune', '--allow-breaking'], io);
+    assert.equal(code, 0, said);
+    assert.match(
+      said,
+      /^warning: 1 set is declared by no file of this run and is left alone: "Note"; it was built from the token document "Demo"/m,
+    );
+    assert.deepEqual(sets().sort(), ['Card', 'Note']);
+
+    // What that command builds records none, though this process still holds "Other": any run may list it.
+    io.readFile = () => 'component Loose\nFRAME Loose layoutMode=VERTICAL\n';
+    assert.equal(await main(['components', 'loose.component.kdl', '--figcraft', String(fake.port)], io), 0, said);
+    assert.match((await sync(BEFORE, note('lead'), '--prune', '--dry-run')).stdout, /breaking: the set "Loose"/);
+  });
+
+  it('says which sets another document built, dry and real, with the same exit code, and once', async () => {
+    const other = BEFORE.replace('"Demo"', '"Other"');
+    const card = 'component Card\nFRAME Card layoutMode=VERTICAL\n';
+    const TAKEN =
+      'warning: 1 set is built from the token document "Demo": "Card"; this run takes it, and it counts as built from this run\'s ' +
+      'document from now on. If both documents are built into this file, each run takes it back.\n';
+    assert.equal((await sync(BEFORE, card)).code, 0);
+    assert.ok(!(await sync(BEFORE, card, '--dry-run')).stdout.includes('is built from'));
+    for (const flags of [['--dry-run'], ['--dry-run', '--skip-unchanged'], ['--skip-unchanged']]) {
+      const run = await sync(other, card, ...flags);
+      assert.equal(run.code, 0, run.stderr);
+      assert.equal(run.stdout.split(TAKEN).length, 2, `${flags}: ${run.stdout}`);
+    }
+    const again = await sync(other, card, '--skip-unchanged');
+    assert.match(again.stdout, /Card: unchanged/);
+    assert.ok(!again.stdout.includes('is built from'), again.stdout);
+  });
+});
+
+describe('--prune of token files named by their folder', () => {
+  let fake: FakeFigcraft;
+  beforeEach(async () => {
+    fake = await startFakeFigcraft();
+  });
+  afterEach(() => fake.close());
+
+  const TOKENS = JSON.stringify({ surface: color(0.9, 0.9, 0.9) });
+  const CARD = 'component Card\nFRAME Card layoutMode=VERTICAL\n';
+  const at = async (argv: string[], entry = TOKENS) => {
+    const from = fake.labels.length;
+    let stdout = '';
+    let stderr = '';
+    const io: Io = {
+      cwd: '/repo',
+      readFile: (path) => (path.endsWith('.json') ? entry : CARD),
+      stdout: (line) => (stdout += line),
+      stderr: (line) => (stderr += line),
+      pairingFile: '/never-written',
+    };
+    const code = await main([...argv, '--figcraft', String(fake.port)], io);
+    return { code, stdout, stderr, asked: fake.labels.length - from };
+  };
+  const ONE = ['design/tokens/a.tokens.json'];
+  const TWO = [...ONE, 'design/tokens/b.tokens.json'];
+  const CARDS = ['card.component.kdl'];
+  const PRUNE = ['--prune', '--allow-breaking'];
+  const COMMANDS: [string, string[]][] = [
+    ['variables, one file', ['variables', ...ONE]],
+    ['variables, two files', ['variables', ...TWO]],
+    ['sync', ['sync', ...TWO, ...CARDS]],
+    ['components', ['components', ...CARDS, '--resolver', ...ONE]],
+  ];
+  const STOPPED =
+    '--prune with --allow-breaking needs --name here, and nothing was written: the token files were given with no --name, so the name in use, ' +
+    '"tokens", is only that of their folder. Another system whose folder has the same name would count as the same one, and what it built ' +
+    'would be removed too. To keep the name in use, pass --name "tokens".\n';
+  const NOTE =
+    'note: a run with --prune and --allow-breaking will need --name "tokens": the token files were given with no --name, ' +
+    'so the name in use is only that of their folder.\n';
+
+  for (const [what, argv] of COMMANDS)
+    it(`${what}: the real removal stops before it reaches the file, and runs with that name`, async () => {
+      assert.deepEqual(await at([...argv, ...PRUNE]), { code: 1, stdout: '', stderr: STOPPED, asked: 0 });
+      const named = await at([...argv, ...PRUNE, '--name', 'tokens']);
+      assert.equal(named.code, 0, named.stdout + named.stderr);
+      assert.ok(named.asked > 0);
+    });
+
+  it('a dry run of it says so in a line and exits as before', async () => {
+    for (const [what, argv] of COMMANDS)
+      for (const flags of [['--prune'], PRUNE]) {
+        const dry = await at([...argv, ...flags, '--dry-run']);
+        assert.deepEqual([dry.code, dry.stdout.split(NOTE).length], [0, 2], `${what}: ${dry.stdout}${dry.stderr}`);
+        assert.ok(!(await at([...argv, ...flags, '--dry-run', '--name', 'tokens'])).stdout.includes('will need --name'));
+      }
+  });
+
+  it('every other run is as before: no --allow-breaking, no --prune, no tokens, a resolver document', async () => {
+    const sync = ['sync', ...TWO, ...CARDS];
+    for (const run of [
+      await at([...sync, '--prune']),
+      await at([...sync, '--allow-breaking']),
+      await at(['components', ...CARDS, ...PRUNE]),
+      await at(['variables', 'design/tokens/kit.json', ...PRUNE], document({ surface: color(0.9, 0.9, 0.9) })),
+      await at(['variables', 'design/tokens/kit.json', '--prune', '--dry-run'], document({ surface: color(0.9, 0.9, 0.9) })),
+    ]) {
+      assert.equal(run.code, 0, run.stdout + run.stderr);
+      assert.doesNotMatch(run.stdout + run.stderr, /--name/);
+    }
+  });
 });

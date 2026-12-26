@@ -11,20 +11,39 @@ import type { Resolved } from '../../main/components/resolve.js';
 import { refuses } from '../../cli/figcraftApply.js';
 import { readComponentFile } from '../../shared/components/index.js';
 import { startFakeFigcraft } from '../support/fakeFigcraft.js';
+import { main } from '../../cli/main.js';
 import { sendFiles } from './support.js';
 
 /** The tokens a field takes as values: a line height of 4/3, one of 1.1 (which is not 110 in floating point), a place. */
 const resolved = {
+  at() {
+    return this;
+  },
+  modes: '',
   textValue: (_field: string, path: string) =>
     path === 'space.md' ? undefined : { value: { unit: 'PERCENT', value: path === 'odd' ? 133.33333 : 1.1 * 100 }, context: 'rest' },
   valueOf: (path: string) => ({ value: path === 'odd' ? 10.125 : 10, context: 'rest' }),
-  numberOf: (path: string) => (path === 'odd' ? 10.125 : 10),
+  // {themed} is 10, and 30 in the dark theme.
+  numberOf: (path: string, modes?: Record<string, string>) =>
+    path === 'odd' ? 10.125 : path !== 'themed' ? 10 : modes && (modes.theme === 'dark' ? 30 : 10),
+  pinsOf: (node: { pins?: Record<string, string> }) => node.pins ?? {},
   component: ({ name }: { name: string }) => {
     const make = (layoutMode: string, variant = name) => ({
+      type: 'COMPONENT',
       name: variant,
       layoutMode,
       children: [{ type: 'SLOT', name: 'Body', layoutMode, children: [] }],
     });
+    if (name === 'Night') {
+      const night = { ...make('HORIZONTAL'), pins: { theme: 'dark' }, children: [] as object[] };
+      const day = { type: 'FRAME', name: 'Day', pins: { theme: 'light' }, parent: night, children: [] as object[] };
+      const slot = (called: string, parent: { children: object[] }) =>
+        parent.children.push({ type: 'SLOT', name: called, layoutMode: 'VERTICAL', parent, children: [] });
+      slot('Body', night);
+      slot('Lit', day);
+      night.children.push(day);
+      return night;
+    }
     if (name !== 'Set') return make(name === 'Row' ? 'HORIZONTAL' : 'NONE');
     const children = [make('HORIZONTAL', 'Kind=laid, Size=s'), make('NONE', 'Kind=flat, Size=s')];
     return { ...children[0], parent: { type: 'COMPONENT_SET', children } };
@@ -176,6 +195,8 @@ describe('what FigCraft never settles on', () => {
       // A size that is a token settles, whatever the limit is.
       'width="{even}" minWidth=(literal)30',
       'width="{even}" minWidth="{odd}"',
+      // Of two tokens the wrong way round FigCraft keeps the minimum.
+      'width=(literal)10.13 minWidth="{odd}" maxWidth="{even}"',
       'width=(literal)9 minWidth="{even}" layoutPositioning=ABSOLUTE',
       // Hidden, it settles on the second run.
       'width=(literal)9 minWidth="{even}" visible=#false',
@@ -191,6 +212,162 @@ describe('what FigCraft never settles on', () => {
       );
     assert.equal(inSlot('Row').length, 1);
     assert.deepEqual(inSlot('Icon'), []);
+  });
+
+  it('a minimum over a maximum where one of the two is a token, whatever holds the layer', () => {
+    const line = (min: string, value: string, max: string, other: string): string[] => [
+      `"Card" A: its ${min} is ${value} and its ${max} is ${other}, and FigCraft keeps no minimum over a maximum, so every run would find it changed; change one of the two (line 3)`,
+    ];
+    assert.deepEqual(
+      inBox('FRAME A minWidth="{even}" maxWidth=(literal)9'),
+      line('minWidth', '{even}, which is 10,', 'maxWidth', '(literal)9'),
+    );
+    assert.deepEqual(
+      inBox('FRAME A minHeight=(literal)11 maxHeight="{even}"'),
+      line('minHeight', '(literal)11', 'maxHeight', '{even}, which is 10'),
+    );
+    // Hidden, placed by hand, or an instance of a component with no layout.
+    assert.equal(inBox('FRAME A minWidth="{even}" maxWidth=(literal)9 visible=#false', 'layoutMode=VERTICAL').length, 1);
+    assert.equal(inBox('FRAME A minWidth="{even}" maxWidth=(literal)9 layoutPositioning=ABSOLUTE', 'layoutMode=VERTICAL').length, 1);
+    assert.equal(inBox('INSTANCE A component=Icon minWidth="{even}" maxWidth=(literal)9').length, 1);
+
+    for (const fine of [
+      'minWidth="{even}" maxWidth=(literal)10',
+      'minWidth=(literal)10 maxWidth="{odd}"',
+      // Two tokens settle.
+      'minWidth="{odd}" maxWidth="{even}"',
+      'minWidth="{even}" maxWidth=#null',
+      'minWidth="{even}" maxHeight=(literal)9',
+    ])
+      assert.deepEqual(inBox(`FRAME A ${fine}`), [], fine);
+  });
+
+  it('reads a limit in the modes the layer stands in: its own pins, over those of what holds it', () => {
+    const pinned = (inside: string, outer = 'theme=dark'): string[] =>
+      refused(`FRAME Card layoutMode=VERTICAL {\n    modes ${outer}\n    ${inside}\n}`);
+    const small = 'FRAME A width=(literal)20 minWidth="{themed}"';
+    assert.deepEqual(refused(`FRAME Card layoutMode=VERTICAL {\n    ${small}\n}`), [], 'the default');
+    assert.deepEqual(pinned(small), [
+      `"Card" A: width is 20, under its minWidth {themed}, which is 30 in theme=dark, and FigCraft keeps the limit, ${again}; write a width of at least 30, or drop one of the two (line 4)`,
+    ]);
+    assert.deepEqual(pinned(small, 'other=dark'), []);
+    assert.deepEqual(pinned(`${small} { modes theme=light; }`), [], 'its own pin wins');
+    assert.equal(pinned(`${small} { modes other=dark; }`).length, 1, 'a pin of another collection leaves the one it inherits');
+    assert.equal(pinned(`${small} { modes theme=dark; }`, 'theme=light').length, 1);
+    // One the default would refuse, and the pinned mode does not.
+    assert.deepEqual(pinned('FRAME A width=(literal)25 maxWidth="{themed}"'), []);
+
+    assert.deepEqual(pinned('FRAME A minWidth="{themed}" maxWidth=(literal)20'), [
+      '"Card" A: its minWidth is {themed}, which is 30 in theme=dark, and its maxWidth is (literal)20, and FigCraft keeps no minimum over a maximum, so every run would find it changed; change one of the two (line 4)',
+    ]);
+    assert.deepEqual(pinned('FRAME A minWidth=(literal)20 maxWidth="{themed}"'), []);
+  });
+
+  it('reads it in the pins of an instance’s component, and of what holds the slot a layer fills', () => {
+    const board = (inside: string): string[] => refusedIn(`artboard Board\nFRAME Board layoutMode=VERTICAL {\n    ${inside}\n}\n`);
+    const night = 'INSTANCE I component=Night';
+    assert.equal(board(`${night} width=(literal)20 minWidth="{themed}"`).length, 1);
+    assert.deepEqual(board(`${night} width=(literal)20 minWidth="{themed}" { modes theme=light; }`), []);
+    const fills = (slot: string, pin = ''): string[] =>
+      board(`${night} {\n        ${pin}\n        slot ${slot} { FRAME A width=(literal)20 minWidth="{themed}"; }\n    }`);
+    assert.equal(fills('Body').length, 1);
+    assert.deepEqual(fills('Body', 'modes theme=light'), []);
+    assert.deepEqual(fills('Lit'), []);
+    assert.deepEqual(fills('Lit', 'modes theme=dark'), [], 'the frame around the slot pins its own');
+  });
+
+  it('says nothing of a limit whose mode cannot be known', () => {
+    const inside = 'FRAME A minWidth="{themed}" maxWidth=(literal)9; FRAME B minWidth="{even}" maxWidth=(literal)9';
+    const text = (component: string): string =>
+      `artboard Board\nFRAME Board {\n    INSTANCE I component=${component} { slot Body { ${inside}; }; }\n}\n`;
+    const { component, members } = readComponentFile(text('Icon'));
+    const run = (over: object): string[] => refuses({ component, members } as Desired, [], { ...resolved, ...over } as Resolved);
+    assert.equal(run({}).length, 2);
+    // A pin of a collection the file does not hold, and a component a dry run has not made: {even} is 10 in every mode.
+    assert.match(run({ pinsOf: () => undefined }).join('\n'), /^"Board" B: [^\n]*$/);
+    assert.match(
+      run({
+        component: () => {
+          throw new Error('not here yet');
+        },
+      }).join('\n'),
+      /^"Board" B: [^\n]*$/,
+    );
+  });
+
+  it('follows a token through its variables to the pinned modes, before the sync, after it, and with no document', async () => {
+    const px = (value: number) => ({ $value: { value, unit: 'px' } });
+    const document = {
+      version: '2025-11-01',
+      name: 'Demo',
+      sets: {
+        base: {
+          sources: [
+            {
+              s: {
+                $type: 'dimension',
+                den: px(20),
+                to: { $value: '{s.den}' },
+                both: { $value: '{s.den}' },
+                twice: { $value: 'calc({s.den} * 2)' },
+              },
+            },
+          ],
+        },
+      },
+      modifiers: {
+        theme: { default: 'light', contexts: { light: [], dark: [{ s: { $type: 'dimension', both: px(80) } }] } },
+        density: { default: 'cozy', contexts: { cozy: [], compact: [{ s: { $type: 'dimension', den: px(60) } }] } },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }, { $ref: '#/modifiers/density' }],
+    };
+    const layer = (name: string, token: string, modes: string): string =>
+      `    FRAME ${name} layoutMode=VERTICAL width=(literal)50 minWidth="{s.${token}}" {\n        ${modes && `modes ${modes}`}\n    }\n`;
+    const tight = 'component Tight\nFRAME Tight layoutMode=VERTICAL {\n    modes density=compact\n}\n';
+    const board = `artboard Board\nFRAME Board {\n${[
+      layer('Plain', 'den', ''),
+      layer('Own', 'den', 'density=compact'),
+      layer('Reference', 'to', 'density=compact'),
+      layer('Chain', 'both', 'density=compact'),
+      layer('Head', 'both', 'theme=dark density=cozy'),
+      layer('Other', 'den', 'theme=dark'),
+      layer('Computed', 'twice', 'density=compact'),
+      layer('Half', 'twice', 'theme=dark'),
+    ].join('')}    INSTANCE Shown component=Tight width=(literal)50 minWidth="{s.den}"\n}\n`;
+    const files: Record<string, string> = {
+      't.resolver.json': JSON.stringify(document),
+      'tight.component.kdl': tight,
+      'board.artboard.kdl': board,
+    };
+    const fake = await startFakeFigcraft();
+    const run = async (...args: string[]): Promise<string[]> => {
+      let said = '';
+      const say = (text: string): void => {
+        said += text;
+      };
+      const readFile = (path: string): string => files[path.split('/').pop()!];
+      await main([...args, '--figcraft', String(fake.port)], {
+        cwd: '/nowhere',
+        readFile,
+        stdout: say,
+        stderr: say,
+        pairingFile: '/nowhere/none',
+      });
+      return [...said.matchAll(/"Board" (\w+): width is 50, under its minWidth \{[\w.]+\}, which is (\d+)/g)].map(
+        ([, name, value]) => `${name} ${value}`,
+      );
+    };
+    const want = ['Own 60', 'Reference 60', 'Chain 60', 'Head 80', 'Computed 120'];
+    try {
+      const all = ['t.resolver.json', 'tight.component.kdl', 'board.artboard.kdl'];
+      // The component the instance shows is not in the file yet.
+      assert.deepEqual(await run('sync', ...all, '--dry-run'), want);
+      assert.deepEqual(await run('sync', ...all), [...want, 'Shown 60']);
+      assert.deepEqual(await run('sync', ...all, '--dry-run'), [...want, 'Shown 60']);
+      assert.deepEqual(await run('components', 'board.artboard.kdl'), [...want, 'Shown 60']);
+    } finally {
+      await fake.close();
+    }
   });
 
   it('says it once for a layer several members share, and in an artboard, inside an instance’s slot', () => {

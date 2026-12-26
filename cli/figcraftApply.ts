@@ -11,7 +11,7 @@
  * write, a dry run included.
  */
 
-import { bare, constrained, keyName, parseCombination, placed, renameAxis, slotKey } from '../shared/components/diff.js';
+import { bare, constrained, keyName, placed, renameAxis, slotKey } from '../shared/components/diff.js';
 import { FIELDS } from '../shared/components/fields.js';
 import type {
   ComponentRef,
@@ -20,6 +20,7 @@ import type {
   Layer,
   LayoutGridRecord,
   Member,
+  Modes,
   Property,
   SetField,
   Track,
@@ -41,6 +42,7 @@ import {
 } from '../main/components/apply.js';
 import { effectsOf, gradientPaint, layoutGridOf, literalBlur, plannedValueLines, withAlias } from '../main/components/fieldWriter.js';
 import { definitionsOf, stampReceipts, type Written } from '../main/components/receipt.js';
+import { modesAt, variantOf } from '../main/components/modesAt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
 import { isOwn, stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
@@ -212,9 +214,11 @@ const ROUNDED = ['width', 'height', 'x', 'y', 'rotation', 'lineHeight', 'letterS
 function unsettled(
   layer: Layer,
   parent: Layer | undefined,
-  resolved: Resolved,
+  given: Resolved,
   properties: readonly Property[],
+  modes: Modes | undefined,
 ): Array<[field: string, why: string]> {
+  const resolved = given.at(layer);
   const out: Array<[string, string]> = [];
   const said = (of: Layer, field: string): unknown => (of.fields[field] as { value?: unknown } | undefined)?.value;
   const again = 'so every run would write it again';
@@ -241,7 +245,7 @@ function unsettled(
     if (v.kind === 'token')
       out.push([
         field,
-        `${field} follows {${v.path}}, written as ${value}${unit === 'PERCENT' ? '%' : ''}, ${rounds}; give the token a value that needs no more`,
+        `${field} follows {${v.path}}, written as ${value}${unit === 'PERCENT' ? '%' : ''}${resolved.modes && ` in ${resolved.modes}`}, ${rounds}; give the token a value that needs no more`,
       ]);
     else {
       const size = field === 'width' || field === 'height';
@@ -277,23 +281,30 @@ function unsettled(
       ]);
   }
 
+  /** What a limit that is a variable holds in the modes the layer stands in, and those modes where they make it other than its default. */
+  const numberIn = (limit: string): number | undefined => {
+    const v = layer.fields[limit] as Value | undefined;
+    return v?.kind === 'token' ? resolved.numberOf(v.path, modes) : undefined;
+  };
+  const whichIs = (path: string, held: number | undefined): string =>
+    `which is ${held}${
+      !modes || held === resolved.numberOf(path, {})
+        ? ''
+        : ` in ${Object.entries(modes)
+            .map(([collection, mode]) => `${collection}=${mode}`)
+            .join(' ')}`
+    }`;
+
   // A limit that is a variable, beside a size that is not: FigCraft keeps the limit, to two decimals, where a layout holds
   // the layer: its own, or the one it stands in, where a hidden layer settles on the second run. An instance's layout, and
   // that of a slot it fills, are those of the variant it shows. A size that is a variable settles, whatever its limit
   // (measured 25 December 2026, 0.20.0).
   const laidOut = (of?: Layer, slot?: string): boolean => {
     let mode = of && (said(of, 'layoutMode') as string | undefined);
-    if (of?.kind === 'INSTANCE')
-      try {
-        const usual = componentOf({ resolved, spec: { properties } }, of);
-        const set = (of.fields.set as SetField | undefined) ?? {};
-        const name = (parseCombination(usual.name) ?? []).map(([axis, value]) => `${axis}=${set[axis]?.value ?? value}`).join(', ');
-        const variants = usual.parent?.type === 'COMPONENT_SET' ? (usual.parent.children as ComponentNode[]) : [];
-        const main = variants.find((variant) => variant.name === name) ?? usual;
-        mode = (slot === undefined ? main : slotNodesOf(main).find((node) => node.name === slot))?.layoutMode;
-      } catch (_notHereYet) {
-        return false;
-      }
+    if (of?.kind === 'INSTANCE') {
+      const main = variantOf(of, resolved, properties);
+      mode = (slot === undefined ? main : main && slotNodesOf(main).find((node) => node.name === slot))?.layoutMode;
+    }
     return mode !== undefined && mode !== 'NONE';
   };
   if (laidOut(layer) || (laidOut(parent, layer.slot) && shown(layer, properties) && said(layer, 'layoutPositioning') !== 'ABSOLUTE'))
@@ -306,15 +317,38 @@ function unsettled(
       const given = layer.fields[size] as Value | undefined;
       const token = layer.fields[limit] as Value | undefined;
       if (given?.kind !== 'literal' || token?.kind !== 'token') continue;
-      const held = resolved.numberOf(token.path);
+      const held = numberIn(limit);
       if (held === undefined) continue;
       const [written, kept] = [given.value as number, held].map((value) => Math.round(value * 100) / 100);
       if (side === 'under' ? written >= kept : written <= kept) continue;
+      // Of two variables the wrong way round, FigCraft keeps the minimum.
+      const minimum = numberIn(limit.replace('max', 'min'));
+      if (side === 'over' && minimum !== undefined && written === Math.round(minimum * 100) / 100) continue;
       out.push([
         size,
-        `${size} is ${given.value}, ${side} its ${limit} {${token.path}}, which is ${held}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${least} ${kept}, or drop one of the two`,
+        `${size} is ${given.value}, ${side} its ${limit} {${token.path}}, ${whichIs(token.path, held)}, and FigCraft keeps the limit, ${again}; write a ${size} of at ${least} ${kept}, or drop one of the two`,
       ]);
     }
+
+  // A minimum over its maximum, one of the two a variable: FigCraft writes one of them over, whatever holds the layer. Two
+  // literals are the check's to refuse, and two variables settle (measured 25 December 2026, 0.20.0 and 0.21.0).
+  for (const [min, max] of [
+    ['minWidth', 'maxWidth'],
+    ['minHeight', 'maxHeight'],
+  ]) {
+    const [low, high] = [min, max].map((limit) => {
+      const v = layer.fields[limit] as Value | undefined;
+      if (v?.kind === 'literal') return { value: v.value as number, says: `(literal)${v.value}` };
+      return v?.kind === 'token'
+        ? { value: numberIn(limit), says: `{${v.path}}, ${whichIs(v.path, numberIn(limit))}`, token: true }
+        : undefined;
+    });
+    if (low?.value === undefined || high?.value === undefined || low.token === high.token || low.value <= high.value) continue;
+    out.push([
+      min,
+      `its ${min} is ${low.says}${low.token ? ',' : ''} and its ${max} is ${high.says}, and FigCraft keeps no minimum over a maximum, ${changed}; change one of the two`,
+    ]);
+  }
 
   if (layer.fields.maxLines && layer.fields.maxHeight && said(layer, 'maxHeight') !== null)
     out.push(['maxLines', `it has maxLines and maxHeight, and FigCraft keeps one of the two, ${changed}; drop one`]);
@@ -357,14 +391,18 @@ export function refuses(desired: Desired, steps: Step[], resolved: Resolved): st
     else if (step.kind === 'CREATE_LAYER' || step.kind === 'REPLACE_LAYER') visit(step.layer, Object.keys(step.layer.fields), false);
     else if (step.kind === 'PATCH_LAYER') visit(step.layer, step.fields, false);
   }
-  const settle = (layer: Layer, parent?: Layer): void => {
-    for (const [field, why] of unsettled(layer, parent, resolved, desired.component.properties)) {
+  const settle = (layer: Layer, around: Modes | undefined, parent?: Layer): void => {
+    const { properties } = desired.component;
+    const modes = modesAt(layer, around, resolved, properties);
+    for (const [field, why] of unsettled(layer, parent, resolved, properties, modes)) {
       const loc = layer.fieldLoc?.[field] ?? layer.loc;
       out.add(`${where(layer)}: ${why}${loc ? ` (line ${loc.line})` : ''}`);
     }
-    for (const child of layer.children) settle(child, layer);
+    for (const child of layer.children)
+      settle(child, child.slot === undefined ? modes : modesAt(layer, around, resolved, properties, child.slot), layer);
   };
-  for (const { tree } of desired.members) settle(tree);
+  // What a member or an artboard stands in outside its file, a page a person pinned, is not known here: its defaults.
+  for (const { tree } of desired.members) settle(tree, {});
   for (const property of desired.component.properties) {
     if (preferredOf(property).some((value) => 'key' in value)) {
       out.add(
@@ -452,7 +490,7 @@ function gridFor(grid: LayoutGrid): Record<string, unknown> {
  */
 function fieldCommands(
   batch: Batch,
-  build: Build,
+  run: Build,
   ref: Ref,
   layer: Layer,
   root: boolean,
@@ -460,6 +498,7 @@ function fieldCommands(
   held?: SceneNode,
   kept: readonly string[] = [],
 ): void {
+  const build = { ...run, resolved: run.resolved.at(layer) };
   const f = layer.fields;
   const has = (name: string): boolean => name in f && (!only || only.has(name));
   const set = (props: Record<string, unknown>): void => void batch.add('node.set', { ids: [ref], props });

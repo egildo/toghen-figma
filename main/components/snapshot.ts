@@ -26,7 +26,7 @@ import type { LayerKind, SlotSettings as SlotModelSettings } from '../../shared/
 import { slotNodesOf } from './apply.js';
 import { ComponentRunError } from './errors.js';
 import { isOwn, receiptOf, sortNodes, stampedAs, stampOn, type Sorted, type Stamp } from './stamp.js';
-import { alphaTwiceOf, orphanedOf, reportedOf } from './receipt.js';
+import { alphaTwiceOf, opacitiesOf, orphanedOf, reportedOf } from './receipt.js';
 import { loadLock } from '../utils/lockStore.js';
 
 /** What an older build recorded of a field whose parts differ: bound apart, or `figma.mixed`, which hashes as no value. */
@@ -42,7 +42,7 @@ async function receiptAndReported(
   node: SceneNode,
   stamp: Stamp,
   libraryOf: () => Map<string, string>,
-): Promise<Pick<LayerSnapshot, 'receipt' | 'reported' | 'main' | 'orphaned'>> {
+): Promise<Pick<LayerSnapshot, 'receipt' | 'reported' | 'main' | 'orphaned' | 'opacities'>> {
   const receipt = { ...stamp.receipt };
   // An older build recorded a radius or a stroke weight whose parts differ with no value: it reads as never written.
   for (const field of Object.keys(BOUND_BY_PARTS)) if (APART.includes(receipt[field])) receipt[field] = '';
@@ -51,7 +51,13 @@ async function receiptAndReported(
     const values = await reportedOf(node, names, Object.keys(receipt));
     const reported = receiptOf(values);
     const orphaned = [...(await orphanedOf(stamp.bound, receipt, reported)), ...(await alphaTwiceOf(receipt, values))];
-    return { receipt, reported, ...(orphaned.length > 0 ? { orphaned } : {}) };
+    const opacities = opacitiesOf(node, names, stamp.bound);
+    return {
+      receipt,
+      reported,
+      ...(orphaned.length > 0 ? { orphaned } : {}),
+      ...(Object.keys(opacities).length > 0 ? { opacities } : {}),
+    };
   };
   if (node.type !== 'INSTANCE') return read(fields);
   const own = await read(fields.includes('component') ? fields : [...fields, 'component']);

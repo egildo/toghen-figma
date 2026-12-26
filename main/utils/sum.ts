@@ -41,7 +41,7 @@ import {
 } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { flatMap } from './lists.js';
-import { foldsOf, foldTokens, unfoldedFor, type ComponentFold, type PartReached } from './folds.js';
+import { foldsOf, foldTokens, unfoldedFor, type ComponentFold, type Folds, type PartReached } from './folds.js';
 import { figmaContexts, pathsInAnyMode, readToken, referrersOf, resolveSumModes, type MultiModeResolution } from './resolverModes.js';
 import { linkVariableName, tokenPathToVariableName } from './tokenPath.js';
 import { assignPurposes, scopesIn, type Declared } from './purpose.js';
@@ -149,6 +149,8 @@ export interface Sum {
   elsewhere(cell: SumCell, collection: string, mode: string): string;
   /** How each component's parts are laid out: which axes folded, and why the others did not. */
   layouts: ComponentFold[];
+  /** Which part each mode of a folded axis shows in place of a rest (`Folds.parts`). */
+  parts: Folds['parts'];
   /** What the variables have to say apart from a token's refusal: of their purposes, and of a computed value a context changes. */
   warnings: string[];
 }
@@ -433,6 +435,7 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
     },
     elsewhere,
     layouts: folds.components,
+    parts: folds.parts,
     warnings,
   };
 }
@@ -505,6 +508,14 @@ function contextsThatChange(
 ): Changes {
   const valueIn = (path: string, input: ResolverInput) => valueAt(resolver, path, input);
   const linksOf = (path: string) => resolver.contextsOf(referencePath(path)).chains.$value?.links ?? [];
+  /** The modifiers that define a token. lib gives no chain for one whose value is refused in some context, and still says these. */
+  const definersOf = (path: string): string[] => {
+    try {
+      return linksOf(path).map(({ modifier }) => modifier);
+    } catch {
+      return resolver.dependsOn(referencePath(path)).direct;
+    }
+  };
   const modifiers = collections.filter((entry) => entry.modifier !== undefined);
   /** The modifiers that can change a token's value, alone or together: all, where lib finds references that go round between contexts. */
   const dependencies = new Map<string, ReadonlySet<string>>();
@@ -547,7 +558,7 @@ function contextsThatChange(
     const walked = [...direct];
     for (const to of walked) {
       if (!differs(to, home, joint)) continue;
-      if (linksOf(to).some(({ modifier }) => names.includes(modifier))) return to;
+      if (definersOf(to).some((modifier) => names.includes(modifier))) return to;
       for (const next of ds.referencesOf(to, modeOf(at))) if (!walked.includes(next.to)) walked.push(next.to);
     }
     return undefined;

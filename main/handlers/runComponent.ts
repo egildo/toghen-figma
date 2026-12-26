@@ -5,15 +5,18 @@ import {
   findOrphans,
   findStrays,
   finishRun,
+  keptLine,
   notePruning,
   orphanLine,
   strayLine,
+  takenLines,
   undeclaredNote,
 } from '../components/endOfRun.js';
 import { checkComponents, runComponentFile } from '../components/file.js';
 import { brokenSetProblems } from '../components/snapshot.js';
 import { getState } from '../runtimeState.js';
 import { loadLock } from '../utils/lockStore.js';
+import { documentNameOf } from '../utils/resolverModes.js';
 
 type RunComponentCommand = Extract<Command, { type: 'RUN_COMPONENT' }>;
 type CheckComponentsCommand = Extract<Command, { type: 'CHECK_COMPONENTS' }>;
@@ -56,13 +59,22 @@ export async function CHECK_COMPONENTS(payload: CheckComponentsCommand['payload'
   // Without it they may be some of the files, so it is a note.
   let orphans: string[] = [];
   let undeclared: string | undefined;
-  const declared = { components: new Set(components), artboards: new Set(artboards) };
+  let kept: string | undefined;
+  const { resolver } = getState();
+  const declared = {
+    components: new Set(components),
+    artboards: new Set(artboards),
+    ...(resolver && !payload.noDocument ? { document: documentNameOf(resolver) } : {}),
+  };
   if (payload.prune && errors.length === 0) {
     notePruning(declared);
     orphans = (await findOrphans(declared)).map(orphanLine);
+    kept = await keptLine(declared);
     if (orphans.length > 0 && !payload.dryRun && !payload.allowBreaking) problems.push(...orphans);
   } else if (problems.length === 0 && payload.files.length > 0) undeclared = await undeclaredNote(declared);
-  if (problems.length === 0)
+  if (problems.length === 0) {
+    // What another document built and this run is about to take: said before anything is written, as a sync's plan says it.
+    const taken = await takenLines(declared);
     return postToUi({
       type: 'COMPONENTS_CHECKED',
       payload: {
@@ -70,8 +82,11 @@ export async function CHECK_COMPONENTS(payload: CheckComponentsCommand['payload'
         ...(strays.length > 0 ? { strays } : {}),
         ...(orphans.length > 0 ? { orphans } : {}),
         ...(undeclared !== undefined ? { undeclared } : {}),
+        ...(kept !== undefined ? { kept } : {}),
+        ...(taken.length > 0 ? { taken } : {}),
       },
     });
+  }
   postToUi({
     type: 'ERROR',
     payload: {

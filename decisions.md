@@ -2704,3 +2704,229 @@ In FigCraft, a dry run with `--skip-unchanged` read no top-level frame's insides
 ## Released: 0.3.2 (25 December 2026)
 
 The entries of 25 December 2026 above that no earlier release holds are in this version.
+
+## Ruled and built: a set says which token document it was built from (25 December 2026)
+
+**Status:** built, not released. Answer 1a of the nine questions of 25 December 2026. It closes *Not covered: two systems built into one file* of the entry *Ruled and built: every run says what no file of it declares*.
+
+A set's stamp held the component's name alone. So `--prune --allow-breaking` with one of two documents in one file removed the other's sets, and the note named them.
+
+**Now** the run that finishes a set or an artboard writes the token document's name in its stamp, as `document`. `--prune` and the note leave alone what another document built.
+
+- **No record** is read as before: any run may name it or list it. Its next build with a document records it.
+- **A `components` run without `--resolver`** has no document. It writes no record and keeps the one there. With `--prune` it lists and removes no set or artboard that records a document, and one `warning:` names them, the documents and the way on. The rest of the run goes on, and the warning changes no exit code. Its note, without `--prune`, leaves them out too, since `--prune` would not take them.
+- **In Figma the plugin may hold a document from an earlier load.** The command says `noDocument` when it was given none, so the two targets answer the same.
+
+**What a document is known by: its name**, as the token paths in the stamps of its variables and styles start with it (`documentNameOf`, a dot written as a hyphen). It is what `--prune` for tokens, the warning of what another document wrote and the kept picture go by. It is in the document, so it survives a moved checkout, another folder and another machine. *Rejected:* the file's path, which changes with the folder; and a hash of the contents, which changes with every edit.
+
+**Its limits,** the same as for variables:
+
+- **Two documents of one name are one.** So are two with no name, which are both `resolved`.
+- **Token files with no `--name`** take the name of their common folder. Two systems that each keep theirs in `tokens/` are one document, and a renamed folder is a renamed document.
+- **A renamed document.** What its files still declare is recorded under the new name by the next build. A set no file declares any more keeps the old name, and no run under the new one lists it. A run under the old name does.
+
+**Recording is no step.** A plan of a file built by 0.3.2 counts 0 steps, and the build writes only the stamps of the sets and artboards it was given. `--skip-unchanged` skips one only if it records the run's document, so each is read whole once and then skipped again.
+
+**Breaks:** `components --prune` without `--resolver` no longer removes a set that was built with a document. A tool that checks the exit code alone does not see it.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, the same output from both: two documents, each with two sets and an artboard, in one file; the second run of each, 0 steps; the note and `--prune` of each, naming and removing its own alone; the same tokens and files from another folder; a run without `--resolver`, dry and real. A file built by 0.3.2: any run lists the others' sets until they are built again; the first build changed two values in the whole file, the stamps of the set and the artboard it was given, by `document` alone. With 0.20.0 alone: a renamed document, and 0.3.2 run on a recorded file, which drops the record, so the sets are treated as before until the next build. On the tests' stand-in for Figma: the same cases, and a plugin that still holds a document.
+
+**Not covered:**
+
+- **Two documents that both declare a component of one name** share its set, as before, and each build takes it and records its own name. Nothing warns, as the sync does for variables.
+- **A member outside any set** (a stray) names no component and no document. A run with `--allow-breaking` removes it whoever left it, as before.
+- **A set whose first build failed partway** has no record until a build finishes it.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+## Ruled and built: a minimum over a maximum, where one of the two is a token (25 December 2026)
+
+**Status:** built, not released. Answer 4a of the nine questions of 25 December 2026. It closes the line *Not covered: a minimum over a maximum where one of the two is a token* of the entry *Built: what a check says before a run*.
+
+Two literals the wrong way round were refused by the check. With a token for one of them, FigCraft wrote one limit over with the other: the next run wrote it again, and the one after read it as a change made by hand.
+
+**Now** a run into FigCraft, dry or real, stops that file before it writes: `its minWidth is {space.lg}, which is 40, and its maxWidth is (literal)30, and FigCraft keeps no minimum over a maximum, so every run would find it changed; change one of the two`.
+
+- **On every layer,** with a layout around it or none, hidden, placed by hand, an instance too. This differs from a size outside a limit, which only a layout holds.
+- **Two tokens are not refused.** The file settles, as ruled.
+- **Found on the way: a size beside two such tokens.** FigCraft keeps the minimum there. A literal size equal to that minimum settles, and was refused for being over the maximum. It no longer is.
+- **The Figma check still compares two literals only.** It reads no token.
+
+**Breaks:** a run into FigCraft refuses a file it built before, and never settled.
+
+**Measured** headless, on random layers without modes, each built and run three times, against what the third run still wrote or read as changed: 1,570 layers with `figcraft-cli` 0.20.0 and 1,561 with 0.21.0. 403 and 417 never settled. Each of them is refused, and no other. Version 0.3.2 passed 160 and 152 of them, and refused 3 in each that settle.
+
+**Not covered:** a layer inside a pinned mode, which is answer 5a.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+## Ruled and built: a limit is read in the modes the layer stands in (25 December 2026)
+
+**Status:** built, not released. Answer 5a of the nine questions of 25 December 2026. It closes the lines *Not covered: a layer inside a pinned mode* of the two entries on limits above. It is part of the next step that the entry *Built: the field writer* (22 October 2026) foresaw: the context the layer's pinned modes name.
+
+A run into FigCraft compared a size with the default value of the token that limits it. Inside a pinned mode a file that settles could be refused, and one that never settles could pass.
+
+**Now** the limit is read in the modes the layer stands in, for a size outside a limit and for a minimum over a maximum. The line names the modes where they make the value another: `width is 20, under its minWidth {space.lg}, which is 40 in density=compact, and FigCraft keeps the limit, …`.
+
+- **The modes** are the layer's own `modes`, then those of the layers around it, a member's folded axes and modifier axes included. An instance takes the pins of the component it shows, the variant that `set` chooses, before those around it. What fills a slot takes the pins of the layers between the component's root and the slot.
+- **The value** is the one the sync writes in the variable for those modes: each reference and each link of a chain is followed in the mode of its own collection, as FigCraft follows it. With no document loaded, the variables of the file answer the same way. *Rejected:* asking the core for the combination of the pinned contexts, since a folded part axis is no modifier of the document.
+- **A layer with no pin is read as before.**
+- **What is not known is not refused.** An instance in a dry run whose component the same run would make may have pins that nothing can read yet. There only a token with one value in every mode is read.
+- **A library's collection with the name of one in the file is another collection.** A component pinned to the library's says nothing of the file's tokens.
+- **Into Figma nothing changes.** That path reads no token against a size, and the Figma check compares two literals.
+
+**Breaks:** a file FigCraft wrote again on every run is refused, and one that settles is no longer.
+
+**Measured** headless, on random layers in pinned frames, instances, variants and slots, each built and run five times, against what the fifth run still wrote or read as changed: 1,117 layers with `figcraft-cli` 0.20.0 and 1,116 with 0.21.0. 307 and 276 never settled. Each of them is refused, and no other. Version 0.3.2 passed 147 and 129 of them, and refused 30 and 35 that settle. With 0.20.0, 232 more layers gave the same lines with no document loaded. A folded part axis, with 0.20.0; a library's component beside its own tokens, with both; beside another document's tokens, with 0.20.0.
+
+**Not covered:**
+
+- **A value written in place of a binding** still follows the declared defaults, in a pinned mode too. The answer was about the limits.
+- **A mode a person pins** on the page, on a set or on an instance is not read.
+- **An instance of a component that the same dry run would change** is read with the pins the component has now. The real run reads the new ones.
+- **A token of a library with no document that holds it.** Its value is not known, as before.
+- **An instance that pins a mode over its component's pin** may be written again by the second and the third run before it settles.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+## Built: the plan names where a refused value is written (25 December 2026)
+
+**Status:** built, not released. Answer 7a of the nine questions of 25 December 2026. The other half is lib's.
+
+A token with a value lib refuses, in a context that another modifier covers at its default, passed the load. The variable plan then named the token and not the context.
+
+**Now** the plan's warning says both: `lib cannot read this token across contexts: Token "ds.space.md" (mode "density=compact"): '4em' cannot be computed: …`. The words are lib's, and the plan prints them whole, so no code changed here. A test holds the message.
+
+- **It says where the value is written,** not where it fails. That context alone may still resolve, since another modifier covers it.
+- **A value of a set** names the token alone, as before.
+- **A refused value that nothing covers** never reached the plan: the load stops, and its message already named a context of each modifier.
+
+**Needs** the release of `@toghen/lib` after 0.4.2. With 0.4.2 the message is the old one, and the new test fails.
+
+**Measured** on the tests' stand-in for FigCraft: a value and a `calc()` in a covered context, the same two not covered, and a value of a set.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+## Checked: the answers above, by another reader (25 December 2026)
+
+**Status:** checked, not released. Each repair of the four entries above that changed the source was undone in turn, and its test failed, but for one line.
+
+- **A test was missing.** The command line also says `noDocument` with each component it builds. Without that, a plugin that holds a document from an earlier load would record it in a set built with none, and only that document's `--prune` would list the set. The code was right. `test/figcraftPrune.test.ts` now holds it.
+- **What a shared set costs,** measured with 0.20.0 and 0.21.0, and now in the guide. Where two documents declare a component of one name, the set counts as built from the one that ran last. Once that document drops its component, its `--prune` lists the set, though the other still declares it. Version 0.3.2 listed it for either.
+
+**Measured** headless on new random layers, five runs of each file: 242 with `figcraft-cli` 0.20.0 and 233 with 0.21.0. 63 and 54 never settled. Each of them is refused, and no other.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+## Checked across the packages: one refused value no longer stops the whole plan (25 December 2026)
+
+**Status:** built, not released. A last reading of the nine answers, with lib, postcss, query, ui and figma linked together.
+
+- **The fault,** older than the nine answers. `size.gap` has a value lib refuses, in a context that another modifier covers at its default, and `size.wide` is `calc({size.gap} * 2)`. To say where `size.wide` has another value, the sum asked lib for the chain of `size.gap`, and lib's error stopped the whole plan. Nothing was synced. Without `size.wide`, the same document was synced and `size.gap` alone was left out.
+- **Now** `size.gap` alone is left out, with the warning that names its context, and `size.wide` is written with its own. Where lib gives no chain, its `dependsOn()` still says which modifiers define the token, and the sum needs no more there.
+- **The protocol's reference** did not say what `kept` holds, in the answer to `CHECK_COMPONENTS`. It does now.
+
+**Measured** on 4,498 random documents of up to three modifiers, each through lib's `valueAt()`, the plugin's stylesheet in a simulated cascade, and figma's sum followed as Figma follows its aliases. Every value that differs from lib's is one a warning names, of the token or of one it leads to, or takes three contexts together, which neither package looks for. lib's error for a refused value came through postcss's message and figma's warning whole, in all 248 documents that had one. Before the repair, 15 of 4,298 documents of the same kind stopped the sum. Headless with `figcraft-cli` 0.20.0: the document above, before and after.
+
+**Not covered:** a token that has a refused value and also refers to itself round a circle between contexts. `dependsOn()` throws there too, and the plan stops, now with the error that names the circle.
+
+**Not measured:** Figma itself, the running FigCraft app, and a browser.
+
+## Ruled and built: a run says which sets it takes from another document (26 December 2026)
+
+**Status:** built, not released. Answer 2 of the six questions of 26 December 2026. It closes the line *Not covered: two documents that both declare a component of one name* of the entry *Ruled and built: a set says which token document it was built from*.
+
+Two documents that both declare a component of one name share its set. Each build took it and recorded its own name, and nothing said so.
+
+**Now** a `components` or `sync` run, dry or real, gives one warning for each other document that built a set or an artboard its files declare, as a sync does for variables (16a): `1 set is built from the token document "Kit": "Card"; this run takes it, and it counts as built from this run's document from now on. If both documents are built into this file, each run takes it back.`
+
+- **It is said by the check,** before anything is written, once a run. A run that then stops at a breaking step has said it too, as a variable plan has.
+- **Ten names at most,** then how many more, as the note of what no file declares.
+- **No warning** where the set records no document, or this one, or where the run has none. A person's copy is not looked at.
+- **`--skip-unchanged`** already read a set recorded for another document, so none is warned of and then skipped.
+- **Nothing else changes:** not the exit code, not what is written.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, the same output from both: two sets and an artboard of one document, declared by another, in a dry `sync` and a dry `components` with `--skip-unchanged`; one set taken, and the next run silent; a run that takes from two other documents; a run with no document. The exit code was 0 in each, and the dry runs left the file as it was, byte for byte. On the tests' stand-in for Figma: the same cases, a set with no record and a person's copy.
+
+**Not covered:** the plugin's screen. Its Build pane sends no check, so a set it takes gets no warning.
+
+**Not measured:** Figma itself, the running FigCraft app, and the time the check takes in a large file, where it now looks for Toghen's sets once more.
+
+## Ruled and built: a removal needs a name that was given (26 December 2026)
+
+**Status:** built, not released. Answer 3 of the six questions of 26 December 2026.
+
+Token files with no `--name` take the name of their common folder. Two systems that each keep theirs in `tokens/` were one document, so a real `--prune` of one removed what the other had built.
+
+**Now** a real run with `--prune` and `--allow-breaking`, in `variables`, `sync` and `components`, stops where its token files have no `--name`: exit code 1, before it pairs, opens a file or sends anything. The message says the name in use, that another system whose folder has the same name would count as the same one, and to pass `--name "<that name>"` to keep it.
+
+- **One token file too.** lib names it after its folder, as it does several.
+- **It stops whether or not there is something to remove.** The run does not look first.
+- **A dry run with `--prune`** says in a `note:` that the real one will need `--name`, with `--allow-breaking` or without: most people list without it. Its exit code is as before.
+- **Not stopped:** `--prune` without `--allow-breaking`, which removes nothing; a run without `--prune`; `components` without `--resolver`, which has no document; and a resolver document, which ignores `--name`.
+
+**Breaks:** a script that runs `--prune --allow-breaking` on token files with no `--name` exits 1 until it passes one. The name in the message keeps everything as it is.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, the same output from both: two systems that each keep their files in a folder `tokens`, in one file. The real removal stopped in the three commands, with one file and with two, and the file stayed as it was, byte for byte. The dry runs, with `--allow-breaking` and without; `--prune` alone; a name of its own, which removed nothing of the other's; the name in use, which removed the variable no token had any more; a resolver document.
+
+**Not covered,** as ruled: resolver documents of one name, or with none, and two systems given one name on purpose.
+
+**Not measured:** Figma itself, and the running FigCraft app. The stop comes before either is reached.
+
+## Ruled and built: a written value is the one of the modes the layer stands in (26 December 2026)
+
+**Status:** built, not released. Answer 6 of the six questions of 26 December 2026. It is the rest of the *Next step* in the entry *Built: the field writer* (22 October 2026), and closes the line *A value written in place of a binding* of the entry *a limit is read in the modes the layer stands in*.
+
+What a target cannot bind is written as the token's value. That value was always the one at the declared defaults. In a frame pinned to `theme=dark` the bound fields were dark, and the written ones light.
+
+**Now** the value is the token's in the modes the layer stands in, and the report names them: `"y" of "Card/Dot": the token is written as its value in theme=dark density=compact; it will not follow the token until the next run`.
+
+- **What it covers.** In both targets: `x`, `y`, `cornerSmoothing`, `dashPattern`, `listSpacing`, `maxLines`, a line height or letter spacing not in pixels, a gradient's positions, angle and written colours, the parts of a shadow that lead to no variable, and a layout grid's colour. In Figma alone, a colour's alpha as the paint's opacity.
+- **The modes** are those of the entry on limits, by the same function: the layer's own `modes`, then those around it, a folded part axis, an instance's component and variant, and a slot. Only the modes of the document's modifiers and folded axes count.
+- **The value** is the document's for those contexts together, so a token that two modifiers define takes both. For a folded axis it is the part's.
+- **A layer in no mode is written as before,** with the same line and the same fingerprint.
+- **A value refused only there** stops the run before anything is written, and its line ends with the modes: `…, in theme=dark`. A pinned mode the document no longer has stops it too, where the token depends on that modifier. FigCraft's two decimals are read in the modes too.
+- **A library's component, in FigCraft,** brings the collections it is pinned to with it as it is copied in. The run went on with the list of collections from before, so the first run could not name the pin and only the second could. It now lists them again after the copy. Measured with both versions: right from the first run, and nothing in the second.
+- **Where the modes are not known,** the defaults are used as before and the line says so. That is, in a dry run, an instance of a component the run would make or copy in; and in Figma, one of a library's component pinned in the library's own collection.
+- **A set already built is corrected by its next run.** Its receipts hold what was written, so they no longer agree with the file. Its fingerprint changes where a layer stands in a mode, so `--skip-unchanged` reads it once.
+- **The alpha in Figma, with ruling 8a of 24 October 2026 kept.** No receipt holds a bound paint's opacity, so nothing would have corrected one written at the defaults. The run now writes it again only where the opacity is still what Toghen left. The stamp records the alpha beside the bound variable where it is not the default's. With no record, Toghen left the default's. Any other opacity is a person's: no drift, no note, and no write.
+  - A person who set, on a set built before, exactly the default's alpha by hand cannot be told from Toghen, and is corrected once.
+  - An alpha a design system changes later still does not reach a layer in no mode, as since 8a.
+
+**Breaks:** nothing a file says. The next run writes such values again on layers in pinned modes.
+
+**Measured** headless, on random layers in pinned frames, instances, variants, slots and a folded axis, each value read from the saved file and compared with one computed apart: 252 layers with `figcraft-cli` 0.20.0 and 252 with 0.21.0, each set built by this version and built by 0.3.2 and then run once by this one. 1,834 and 1,804 values, none wrong. After 0.3.2 alone 353 of 917 and 370 of 902 were wrong. Half of the corrections were with `--skip-unchanged`. The next run planned no step and left the document as it was. 126 more layers in no mode, with 0.20.0: this version changed none that 0.3.2 had written.
+
+On the tests' stand-in for Figma: the same cases, the alpha corrected once and then left, an opacity set by hand kept before and after, and the modes changed in the file. Resolving a document of 3,000 tokens for two contexts together took under 50 ms, once per pair.
+
+**Not covered:**
+
+- **The Apply pane** still writes at the declared defaults, and its plan says so. The layer is a person's, and its pins are not in a file.
+- **A mode a person pins** on the page, on a set or on an instance is not read.
+- **An instance of a component that the same dry run would change** is read with the pins the component has now.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+## Checked: the values written in the modes a layer stands in (26 December 2026)
+
+**Status:** built, not released. A second reading of the entry before this one, with a measure of its own. It found two faults and repaired them.
+
+- **A token that is wrong everywhere was said once for each set of modes,** and a line named modes that had nothing to do with it: `the loaded design system has no such token, in theme=dark`. A problem the defaults have too is now said once, with no modes. A problem of the pinned modes alone names them, as before.
+- **A folded part that is only a reference back to its rest** (`tag.error.x` is `{tag.x}`, and `tag.x` is `{chip.x}`) gave the part of what the rest refers to, `chip.error.x`. Its variable shows the rest alone. The written value is now that one.
+
+**Measured** headless on random documents of three modifiers, with references, `calc()` and a default that is not the first context, 14 with `figcraft-cli` 0.20.0 and 12 with 0.21.0. The layers stood in nested frames, instances, slots, and a variant whose guard pins a mode. Each board was built by this version, and built by 0.3.2 and then run once by this one. 5,442 and 4,564 values were read from the saved files and compared with ones computed apart: none wrong. After 0.3.2 alone 1,141 of 2,721 and 1,102 of 2,282 were wrong. The modes in 2,469 and 2,066 report lines were the layer's. The next run planned no step and left the document as it was. Half of the documents were run before the two repairs, which these documents do not reach.
+
+A token's written value was compared with what its variable shows, on 400 random documents of two folded axes and two modifiers, with references and no computed value, and again with none in the modifiers: 4,649 tokens in random modes, 11 of them not the same (the first line below). With 0.20.0, a dash pattern refused in a pinned mode alone, and one refused at the defaults alone, through `check` and `sync`.
+
+**Not covered:**
+
+- **A chain of references that passes a part and then reaches a component with a part of its own.** `a.hover.x` is `{b.x}`, and the layer stands in `state=hover` and `tone=error`, where `b` has a part. The variable shows `b.error.x`; the written value is `b.x` alone.
+- **A pin the file no longer writes.** The run leaves it on the layer, as it leaves every field a file drops, and says so. It then counts as one a person pins: what is bound follows it, and what is written takes the value without it. Take the pin off by hand, or write the mode you want.
+- **`check`** reads the tokens at the defaults. A value refused in a pinned mode alone passes it, and the run stops at that file, after the tokens and the files before it. One refused at the defaults alone is refused by `check`, and so by a run of the command, as before.
+- **An alpha in Figma, where the modes gave the default's alpha when it was written.** Nothing is recorded there. If the tokens later change both, the opacity looks like a person's and stays. So does one 0.3.2 wrote before the default's alpha changed.
+
+**Not measured:** Figma itself, and the running FigCraft app.
+
+## Released: 0.3.3 (26 December 2026)
+
+The entries of 25 and 26 December 2026 above that no earlier release holds are in this version.

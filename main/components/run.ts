@@ -16,13 +16,15 @@ import type { Desired, Report, RunOptions, Step } from '../../shared/components/
 import { applyCreateArtboard, applyCreateSet, meets, shownDefault, type Applied, type AppliedArtboard } from './apply.js';
 import { noteTouched, pageOf } from './endOfRun.js';
 import { ComponentRunError } from './errors.js';
-import { expectedOf, type Wiring } from './receipt.js';
+import { alphaMovedOf, expectedOf, type Wiring } from './receipt.js';
 import { bindAlpha, plannedValueLines } from './fieldWriter.js';
 import { preferredOf, resolve, type Resolved } from './resolve.js';
 import { copiesFinder, keepsNoStamp, outermost, stampOn, updateStamp } from './stamp.js';
 import { applyArtboardUpdate, applyUpdate, keepsChildren, type Updated, type UpdatedArtboard } from './update.js';
 import { builtNode, takeArtboardSnapshot, takeSnapshot } from './snapshot.js';
 import { fingerprintOf } from './fingerprint.js';
+import { getState } from '../runtimeState.js';
+import { documentNameOf } from '../utils/resolverModes.js';
 
 const refusal = (step: Step): step is Extract<Step, { kind: 'REFUSE_FOREIGN' }> => step.kind === 'REFUSE_FOREIGN';
 
@@ -152,6 +154,7 @@ async function withStrips(steps: Step[]): Promise<void> {
 /** What the diff compares each layer's receipt with: the receipt the file's value would leave. */
 const receiptsOf = (resolved: Resolved, wiring: Wiring, options: RunOptions): Receipts => ({
   expected: (layer) => expectedOf(layer, resolved, wiring),
+  alphaMoved: (layer, existing) => alphaMovedOf(layer, existing, resolved),
   component: (ref) => resolved.componentSource(ref),
   preferred: (value) => {
     const node = resolved.preferred(value);
@@ -213,9 +216,13 @@ export async function run(desired: Desired, options: RunOptions = {}): Promise<R
   // What this run would write, hashed: a set or an artboard whose stamp holds the same is left unread when the run
   // was told to skip what has not changed, and a real run that finishes one stamps it (`finish`).
   const fingerprint = await fingerprintOf(desired, resolved, options.page);
+  const { resolver } = getState();
+  const document = resolver && !options.noDocument ? documentNameOf(resolver) : undefined;
   if (options.skipUnchanged && fingerprint !== undefined) {
     const built = await builtNode(desired);
-    if (built && stampOn(built)?.fingerprint === fingerprint)
+    const held = built && stampOn(built);
+    // One that does not record this document is read once more, and the run that finishes it records it.
+    if (built && held?.fingerprint === fingerprint && (document === undefined || held.document === document))
       return {
         ...(desired.artboard ? { artboard: true as const } : {}),
         dryRun: !!options.dryRun,
@@ -231,7 +238,7 @@ export async function run(desired: Desired, options: RunOptions = {}): Promise<R
   }
   const finish = async (id: string | undefined): Promise<void> => {
     const node = id === undefined || fingerprint === undefined ? null : await figma.getNodeByIdAsync(id);
-    if (node) updateStamp(node as SceneNode, { fingerprint });
+    if (node) updateStamp(node as SceneNode, { fingerprint, ...(document !== undefined ? { document } : {}) });
   };
   if (desired.artboard) return runArtboard(desired, resolved, options, finish);
   const snapshot = await takeSnapshot(desired.component.name);

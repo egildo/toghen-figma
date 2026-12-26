@@ -19,6 +19,7 @@ import type {
   LayoutGridRecord,
   Loc,
   Member,
+  Modes,
   PreferredValue,
   Property,
   SetField,
@@ -28,10 +29,12 @@ import type { Desired, RunOptions } from '../../shared/components/steps.js';
 import { getState } from '../runtimeState.js';
 import { memberReferences, readToken, resolveSumModes, type MultiModeResolution } from '../utils/resolverModes.js';
 import { fontStack, toFigmaValue } from '../utils/figmaTokenAdapter.js';
+import { flatMap } from '../utils/lists.js';
 import { toEffectStyleProps, toFigmaLetterSpacing, toFigmaLineHeight, toPaintStyleProps } from '../utils/figmaStyleAdapter.js';
-import { normalizeDimensionToPx, referencePath, type DimensionValue } from '@toghen/lib';
+import { normalizeDimensionToPx, referencePath, type DesignSystem, type DimensionValue, type Resolver } from '@toghen/lib';
 import { defaultTokenTypeMap } from '../../shared/tokenTypeMap.js';
-import { buildSum, type Sum } from '../utils/sum.js';
+import { tokenOfKey } from '../utils/correspondence.js';
+import { buildSum, type Sum, type SumVariable } from '../utils/sum.js';
 import { keyIn, loadLock } from '../utils/lockStore.js';
 import { withoutAbandoned } from '../utils/moves.js';
 import { documentOf, looksLikeBase } from '../utils/syncState.js';
@@ -40,6 +43,7 @@ import { styleTargetOf } from '../utils/styleTarget.js';
 import { tokenPathToVariableName } from '../utils/tokenPath.js';
 import { ComponentRunError } from './errors.js';
 import { bindsAlpha } from './fieldWriter.js';
+import { modesAt } from './modesAt.js';
 import { getStamp, isOwn } from './stamp.js';
 
 export interface Resolved {
@@ -65,11 +69,19 @@ export interface Resolved {
   /** What the run noticed and leaves as it is: a variable bound to a field it is not offered to, which still draws. */
   notes: string[];
   /**
+   * The same, for what is written on a layer: `valueOf`, `composite` and `textValue` answer in the modes the layer stands
+   * in (`modesAt`), and at the declared defaults where it stands in none.
+   */
+  at(layer: Layer): Resolved;
+  /** Those modes, as the report names them (`theme=dark density=compact`); empty at the declared defaults. */
+  modes: string;
+  /**
    * A token's value at the declared defaults, as the core answers it in Figma's representation, and the defaults' mode
    * name: what a field, or part of one, that Figma cannot bind is written as. Undefined when the run did not need it.
-   * A `strokeStyle` gives its dash array, in pixels, for `dashPattern`.
+   * A `strokeStyle` gives its dash array, in pixels, for `dashPattern`. `usual` is a colour at the defaults, where the
+   * layer stands in modes.
    */
-  valueOf(path: string): { value: VariableValue | number[]; context: string } | undefined;
+  valueOf(path: string): Written | undefined;
   /** A gradient token on a paint, or a shadow or dimension token on `effects`, read from the core (unit 4). Undefined for any other. */
   composite(path: string): Composite | undefined;
   /** The variable a token names, of any type: what a text field, `visible`, `characters` or an instance property binds. */
@@ -82,8 +94,14 @@ export interface Resolved {
   textValue(field: string, path: string): { value: LineHeight | LetterSpacing; context: string } | undefined;
   /** The families of a `fontFamily` token that is a stack of more than one, as the core gives it; its variable holds the first. */
   stack(path: string): string[] | undefined;
-  /** What a token bound to a number's field is at the declared defaults; with no design system loaded, or where the overrides map names another, what its variable holds in its collection's default mode. */
-  numberOf(path: string): number | undefined;
+  /**
+   * What a token bound to a number's field is where a layer stands in `modes`: at the declared defaults with none. With
+   * no design system loaded, or where the overrides map names another, what its variable holds there. `modes` undefined
+   * is a layer whose modes are not known: only a number no mode changes is answered.
+   */
+  numberOf(path: string, modes: Modes | undefined): number | undefined;
+  /** The modes a node in the file pins, by name; undefined where it pins one of a collection the file does not name. */
+  pinsOf(node: SceneNode): Modes | undefined;
   /** What a `string` or `boolean` variable holds in its collection's default mode: what a layer wired to a property whose default it is shows. */
   shows(path: string): string | boolean;
 }
@@ -371,6 +389,21 @@ export function variableSlots(
   sum = sumOfLoadedDocument(),
 ): ((path: string) => { collection: string; name: string } | undefined) | undefined {
   return sum && ((path) => sum.tokenByPath.get(`${sum.dsName}.${path}`)?.variables[0]);
+}
+
+/** What a token is written as, and the defaults' mode name. */
+type Written = { value: VariableValue | number[]; context: string; usual?: VariableValue | number[] };
+
+/** What the layers that stand in one set of modes name, and what each token written in place is there. */
+interface Place {
+  /** `Resolved.modes`. */
+  modes: string;
+  core: Core | undefined;
+  wanted: References;
+  values: Map<string, Written>;
+  composites: Map<string, Composite>;
+  /** By field and path. */
+  textValues: Map<string, { value: LineHeight | LetterSpacing; context: string }>;
 }
 
 /** What a file names, as `resolve` looks it up. */
@@ -681,18 +714,180 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
       else into.set(written, matches[0].variable);
     }
   };
-  // Gradients and effects (unit 4). A paint token the design system says is a gradient, and every token on `effects`, is
-  // read from the core at the declared defaults: the Figma objects it makes, and the tokens its members refer to. A
-  // member that refers to a token with a variable is bound to that variable; any other part is written as its value.
+  // Components: by name, exactly one, in this file or in a declared library's lock entry; or by published key.
+  const components = new Map<string, ComponentNode>();
+  const sources = new Map<string, { name: string; key?: string; library?: string }>();
+  /** The sets in this file that a file earlier in the same dry run would change, by component key. */
+  const changing = new Set<string>();
+  // A key names a component or a set; `set` says which when the lock knows.
+  const importComponent = async (ref: ComponentRef, key: string, set?: boolean): Promise<void> => {
+    if (set !== true) {
+      try {
+        return void components.set(componentKey(ref), await figma.importComponentByKeyAsync(key));
+      } catch (notAComponent) {
+        if (set === false) throw notAComponent;
+      }
+    }
+    // unmeasured: that a key names either a component or a set, and that the component call is the one that fails for a set
+    components.set(componentKey(ref), (await figma.importComponentSetByKeyAsync(key)).defaultVariant);
+  };
+  // A library's component an earlier run imported, found without importing where the target can say so: FigCraft keeps
+  // what each copy was imported from; Figma gives no such read, and there a dry run lists it as pending, as before.
+  const imported = (ref: ComponentRef, key: string) => async (): Promise<boolean> => {
+    if (!('importedByKey' in figma)) return false;
+    const node = await (figma as unknown as { importedByKey(key: string): Promise<SceneNode | null> }).importedByKey(key);
+    const component = node?.type === 'COMPONENT_SET' ? node.defaultVariant : node?.type === 'COMPONENT' ? node : undefined;
+    if (!component) return false;
+    components.set(componentKey(ref), component);
+    return true;
+  };
+  const local = localComponents();
+  const attempted = new Set<string>();
+  const lookupComponent = async (ref: ComponentRef, entry: Wanted): Promise<void> => {
+    const key = componentKey(ref);
+    if (attempted.has(key)) return;
+    attempted.add(key);
+    if ('name' in ref) {
+      const label = `component "${ref.name}"${at(entry)}`;
+      replaced(ref.name, label);
+      const located = locateComponent(ref.name, libraries, lock, local);
+      const ids = (nodes: SceneNode[]): string => nodes.map((m) => m.id).join(', ');
+      const named = (from: string[]): { library: string }[] => from.map((library) => ({ library }));
+      if (located.at === 'key') {
+        sources.set(key, { name: located.name, key: located.key });
+        return importing(
+          label,
+          `(key)"${located.key}" from the overrides map`,
+          () => importComponent(ref, located.key),
+          imported(ref, located.key),
+        );
+      }
+      if (located.at === 'both') problems.push(both(label, ids(located.here), named(located.libraries)));
+      else if (located.at === 'several') problems.push(several(label, named(located.libraries)));
+      else if (located.at === 'library') {
+        sources.set(key, { name: located.name, key: located.key, library: located.library });
+        await importing(
+          label,
+          `${located.set ? 'the component set' : 'the component'} "${located.name}" from library "${located.library}"`,
+          () => importComponent(ref, located.key, located.set),
+          imported(ref, located.key),
+        );
+      } else if (located.at === 'missing' && options.dryRun && options.pending?.components?.includes(located.name)) {
+        // A set a file earlier in the same dry run would create (ruling 7a): its name is checked, and what is set on its instances is not yet.
+        pending.push(
+          `${label}: a file earlier in this run would create it; the properties and slots of instances of "${located.name}" are checked when it is built`,
+        );
+      } else if (located.at === 'missing') problems.push(`${label} is not in this file`);
+      else if (located.at === 'ambiguous')
+        problems.push(`${label} is ambiguous, this file has ${located.here.length} of that name (${ids(located.here)})`);
+      else {
+        sources.set(key, { name: located.name });
+        const node = located.node as ComponentNode | ComponentSetNode;
+        components.set(key, node.type === 'COMPONENT_SET' ? node.defaultVariant : node);
+        if (options.dryRun && options.pending?.components?.includes(located.name)) {
+          // Said whether or not what its instances set matches it now: a value it has may be one the change removes.
+          changing.add(key);
+          pending.push(
+            `${label}: a file earlier in this run would change it; the properties and slots of instances of "${located.name}" are checked when it is built`,
+          );
+        }
+      }
+    } else if (options.dryRun) {
+      // Importing writes to the file, and a dry run writes nothing: a key is not checked.
+      return;
+    } else {
+      try {
+        await importComponent(ref, ref.key);
+      } catch (_notASet) {
+        problems.push(
+          `component key "${ref.key}"${at(entry)} is neither a published component nor a published component set: ${NOT_IMPORTED}`,
+        );
+      }
+    }
+  };
+  for (const entry of wanted.components.values()) await lookupComponent(entry.ref, entry);
+  const found = <T>(map: Map<string, T>, key: string, what: string): T => {
+    const value = map.get(key);
+    if (value === undefined) throw new Error(`${what} was not resolved: the engine asked for something the file does not name`);
+    return value;
+  };
+  const componentFound = (ref: ComponentRef): ComponentNode => found(components, componentKey(ref), `component ${JSON.stringify(ref)}`);
+  const pinsOf = (node: SceneNode): Modes | undefined => {
+    const pins: Modes = {};
+    for (const [id, modeId] of Object.entries((node as FrameNode).explicitVariableModes)) {
+      const collection = collections.find((candidate) => candidate.id === id);
+      const library = Object.keys(lock.libraries).find((name) => id.startsWith(`library:${name}/`));
+      if (collection) pins[collection.name] = collection.modes.find((mode) => mode.modeId === modeId)?.name ?? modeId;
+      else if (library !== undefined) {
+        const name = id.slice(`library:${library}/`.length);
+        // A collection of this file by the same name is another one, and not pinned by it.
+        if (!collections.some((candidate) => candidate.name === name)) pins[name] = modeId;
+      } else return undefined;
+    }
+    return pins;
+  };
+
+  // A token written in place takes its value in the modes its layer stands in, so what the members name is read once for
+  // each set of modes: a place. With no design system loaded there is nothing to read, and one place says so.
   const core = coreAtDefaults();
+  const placeOf = new Map<Layer['fields'], Place>();
+  const places = new Map<string, Place>();
+  const stand = (layer: Layer, around: Modes | undefined, member: Member): void => {
+    const { properties } = desired.component;
+    const from = { component: componentFound, pinsOf };
+    const modes = modesAt(layer, around, from, properties);
+    const pinned = core && (modes ? core.known(modes) : UNKNOWN);
+    const key = pinned === UNKNOWN ? `"${core!.context}", since the modes of what holds it are not known here` : modesSaid(pinned ?? {});
+    let place = places.get(key);
+    if (!place) {
+      place = {
+        modes: key,
+        core: core && typeof pinned === 'object' && key !== '' ? core.at(pinned) : core,
+        wanted: emptyReferences(),
+        values: new Map(),
+        composites: new Map(),
+        textValues: new Map(),
+      };
+      places.set(key, place);
+    }
+    placeOf.set(layer.fields, place);
+    references({ ...layer, children: [] }, place.wanted, member);
+    for (const child of layer.children)
+      stand(child, child.slot === undefined ? modes : modesAt(layer, around, from, properties, child.slot), member);
+  };
+  // What a member or an artboard stands in outside its file, a page a person pinned, is not known here: its defaults.
+  for (const member of desired.members) stand(member.tree, {}, member);
+  /**
+   * A problem with a token in a place. Where the token is the same at the defaults, or of a type the field takes in none, the
+   * modes do not make it one: it is said once, whatever the places. Any other names the modes that do.
+   */
+  const told = new Set<string>();
+  const problemIn = (place: Place, path: string, where: Wanted, text: string): void => {
+    const read = (from: Core | undefined): string | undefined => {
+      try {
+        return JSON.stringify([from?.valueOf(path), from?.raw(path)]);
+      } catch {
+        return undefined;
+      }
+    };
+    const usual = core?.valueOf(path)?.type;
+    if (place.core === core || (usual !== undefined && wrongType(usual, where)) || read(place.core) === read(core)) {
+      const key = `${where.field} ${path}`;
+      if (!told.has(key)) problems.push(text);
+      told.add(key);
+    } else problems.push(text.endsWith(place.modes) ? text : `${text}, in ${place.modes}`);
+  };
+
+  // Gradients and effects (unit 4). A paint token the design system says is a gradient, and every token on `effects`, is
+  // read from the core in each place: the Figma objects it makes, and the tokens its members refer to. A
+  // member that refers to a token with a variable is bound to that variable; any other part is written as its value.
   const needs = ' and no design system is loaded; load its resolver document in the plugin, or pass it to the command line';
-  const composites = new Map<string, Composite>();
   // A member's token is bound when the locator would find a variable for it: the overrides map names one, a declared
   // library holds it, a variable in the file has its name, or a dry run's sync would make one. The lookup below then holds it to its rules.
-  const bindable = (path: string, where: Wanted, into: Map<string, Wanted>): boolean => {
+  const bindable = (path: string, where: Wanted, place: Place, into: 'colors' | 'floats'): boolean => {
     const named = overrides[path] !== undefined || (libraryVariable(path, `token ${pathKey(path)}${at(where)}`)?.length ?? 0) > 0;
     if (!named && variableMatches(path).length + pendingVariables(path).length === 0) return false;
-    if (!into.has(path)) into.set(path, where);
+    for (const { [into]: named } of [place.wanted, wanted]) if (!named.has(path)) named.set(path, where);
     return true;
   };
   // A member that refers to a part folded into its rest's variable is bound to what the part refers to.
@@ -701,73 +896,79 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     // A link of a chain is no token, and is looked up by none: the member is written as its value.
     return end !== undefined && sum?.tokenByPath.has(end) ? referencePath(end) : path;
   };
-  const unreadable = (path: string, where: Wanted, what: string, error: unknown): void =>
-    void problems.push(`token ${pathKey(path)}${at(where)} is a ${what} Figma cannot take: ${(error as Error).message}`);
-  if (core) {
-    for (const [path, where] of [...wanted.colors].filter(([candidate]) => core.valueOf(candidate)?.type === 'gradient')) {
-      wanted.colors.delete(path);
-      const value = core.raw(path);
+  const unreadable = (place: Place, path: string, where: Wanted, what: string, error: unknown): void =>
+    problemIn(place, path, where, `token ${pathKey(path)}${at(where)} is a ${what} Figma cannot take: ${(error as Error).message}`);
+  for (const place of places.values()) {
+    const { core, composites } = place;
+    for (const [path, where] of [...place.wanted.colors].filter(([candidate]) => core?.valueOf(candidate)?.type === 'gradient')) {
+      place.wanted.colors.delete(path);
+      let value: unknown;
       let paint: GradientPaint;
       try {
+        value = core!.raw(path);
         paint = toPaintStyleProps(value).paints[0] as GradientPaint;
       } catch (error) {
-        unreadable(path, where, 'gradient', error);
+        unreadable(place, path, where, 'gradient', error);
         continue;
       }
       // A W3C gradient is a list of stops and has no angle: it runs left to right. Toghen's object form may carry one.
       const angled =
         typeof value === 'object' && value !== null && !Array.isArray(value) && (value as { angle?: unknown }).angle !== undefined;
-      const references = core.references(path);
+      const references = core!.references(path);
       const bound: Record<string, string> = {};
       const written = angled ? ['stop positions', 'angle'] : ['stop positions'];
       paint.gradientStops.forEach((_stop, index) => {
         const target = ended(references[`${index}.color`] ?? references[`stops.${index}.color`]);
-        if (target !== undefined && bindable(target, where, wanted.colors)) bound[`${index}.color`] = target;
+        if (target !== undefined && bindable(target, where, place, 'colors')) bound[`${index}.color`] = target;
         else written.push(`colour of stop ${index + 1}`);
       });
-      composites.set(path, { paint, bound, written, context: core.context });
+      composites.set(path, { paint, bound, written, context: core!.context });
+    }
+    for (const [path, where] of place.wanted.effects) {
+      const type = core?.valueOf(path)?.type;
+      if (!core) problems.push(`token ${pathKey(path)}${at(where)} on "effects" is a shadow or a blur, as the design system says,${needs}`);
+      else if (type === 'dimension') {
+        // A layer blur, its radius bound to the token's variable.
+        wanted.floats.set(path, wanted.floats.get(path) ?? where);
+        const radius = core.valueOf(path)?.value as number;
+        composites.set(path, {
+          effects: [{ type: 'LAYER_BLUR', blurType: 'NORMAL', radius, visible: true }],
+          bound: { '0.radius': path },
+          written: [],
+          context: core.context,
+        });
+      } else if (type === 'shadow') {
+        let value: unknown;
+        let effects: Effect[];
+        try {
+          value = core.raw(path);
+          effects = toEffectStyleProps(value).effects;
+        } catch (error) {
+          unreadable(place, path, where, 'shadow', error);
+          continue;
+        }
+        const shadows = (Array.isArray(value) ? value : [value]) as Record<string, unknown>[];
+        const references = core.references(path);
+        const bound: Record<string, string> = {};
+        const written: string[] = [];
+        shadows.forEach((shadow, index) => {
+          for (const [member, field] of Object.entries(SHADOW_FIELDS)) {
+            if (shadow[member] === undefined) continue;
+            const target = ended(references[Array.isArray(value) ? `${index}.${member}` : member]);
+            if (target !== undefined && bindable(target, where, place, field === 'color' ? 'colors' : 'floats'))
+              bound[`${index}.${field}`] = target;
+            else if (!written.includes(member)) written.push(member);
+          }
+        });
+        composites.set(path, { effects, bound, written, context: core.context });
+      } else if (type === undefined)
+        problemIn(place, path, where, `token ${pathKey(path)}${at(where)} on "effects": the loaded design system has no such token`);
+      else problemIn(place, path, where, `token ${pathKey(path)}${at(where)} ${wrongType(type, where)}`);
     }
   }
-  for (const [path, where] of wanted.effects) {
-    const type = core?.valueOf(path)?.type;
-    if (!core) problems.push(`token ${pathKey(path)}${at(where)} on "effects" is a shadow or a blur, as the design system says,${needs}`);
-    else if (type === 'dimension') {
-      // A layer blur, its radius bound to the token's variable.
-      wanted.floats.set(path, wanted.floats.get(path) ?? where);
-      const radius = core.valueOf(path)?.value as number;
-      composites.set(path, {
-        effects: [{ type: 'LAYER_BLUR', blurType: 'NORMAL', radius, visible: true }],
-        bound: { '0.radius': path },
-        written: [],
-        context: core.context,
-      });
-    } else if (type === 'shadow') {
-      const value = core.raw(path);
-      let effects: Effect[];
-      try {
-        effects = toEffectStyleProps(value).effects;
-      } catch (error) {
-        unreadable(path, where, 'shadow', error);
-        continue;
-      }
-      const shadows = (Array.isArray(value) ? value : [value]) as Record<string, unknown>[];
-      const references = core.references(path);
-      const bound: Record<string, string> = {};
-      const written: string[] = [];
-      shadows.forEach((shadow, index) => {
-        for (const [member, field] of Object.entries(SHADOW_FIELDS)) {
-          if (shadow[member] === undefined) continue;
-          const target = ended(references[Array.isArray(value) ? `${index}.${member}` : member]);
-          if (target !== undefined && bindable(target, where, field === 'color' ? wanted.colors : wanted.floats))
-            bound[`${index}.${field}`] = target;
-          else if (!written.includes(member)) written.push(member);
-        }
-      });
-      composites.set(path, { effects, bound, written, context: core.context });
-    } else if (type === undefined)
-      problems.push(`token ${pathKey(path)}${at(where)} on "effects": the loaded design system has no such token`);
-    else problems.push(`token ${pathKey(path)}${at(where)} ${wrongType(type, where)}`);
-  }
+  // A paint that is a gradient in every place names no variable.
+  for (const path of [...wanted.colors.keys()])
+    if (![...places.values()].some((place) => place.wanted.colors.has(path))) wanted.colors.delete(path);
 
   for (const [path, where] of wanted.floats) await lookVariable(path, where, 'FLOAT', floats, 'a dimension or opacity');
   for (const [path, where] of wanted.colors) await lookVariable(path, where, 'COLOR', colors, 'a fill or stroke');
@@ -786,24 +987,27 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   };
   for (const entry of wanted.typed.values()) await lookTyped(entry.path, entry, entry.type);
 
-  // A line height or letter spacing in pixels is bound; in any other unit it is written as its value, at the declared
-  // defaults. Only the core can say which: the unit is the token's, and a variable holds a bare number.
-  const textValues = new Map<string, { value: LineHeight | LetterSpacing; context: string }>();
-  for (const [key, where] of wanted.metrics) {
+  // A line height or letter spacing in pixels is bound; in any other unit it is written as its value, in the
+  // modes its layer stands in. Only the core can say which: the unit is the token's, and a variable holds a bare number.
+  const metrics = flatMap([...places.values()], (place) => [...place.wanted.metrics].map(([key, where]) => ({ place, key, where })));
+  for (const { place, key, where } of metrics) {
+    const { core, textValues } = place;
     const { field, path } = where;
-    const token = core?.valueOf(path) === undefined ? undefined : { value: core.raw(path) };
     const said = `token ${pathKey(path)}${at(where)} on "${field}" is bound in pixels or written as its value, as its unit says`;
-    if (!core || !token) {
-      problems.push(
+    if (!core || core.valueOf(path) === undefined) {
+      problemIn(
+        place,
+        path,
+        where,
         `${said}, and ${core ? 'the loaded design system has no such token' : 'no design system is loaded; load its resolver document in the plugin, or pass it to the command line'}`,
       );
       continue;
     }
     let figmaValue: LineHeight | LetterSpacing;
     try {
-      figmaValue = metricOf(field, token.value);
+      figmaValue = metricOf(field, core.raw(path));
     } catch (error) {
-      problems.push(`token ${pathKey(path)}${at(where)} on "${field}": ${(error as Error).message}`);
+      problemIn(place, path, where, `token ${pathKey(path)}${at(where)} on "${field}": ${(error as Error).message}`);
       continue;
     }
     if (figmaValue.unit === 'PIXELS') {
@@ -843,29 +1047,39 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     }
   }
 
-  // What Figma cannot bind is written as the token's value at the declared defaults, which only the core answers. A
+  // What Figma cannot bind is written as the token's value in the modes its layer stands in, which only the core answers. A
   // colour's alpha is such a part: a paint's opacity does not bind (FigCraft's bound colour brings its own, `bindAlpha`). Without the core it cannot be known, so a colour
   // whose variable holds an alpha below 1 stops the run, as does any token on a field with no binding.
-  const values = new Map<string, { value: VariableValue | number[]; context: string }>();
-  const valueAt = (path: string, where: Wanted, what: string): void => {
+  const valueAt = (place: Place, path: string, where: Wanted, what: string): void => {
+    const { core, values } = place;
     if (!core) return void problems.push(`token ${pathKey(path)}${at(where)} ${what},${needs}`);
     const answer = core.valueOf(path);
     const wrong = answer && wrongType(answer.type, where);
-    if (answer === undefined) problems.push(`token ${pathKey(path)}${at(where)} ${what}, and the loaded design system has no such token`);
-    else if (wrong) problems.push(`token ${pathKey(path)}${at(where)} ${what}; it ${wrong}`);
+    if (answer === undefined)
+      problemIn(place, path, where, `token ${pathKey(path)}${at(where)} ${what}, and the loaded design system has no such token`);
+    else if (wrong) problemIn(place, path, where, `token ${pathKey(path)}${at(where)} ${what}; it ${wrong}`);
     else if (answer.value === undefined)
-      problems.push(`token ${pathKey(path)}${at(where)} ${what}, and its value is not one Figma can take there`);
+      problemIn(
+        place,
+        path,
+        where,
+        `token ${pathKey(path)}${at(where)} ${what}, and ${answer.why ?? 'its value is not one Figma can take there'}`,
+      );
     else values.set(path, { value: answer.value, context: core.context });
   };
-  for (const where of wanted.values.values())
-    valueAt(where.path, where, `on "${where.field}" is written as its value, which Figma cannot bind`);
-  for (const [path, where] of wanted.colors) {
-    const variable = colors.get(path);
-    const translucent =
-      !!variable && Object.values(variable.valuesByMode).some((value) => typeof value === 'object' && 'a' in value && value.a < 1);
-    const value = core?.valueOf(path)?.value;
-    if (value !== undefined) values.set(path, { value, context: core!.context });
-    else if (translucent && !bindsAlpha()) valueAt(path, where, "has an alpha, written as the paint's opacity, which Figma cannot bind");
+  for (const place of places.values()) {
+    for (const where of place.wanted.values.values())
+      valueAt(place, where.path, where, `on "${where.field}" is written as its value, which Figma cannot bind`);
+    for (const [path, where] of place.wanted.colors) {
+      const variable = colors.get(path);
+      const translucent =
+        !!variable && Object.values(variable.valuesByMode).some((value) => typeof value === 'object' && 'a' in value && value.a < 1);
+      const value = place.core?.valueOf(path)?.value;
+      if (value !== undefined)
+        place.values.set(path, { value, context: core!.context, ...(place.modes === '' ? {} : { usual: core!.valueOf(path)?.value }) });
+      else if (translucent && !bindsAlpha())
+        valueAt(place, path, where, "has an alpha, written as the paint's opacity, which Figma cannot bind");
+    }
   }
 
   // A style is named as a variable is, and no collection comes into it. A name the sync would create is found by the same rule.
@@ -998,98 +1212,6 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     }
   }
 
-  // Components: by name, exactly one, in this file or in a declared library's lock entry; or by published key.
-  const components = new Map<string, ComponentNode>();
-  const sources = new Map<string, { name: string; key?: string; library?: string }>();
-  /** The sets in this file that a file earlier in the same dry run would change, by component key. */
-  const changing = new Set<string>();
-  // A key names a component or a set; `set` says which when the lock knows.
-  const importComponent = async (ref: ComponentRef, key: string, set?: boolean): Promise<void> => {
-    if (set !== true) {
-      try {
-        return void components.set(componentKey(ref), await figma.importComponentByKeyAsync(key));
-      } catch (notAComponent) {
-        if (set === false) throw notAComponent;
-      }
-    }
-    // unmeasured: that a key names either a component or a set, and that the component call is the one that fails for a set
-    components.set(componentKey(ref), (await figma.importComponentSetByKeyAsync(key)).defaultVariant);
-  };
-  // A library's component an earlier run imported, found without importing where the target can say so: FigCraft keeps
-  // what each copy was imported from; Figma gives no such read, and there a dry run lists it as pending, as before.
-  const imported = (ref: ComponentRef, key: string) => async (): Promise<boolean> => {
-    if (!('importedByKey' in figma)) return false;
-    const node = await (figma as unknown as { importedByKey(key: string): Promise<SceneNode | null> }).importedByKey(key);
-    const component = node?.type === 'COMPONENT_SET' ? node.defaultVariant : node?.type === 'COMPONENT' ? node : undefined;
-    if (!component) return false;
-    components.set(componentKey(ref), component);
-    return true;
-  };
-  const local = localComponents();
-  const attempted = new Set<string>();
-  const lookupComponent = async (ref: ComponentRef, entry: Wanted): Promise<void> => {
-    const key = componentKey(ref);
-    if (attempted.has(key)) return;
-    attempted.add(key);
-    if ('name' in ref) {
-      const label = `component "${ref.name}"${at(entry)}`;
-      replaced(ref.name, label);
-      const located = locateComponent(ref.name, libraries, lock, local);
-      const ids = (nodes: SceneNode[]): string => nodes.map((m) => m.id).join(', ');
-      const named = (from: string[]): { library: string }[] => from.map((library) => ({ library }));
-      if (located.at === 'key') {
-        sources.set(key, { name: located.name, key: located.key });
-        return importing(
-          label,
-          `(key)"${located.key}" from the overrides map`,
-          () => importComponent(ref, located.key),
-          imported(ref, located.key),
-        );
-      }
-      if (located.at === 'both') problems.push(both(label, ids(located.here), named(located.libraries)));
-      else if (located.at === 'several') problems.push(several(label, named(located.libraries)));
-      else if (located.at === 'library') {
-        sources.set(key, { name: located.name, key: located.key, library: located.library });
-        await importing(
-          label,
-          `${located.set ? 'the component set' : 'the component'} "${located.name}" from library "${located.library}"`,
-          () => importComponent(ref, located.key, located.set),
-          imported(ref, located.key),
-        );
-      } else if (located.at === 'missing' && options.dryRun && options.pending?.components?.includes(located.name)) {
-        // A set a file earlier in the same dry run would create (ruling 7a): its name is checked, and what is set on its instances is not yet.
-        pending.push(
-          `${label}: a file earlier in this run would create it; the properties and slots of instances of "${located.name}" are checked when it is built`,
-        );
-      } else if (located.at === 'missing') problems.push(`${label} is not in this file`);
-      else if (located.at === 'ambiguous')
-        problems.push(`${label} is ambiguous, this file has ${located.here.length} of that name (${ids(located.here)})`);
-      else {
-        sources.set(key, { name: located.name });
-        const node = located.node as ComponentNode | ComponentSetNode;
-        components.set(key, node.type === 'COMPONENT_SET' ? node.defaultVariant : node);
-        if (options.dryRun && options.pending?.components?.includes(located.name)) {
-          // Said whether or not what its instances set matches it now: a value it has may be one the change removes.
-          changing.add(key);
-          pending.push(
-            `${label}: a file earlier in this run would change it; the properties and slots of instances of "${located.name}" are checked when it is built`,
-          );
-        }
-      }
-    } else if (options.dryRun) {
-      // Importing writes to the file, and a dry run writes nothing: a key is not checked.
-      return;
-    } else {
-      try {
-        await importComponent(ref, ref.key);
-      } catch (_notASet) {
-        problems.push(
-          `component key "${ref.key}"${at(entry)} is neither a published component nor a published component set: ${NOT_IMPORTED}`,
-        );
-      }
-    }
-  };
-  for (const entry of wanted.components.values()) await lookupComponent(entry.ref, entry);
   // A preferred value by name is answered as an instance swap's default is: a set gives its default variant to a
   // COMPONENT, and itself to a COMPONENT_SET, which a component that is no set cannot answer.
   const preferredNode = (value: PreferredValue): ComponentNode | ComponentSetNode | undefined => {
@@ -1121,11 +1243,14 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     );
   }
 
-  // What a variable holds in its collection's default mode, its aliases followed.
-  const atDefault = (variable: Variable | undefined): VariableValue | undefined => {
+  // What a variable holds in `modes`, or in its collection's default mode, its aliases followed.
+  const heldIn = (variable: Variable | undefined, modes: Modes | undefined): VariableValue | undefined => {
     for (let depth = 0; variable && depth < 16; depth++) {
       const collection = collections.find((candidate) => candidate.id === variable!.variableCollectionId);
-      const value = variable.valuesByMode[collection?.defaultModeId ?? ''];
+      if (!modes && collection && collection.modes.length > 1) return undefined;
+      const pinned = collection && modes?.[collection.name];
+      const mode = pinned === undefined ? collection?.defaultModeId : collection?.modes.find(({ name }) => name === pinned)?.modeId;
+      const value = variable.valuesByMode[mode ?? ''];
       const alias = value as VariableAlias | undefined;
       if (typeof alias !== 'object' || alias === null || alias.type !== 'VARIABLE_ALIAS') return value;
       variable = variables.find((candidate) => candidate.id === alias.id);
@@ -1133,18 +1258,24 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     return undefined;
   };
 
-  const found = <T>(map: Map<string, T>, key: string, what: string): T => {
-    const value = map.get(key);
-    if (value === undefined) throw new Error(`${what} was not resolved: the engine asked for something the file does not name`);
-    return value;
-  };
-  return {
+  const here = (place: Place | undefined): Pick<Resolved, 'modes' | 'valueOf' | 'composite' | 'textValue'> => ({
+    modes: place?.modes ?? '',
+    valueOf: (path) => place?.values.get(path),
+    composite: (path) => place?.composites.get(path),
+    textValue: (field, path) => place?.textValues.get(`${field} ${path}`),
+  });
+  const resolved: Resolved = {
     page,
+    ...here(places.get('')),
+    at: (layer) => {
+      const place = placeOf.get(layer.fields);
+      return place && place.modes !== '' ? { ...resolved, ...here(place) } : resolved;
+    },
     float: (path) => found(floats, path, `token ${pathKey(path)}`),
     color: (path) => found(colors, path, `token ${pathKey(path)}`),
     textStyle: (path) => found(textStyles, path, `text style ${pathKey(path)}`),
     effectStyle: (path) => found(effectStyles, path, `effect style ${pathKey(path)}`),
-    component: (ref) => found(components, componentKey(ref), `component ${JSON.stringify(ref)}`),
+    component: componentFound,
     preferred: preferredNode,
     componentSource: (ref) =>
       sources.get(componentKey(ref)) ?? ('name' in ref ? { name: ref.name } : { name: `(key)"${ref.key}"`, key: ref.key }),
@@ -1152,58 +1283,103 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     textStyles: () => [...textStyles.values()],
     pending,
     notes,
-    valueOf: (path) => values.get(path),
-    composite: (path) => composites.get(path),
     variable: (path) => found([floats, colors, strings, booleans].find((map) => map.has(path)) ?? floats, path, `token ${pathKey(path)}`),
-    textValue: (field, path) => textValues.get(`${field} ${path}`),
     stack: (path) => {
       const families = core?.valueOf(path)?.type === 'fontFamily' ? fontStack(core.raw(path)) : [];
       return families.length > 1 ? families : undefined;
     },
-    numberOf: (path) => {
-      const value = (overrides[path] === undefined ? core?.valueOf(path)?.value : undefined) ?? atDefault(floats.get(path));
+    numberOf: (path, modes) => {
+      const own = overrides[path] === undefined;
+      const pinned = !modes || Object.keys(modes).length > 0;
+      const planned = own && pinned ? sum?.variableByKey.get(`${sum.dsName}.${path}`) : undefined;
+      const value = planned
+        ? plannedIn(sum!, planned, modes)
+        : ((own && !pinned ? core?.valueOf(path)?.value : undefined) ?? heldIn(floats.get(path), modes));
       return typeof value === 'number' ? value : undefined;
     },
-    shows: (path) => atDefault(found(strings.has(path) ? strings : booleans, path, `token ${pathKey(path)}`)) as string | boolean,
+    pinsOf,
+    shows: (path) => heldIn(found(strings.has(path) ? strings : booleans, path, `token ${pathKey(path)}`), {}) as string | boolean,
   };
+  return resolved;
+}
+
+/**
+ * What a variable the sync writes holds in `modes`: each alias is followed in the mode its own collection is pinned to,
+ * or its default, as the target follows it at the layer. Undefined where that is not known: a value the sync cannot
+ * write, a mode the collection has not, and, with `modes` undefined, a variable of several modes.
+ */
+function plannedIn(sum: Sum, from: SumVariable, modes: Modes | undefined): VariableValue | undefined {
+  for (let variable = from, depth = 0; depth < 16; depth++) {
+    if (!modes && variable.cells.size > 1) return undefined;
+    const first = sum.collections.find(({ name }) => name === variable.collection)?.modes[0];
+    const cell = variable.cells.get(modes?.[variable.collection] ?? first ?? '');
+    if (!cell || (cell.kind !== 'link' && cell.refused !== undefined)) return undefined;
+    const token = tokenOfKey(sum, variable.key);
+    const next = cell.kind === 'value' ? undefined : sum.variableByKey.get(cell.to);
+    const target = next && tokenOfKey(sum, next.key);
+    // An alias joins two variables of one type and one unit; any other reference is written as its value.
+    const follows =
+      next &&
+      (cell.kind === 'link' ||
+        (target?.routing.kind === 'variable' &&
+          target.routing.variableType === 'FLOAT' &&
+          token?.purpose?.opacity === target?.purpose?.opacity));
+    if (follows) {
+      variable = next;
+      continue;
+    }
+    try {
+      return cell.kind === 'link' ? undefined : toFigmaValue(cell.value, token?.type ?? '');
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 /** A line height's or a letter spacing's value as Figma holds it: bound to its variable in pixels, written in any other unit. */
 export const metricOf = (field: string, value: unknown): LineHeight | LetterSpacing =>
   field === 'lineHeight' ? toFigmaLineHeight(value) : toFigmaLetterSpacing(value);
 
-/**
- * The loaded document's tokens at the declared defaults: the core's default mode, the same in every member. `valueOf`
- * is undefined for a path the document does not have; its `value` is undefined when Figma cannot take it.
- */
-export function coreAtDefaults(resolver = getState().resolver):
-  | {
-      context: string;
-      valueOf(path: string): { type: string; value?: VariableValue | number[] } | undefined;
-      /** The token's value, resolved, as the core gives it (unit 4). */
-      raw(path: string): unknown;
-      /** The references the token's members make, by member (`0.color`), as token paths: through a reference that is the whole value. */
-      references(path: string): Record<string, string>;
-    }
-  | undefined {
-  if (!resolver) return undefined;
-  let sum: MultiModeResolution;
-  try {
-    sum = resolveSumModes(resolver);
-  } catch {
-    return undefined;
-  }
-  const lookup = (path: string): string => `${sum.dsCollectionName}.${path}`;
+/** What stands for the modes of a layer that are not known. */
+const UNKNOWN = 'unknown';
+
+/** Modes as a report names them. */
+const modesSaid = (modes: Modes): string =>
+  Object.entries(modes)
+    .map(([collection, mode]) => `${collection}=${mode}`)
+    .join(' ');
+
+/** The loaded document's tokens in one mode of a resolved system. */
+interface Core {
+  /** The declared defaults' mode name. */
+  context: string;
+  /** Undefined for a path the document does not have; its `value` is undefined when Figma cannot take it. */
+  valueOf(path: string): { type: string; value?: VariableValue | number[]; why?: string } | undefined;
+  /** The token's value, resolved, as the core gives it (unit 4). */
+  raw(path: string): unknown;
+  /** The references the token's members make, by member (`0.color`), as token paths: through a reference that is the whole value. */
+  references(path: string): Record<string, string>;
+  /** The token its whole value is a reference to. */
+  whole(path: string): string | undefined;
+}
+
+function coreIn(ds: DesignSystem, collection: string, mode: string, context: string): Core {
+  const lookup = (path: string): string => `${collection}.${path}`;
   return {
-    context: sum.defaultMode,
-    raw: (path) => readToken(sum.ds, lookup(path), sum.defaultMode)?.$value,
+    context,
+    raw: (path) => readToken(ds, lookup(path), mode)?.$value,
     references: (path) => {
-      const out = memberReferences(sum.ds, lookup(path), sum.defaultMode);
+      const out = memberReferences(ds, lookup(path), mode);
       for (const member of Object.keys(out)) out[member] = referencePath(out[member]);
       return out;
     },
+    whole: (path) => {
+      const [reference, ...more] = ds.referencesOf(lookup(path), mode);
+      return reference && more.length === 0 && reference.at === '' && !reference.interpolated ? referencePath(reference.to) : undefined;
+    },
     valueOf: (path) => {
-      const token = readToken(sum.ds, lookup(path), sum.defaultMode);
+      const token = readToken(ds, lookup(path), mode);
       if (!token) return undefined;
       const type = token.$type ?? '';
       // A value the core refuses to compute is one Figma cannot take either.
@@ -1217,6 +1393,150 @@ export function coreAtDefaults(resolver = getState().resolver):
         return { type };
       }
     },
+  };
+}
+
+/**
+ * The loaded document's tokens at the declared defaults: the core's default mode, the same in every member. `at` gives
+ * them in the modes a layer stands in, and `known` those of them the document has a collection for.
+ */
+export function coreAtDefaults(
+  resolver = getState().resolver,
+): (Core & { known(modes: Modes): Modes; at(modes: Modes): Core }) | undefined {
+  if (!resolver) return undefined;
+  let sum: MultiModeResolution;
+  try {
+    sum = resolveSumModes(resolver);
+  } catch {
+    return undefined;
+  }
+  const defaults = coreIn(sum.ds, sum.dsCollectionName, sum.defaultMode, sum.defaultMode);
+  return {
+    ...defaults,
+    known: (modes) => {
+      const axes = (sumOfLoadedDocument()?.collections ?? []).filter(({ axis }) => axis);
+      const names = [...resolver.getModifiers(), ...axes].map(({ name }) => name);
+      const out: Modes = {};
+      for (const name of names) if (modes[name] !== undefined) out[name] = modes[name];
+      return out;
+    },
+    at: (modes) => coreAt(resolver, sum, defaults, modes),
+  };
+}
+
+/** The systems resolved for two contexts or more together, by document: a loaded document does not change. */
+const together = new WeakMap<Resolver, Map<string, Core>>();
+
+/**
+ * A token in the modes a layer stands in, as its variable would show it there: a mode of a folded part axis shows the
+ * part in place of its rest, the later axis first, on the token or on what it is only a reference to; beyond a part, a
+ * rest means the rest alone (`foldTokens`). The value is then the document's, in the contexts of the modifiers the token
+ * depends on.
+ */
+function coreAt(resolver: Resolver, sum: MultiModeResolution, defaults: Core, modes: Modes): Core {
+  const folds = sumOfLoadedDocument();
+  const inParts = new Set(
+    flatMap([...(folds?.parts.values() ?? [])], (axes) => flatMap([...axes.values()], (byMode) => [...byMode.values()])),
+  );
+  const { ds, dsCollectionName: name } = sum;
+
+  /** The core for a token in the contexts pinned, and the mode the document has not where the token depends on it. */
+  const coreFor = (path: string): Core => {
+    let asks: string[] | undefined;
+    try {
+      const { direct, through } = resolver.dependsOn(path);
+      asks = [...direct, ...through];
+    } catch {
+      // References that go round between contexts: every modifier may count.
+    }
+    const contexts: Record<string, string> = {};
+    for (const { name: modifier, default: usual, contexts: all } of resolver.getModifiers()) {
+      const context = modes[modifier];
+      if (context === undefined || context === usual || (asks && !asks.includes(modifier))) continue;
+      if (!all.includes(context)) return without(`${modifier}=${context}`);
+      contexts[modifier] = context;
+    }
+    const pinned = Object.keys(contexts).length;
+    if (pinned === 0) return defaults;
+    const mode = resolver.getModeName(contexts);
+    if (pinned === 1) return coreIn(ds, name, mode, defaults.context);
+    const known = together.get(resolver) ?? together.set(resolver, new Map()).get(resolver)!;
+    let core = known.get(mode);
+    if (!core) {
+      const alone = resolver.resolveToDesignSystem(contexts);
+      const [own] = alone.getCollectionNames();
+      core = coreIn(alone, own, alone.getCollection(own)!.getDefaultMode()!, defaults.context);
+      known.set(mode, core);
+    }
+    return core;
+  };
+  const without = (mode: string): Core => {
+    const why = `the loaded design system has no ${mode}`;
+    const refuse = (): never => {
+      throw new Error(why);
+    };
+    return { ...defaults, valueOf: (path) => ({ type: defaults.valueOf(path)?.type ?? '', why }), raw: refuse, references: refuse };
+  };
+
+  /** The token a token's whole value is a reference to, in those contexts. */
+  const whole = (path: string): string | undefined => {
+    try {
+      return coreFor(path).whole(path);
+    } catch {
+      return undefined;
+    }
+  };
+  const kindOf = (path: string): string | undefined => {
+    const type = defaults.valueOf(path)?.type ?? coreFor(path).valueOf(path)?.type;
+    return type === undefined ? undefined : (defaultTokenTypeMap[type]?.variableType ?? type);
+  };
+  /** A token, then each it is only a reference to. */
+  const chainOf = (path: string): string[] => {
+    const chain: string[] = [];
+    for (let at: string | undefined = path; at !== undefined && !chain.includes(at); at = whole(at)) chain.push(at);
+    return chain;
+  };
+  const partOf = (rest: string): string | undefined => {
+    const axes = [...(folds?.parts.get(rest) ?? [])].reverse();
+    for (const [axis, byMode] of axes) {
+      const part = byMode.get(modes[axis]);
+      if (part === undefined || kindOf(part) !== kindOf(rest)) continue;
+      const chain = chainOf(part);
+      if (!chain.includes(rest)) return part;
+      // A part that is only a reference back to its rest is the rest alone, where what the rest refers to shows a part of its
+      // own in this mode; elsewhere it is none.
+      if (chainOf(rest).some((to) => to !== rest && folds?.parts.get(to)?.get(axis)?.has(modes[axis]))) return rest;
+    }
+    return undefined;
+  };
+  const shown = new Map<string, string>();
+  const shownFor = (path: string): string => {
+    let to = shown.get(path);
+    if (to !== undefined) return to;
+    to = path;
+    const seen = new Set<string>();
+    for (let at: string | undefined = path; at !== undefined && !inParts.has(at) && !seen.has(at); at = whole(at)) {
+      seen.add(at);
+      const part = partOf(at);
+      if (part === undefined) continue;
+      to = part;
+      break;
+    }
+    shown.set(path, to);
+    return to;
+  };
+  const ask =
+    <T>(read: (core: Core, path: string) => T) =>
+    (path: string): T => {
+      const to = shownFor(path);
+      return read(coreFor(to), to);
+    };
+  return {
+    context: defaults.context,
+    valueOf: ask((core, path) => core.valueOf(path)),
+    raw: ask((core, path) => core.raw(path)),
+    references: ask((core, path) => core.references(path)),
+    whole: ask((core, path) => core.whole(path)),
   };
 }
 

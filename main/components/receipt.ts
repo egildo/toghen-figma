@@ -10,7 +10,7 @@
  * Specs, *Identity: what is ours*, says how the two comparisons decide what a run writes.
  */
 
-import { fieldNames } from '../../shared/components/diff.js';
+import { fieldNames, type LayerSnapshot } from '../../shared/components/diff.js';
 import { FIELDS } from '../../shared/components/fields.js';
 import type {
   ComponentRef,
@@ -25,6 +25,8 @@ import type {
 } from '../../shared/components/model.js';
 import { BOUND_BY_PARTS, boundIdOf } from '../utils/boundVariables.js';
 import {
+  alphaOf,
+  bindsAlpha,
   effectsOf,
   expectedText,
   f32,
@@ -37,6 +39,7 @@ import {
   reportedPaint,
   withAlias,
 } from './fieldWriter.js';
+import { flatMap } from '../utils/lists.js';
 import type { Resolved } from './resolve.js';
 import { receiptOf, stampOn, updateStamp, type BoundVariable } from './stamp.js';
 
@@ -156,7 +159,7 @@ function expectedField(resolved: Resolved, wiring: Wiring, field: string, value:
   }
   if (FIELDS[field]?.value === 'tracks')
     return (value as Track[]).map((track) => ({ type: track.type, value: track.type === 'HUG' ? null : f32(track.value) }));
-  // A dash pattern as its lengths, a token's at the defaults; constraints as Figma reports them.
+  // A dash pattern as its lengths, a token's in the modes the layer stands in; constraints as Figma reports them.
   if (FIELDS[field]?.value === 'dashes') {
     const dashes = value as Value[];
     if (dashes[0]?.kind === 'token') return (resolved.valueOf(dashes[0].path)!.value as number[]).map(f32);
@@ -213,7 +216,8 @@ function textsOf(resolved: Resolved, component: Value | undefined): string[] {
  * The receipt the file's value would leave, for each field of a layer. A field whose lookup fails (a name a dry run
  * only expects) has none, and reads as moved.
  */
-export function expectedOf(layer: Layer, resolved: Resolved, wiring: Wiring): Record<string, string> {
+export function expectedOf(layer: Layer, given: Resolved, wiring: Wiring): Record<string, string> {
+  const resolved = given.at(layer);
   const expected: Record<string, unknown> = {};
   for (const [field, value] of Object.entries(layer.fields)) {
     try {
@@ -236,9 +240,10 @@ export function expectedOf(layer: Layer, resolved: Resolved, wiring: Wiring): Re
  * Writes each layer's receipt once the run's writes are done: after a member is in its set, since combining gives its
  * wired layers the set's keys. A field the run wrote takes the hash of what Figma reports now; one it did not keeps the
  * hash it had, so a field kept as drift is still drift on the next run. The receipt lists the fields the file declares
- * now: one it stopped declaring was reported once and leaves it.
+ * now: one it stopped declaring was reported once and leaves it. Beside a bound colour it records the alpha the modes the
+ * layer stands in give it, where that is not the default's.
  */
-export async function stampReceipts(written: Written[]): Promise<void> {
+export async function stampReceipts(written: Written[], resolved?: Resolved): Promise<void> {
   for (const { node, layer, fields, stopped } of written) {
     if (node.removed) continue;
     const names = fieldNames(layer);
@@ -251,10 +256,76 @@ export async function stampReceipts(written: Written[]): Promise<void> {
     for (const name of names) {
       receipt[name] = stopped && !held[name] ? '' : (now[name] ?? held[name] ?? '');
       const variables = name in reported ? await boundIn(reported[name]) : stamp?.bound?.[name];
+      if (variables && resolved && name in reported) withAlphas(variables, layer, name, resolved);
       if (variables && variables.length > 0) bound[name] = variables;
     }
     updateStamp(node, { receipt, bound });
   }
+}
+
+/** Each colour token of a paint list, its alpha where the layer stands, and at the defaults; none where a bound colour brings its own. */
+function alphasOf(layer: Layer, field: string, resolved: Resolved): Array<{ variable: string; alpha: number; usual: number } | undefined> {
+  if (bindsAlpha() || FIELDS[field]?.token?.bind?.call !== 'paint') return [];
+  const here = resolved.at(layer);
+  return (layer.fields[field] as Value[]).map((paint) => {
+    if (paint.kind !== 'token' || here.composite(paint.path)) return undefined;
+    const alpha = alphaOf(here, paint.path);
+    return {
+      variable: here.color(paint.path).id,
+      alpha,
+      usual: (here.valueOf(paint.path)?.usual as RGBA | undefined)?.a ?? alpha,
+    };
+  });
+}
+
+/** Gives each colour a field is bound to the alpha written beside it, where it is not the default's. */
+function withAlphas(bound: BoundVariable[], layer: Layer, field: string, resolved: Resolved): void {
+  for (const entry of alphasOf(layer, field, resolved)) {
+    const variable = entry && entry.alpha !== entry.usual && bound.find(({ id }) => id === entry.variable);
+    if (variable) variable.alpha = entry.alpha;
+  }
+}
+
+/**
+ * The paint lists to write again for an alpha alone, in Figma, where no receipt holds it (ruling 8a): the opacity is the
+ * one Toghen left, and the modes the layer stands in now give another. What it left is what its stamp records, or, with
+ * nothing recorded, the alpha at the defaults, which it wrote in every mode up to 0.3.2. A list with an opacity that is
+ * neither is a person's: it is no drift, and is left as it is.
+ */
+export function alphaMovedOf(layer: Layer, existing: LayerSnapshot, resolved: Resolved): string[] {
+  return flatMap(Object.entries(existing.opacities ?? {}), ([field, paints]) => {
+    try {
+      const alphas = field in layer.fields ? alphasOf(layer, field, resolved) : [];
+      if (alphas.length !== paints.length) return [];
+      const each = alphas.map((alpha, at) => alpha && paints[at] && { ...alpha, ...paints[at] }).filter((entry) => entry !== undefined);
+      const asLeft = each.every(({ now, left, usual }) => f32(now) === f32(left ?? usual));
+      return asLeft && each.some(({ alpha, left, usual }) => f32(alpha) !== f32(left ?? usual)) ? [field] : [];
+    } catch (_unresolved) {
+      // A variable a dry run only expects: the field reads as moved already.
+      return [];
+    }
+  });
+}
+
+/** What `alphaMovedOf` compares, of a layer's paint lists: each bound paint's opacity, and the alpha the stamp records with it. */
+export function opacitiesOf(
+  node: SceneNode,
+  fields: readonly string[],
+  bound: Record<string, BoundVariable[]> | undefined,
+): NonNullable<LayerSnapshot['opacities']> {
+  const out: NonNullable<LayerSnapshot['opacities']> = {};
+  if (bindsAlpha()) return out;
+  for (const field of fields) {
+    if (FIELDS[field]?.token?.bind?.call !== 'paint') continue;
+    const paints = (node as unknown as Record<string, unknown>)[field];
+    if (!Array.isArray(paints)) continue;
+    out[field] = (paints as SolidPaint[]).map((paint) => {
+      const variable = paint.type === 'SOLID' ? paint.boundVariables?.color?.id : undefined;
+      const left = bound?.[field]?.find(({ id }) => id === variable)?.alpha;
+      return variable === undefined ? undefined : { now: paint.opacity ?? 1, ...(left !== undefined ? { left } : {}) };
+    });
+  }
+  return out;
 }
 
 /** The variables a reported value is bound to: every `variable` in it that names one, by id and name. */

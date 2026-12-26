@@ -60,6 +60,8 @@ export interface RunOptions {
    * so a change made by hand in it is not looked for. Without it every one is read and compared.
    */
   skipUnchanged?: boolean;
+  /** The run was given no token document: one the plugin holds from an earlier load is not recorded as this run's. */
+  noDocument?: boolean;
 }
 
 /**

@@ -101,6 +101,8 @@ export interface Source {
    * relative `$ref` resolves there as it did here.
    */
   load: Omit<Extract<Command, { type: 'LOAD_DOCUMENT' }>['payload'], 'dryRun'>;
+  /** The document's name where it is only that of the folder of its token files, given with no `--name`. */
+  folderName?: string;
 }
 
 /** The label of an entry in a message: its paths as typed, in order. */
@@ -143,8 +145,12 @@ export async function readSource(entry: string | string[], io: Io, { name, overr
     ...(name !== undefined ? { name } : {}),
     ...(overrides !== undefined ? { overrides } : {}),
   });
+  // The core tells the forms apart by `resolutionOrder`; a resolver document ignores `--name`.
+  const isResolver =
+    typeof absolute === 'string' && Array.isArray((JSON.parse(read.get(absolute)!) as { resolutionOrder?: unknown }).resolutionOrder);
   return {
     document,
+    ...(name === undefined && !isResolver ? { folderName: document.name } : {}),
     load: {
       files: [...read].map(([path, text]) => ({ path, text })),
       entry: absolute,
@@ -344,6 +350,21 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
       source = await readSource(entry, io, args);
     } catch (error) {
       io.stderr(`${notLoaded(entry, error)}\n`);
+      return 1;
+    }
+  }
+  // What --prune removes goes by the document's name, and a folder's name may be another system's too.
+  if (args.prune && source?.folderName !== undefined) {
+    const named = `--name "${source.folderName}"`;
+    if (args.dryRun)
+      io.stdout(
+        `note: a run with --prune and --allow-breaking will need ${named}: the token files were given with no --name, so the name in use is only that of their folder.\n`,
+      );
+    else if (args.allowBreaking) {
+      io.stderr(
+        `--prune with --allow-breaking needs --name here, and nothing was written: the token files were given with no --name, so the name in use, "${source.folderName}", is only that of their folder. ` +
+          `Another system whose folder has the same name would count as the same one, and what it built would be removed too. To keep the name in use, pass ${named}.\n`,
+      );
       return 1;
     }
   }
@@ -623,6 +644,7 @@ async function runSteps(
           dryRun: args.dryRun,
           ...(args.allowBreaking ? { allowBreaking: true } : {}),
           ...(args.prune ? { prune: true } : {}),
+          ...(source ? {} : { noDocument: true }),
         },
       },
       ['COMPONENTS_CHECKED'],
@@ -642,6 +664,10 @@ async function runSteps(
     // Without it, one note counts them: the files may be some of the system's.
     if (checked.type === 'COMPONENTS_CHECKED' && checked.payload.undeclared !== undefined)
       io.stdout(`note: ${checked.payload.undeclared}\n`);
+    // With --prune and no token document, the sets whose stamps name one are not this run's to remove.
+    if (checked.type === 'COMPONENTS_CHECKED' && checked.payload.kept !== undefined) io.stdout(`warning: ${checked.payload.kept}\n`);
+    // Sets another token document built that this run takes: one warning for each document.
+    for (const line of (checked.type === 'COMPONENTS_CHECKED' && checked.payload.taken) || []) io.stdout(`warning: ${line}\n`);
   }
 
   // The component files go in dependency order, in a real run and a dry run alike (`shared/components/order.ts`):
@@ -786,6 +812,7 @@ async function runSteps(
       ...(args.allowBreaking ? { allowBreaking: true } : {}),
       ...(args.overwriteDrift ? { overwriteDrift: true } : {}),
       ...(args.skipUnchanged ? { skipUnchanged: true } : {}),
+      ...(source ? {} : { noDocument: true }),
       ...(pending ? { pending } : {}),
     };
     const response = await bridge.request(

@@ -547,6 +547,8 @@ export type Command =
         allowBreaking?: boolean;
         /** The files are the whole system: Toghen's sets and artboards none of them declares are listed, and removed at the end of a run allowed to break. */
         prune?: boolean;
+        /** The run was given no token document, whatever the plugin holds from an earlier load. */
+        noDocument?: boolean;
       };
     }
   /**
@@ -603,8 +605,14 @@ export type Response =
    * `strays` are the members outside any set, one breaking line each: present only when there are some, and, unless the
    * check was for a dry run or `allowBreaking`, they are `problems` instead. `orphans` are the same for the sets and
    * artboards no file declares, only with `prune`; without it `undeclared` is one note that counts and names them.
+   * Neither holds those another token document built. `kept`, with `prune` and no token document, says which are left
+   * alone because their stamps name one. `taken` are the sets and artboards the files declare that another token document
+   * built, one warning for each document; never without a token document.
    */
-  | { type: 'COMPONENTS_CHECKED'; payload: { files: number; strays?: string[]; orphans?: string[]; undeclared?: string } }
+  | {
+      type: 'COMPONENTS_CHECKED';
+      payload: { files: number; strays?: string[]; orphans?: string[]; undeclared?: string; kept?: string; taken?: string[] };
+    }
   /** Answer to `FINISH_COMPONENTS`. */
   | { type: 'COMPONENTS_FINISHED'; payload: { removed: string[]; moved: string[]; notes: string[] } }
   | { type: 'ERROR'; payload: ErrorPayload };

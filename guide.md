@@ -323,7 +323,7 @@ note: 3 variables are left over: no token of the document has them any more; --p
 - **What counts** is what this document's sync wrote and nothing writes any more: also the variable of a part that is now a mode, one of a token only a context outside `figma.include` defines, and a style whose token is now a variable. A token the plan skips or refuses still has its variable. So does a style whose token only another context defines.
 - **What never counts:** what you made, your copies (one whose original goes loses its stamp, and the row says so), another document's, and anything in a collection the plan says it may not write to. A document with no token at all removes nothing.
 - **What you bound to one by hand** is not looked for: the run does not say a layer still uses it. A collection left empty stays.
-- **Two documents of one name** are one document to the sync: `--prune` with either lists the other's tokens. Give each its own name.
+- **Two documents of one name** are one document to the sync: `--prune` with either lists the other's tokens, sets and artboards. Give each its own name; token files need `--name` before `--prune --allow-breaking` removes anything.
 
 ### Two documents in one file
 
@@ -550,7 +550,7 @@ TEXT Label characters=(property)Label textStyle="{type.label}" {
 }
 ```
 
-A text with no style takes the fields themselves, each token bound on the whole text: `fontFamily`, `fontStyle`, `fontWeight`, `fontSize`, `lineHeight`, `letterSpacing`, `paragraphSpacing`, `paragraphIndent`, with `textCase` and the rest as plain values. A unitless line height or an `em` letter spacing cannot be bound, since Figma binds those in pixels, and is written as its value with a line in the report. Write one or the other: a style, or the fields.
+A text with no style takes the fields themselves, each token bound on the whole text: `fontFamily`, `fontStyle`, `fontWeight`, `fontSize`, `lineHeight`, `letterSpacing`, `paragraphSpacing`, `paragraphIndent`, with `textCase` and the rest as plain values. A unitless line height or an `em` letter spacing cannot be bound, since Figma binds those in pixels, and is written as its value with a line in the report. On a layer inside a pinned mode it is the value of that mode, and the line names it; pin another mode by hand and the value stays until the file says so. Write one or the other: a style, or the fields.
 
 ### Checking a file
 
@@ -881,7 +881,7 @@ The entry is one resolver document, one token file, or several token files merge
 | see every skip, every style written and every field patched | `--verbose` |
 | name the base collection something other than the document | `--collection <name>` |
 | build the sets on another page | `--page <name>`, a page the file already has: Toghen makes none |
-| name the collection token files make | `--name <name>` |
+| name the collection token files make | `--name <name>`, which `--prune` with `--allow-breaking` needs |
 | swap one file for another without editing the document | `--overrides <map.json>`, such as `{ "./brand.tokens.json": "./brand-dark.tokens.json" }` |
 | write into FigCraft, not through the plugin | `--figcraft` or `--figcraft-file`; see [FigCraft](#figcraft) |
 | give an artboard file its data | `--input <document>`; see [artboard files](#a-documentation-page-from-the-repository-artboard-files) |
@@ -897,7 +897,15 @@ Without it, a breaking step in the variables stops the run before anything is wr
 
 **`--prune`** takes the files you give as the whole system. Give it every file, or it takes the ones left out for gone. Each set and artboard Toghen made in the file that none of them declares is listed as breaking, and, where tokens are synced, so is [each variable and style no token has any more](#a-token-that-moves-or-goes). With `--allow-breaking` they are removed at the end of the run; without it, a real run stops before its first write. Where a library and a file of artboards are built by two runs, the `sync` into the library and the `components` run into the artboards each take it, for their own file.
 
-Without it, a run only says in a note how many there are, and names up to ten of the sets and artboards. A set does not say which token document it was built from: where two systems are built into one file, a run of either names the other's sets, and `--prune` lists them too. Do not prune such a file.
+Without it, a run only says in a note how many there are, and names up to ten of the sets and artboards.
+
+**Two systems in one file.** Each set and artboard records the token document it was built from, by the document's name. The note and `--prune` leave another document's alone.
+
+- **One built by 0.3.2 or earlier has no record,** so any run may name it and `--prune` list it. Its next build with a document records it, with `--skip-unchanged` too. Build both systems once before you prune such a file, and read the listing: a set no file declares any more is not built again, so it gets no record.
+- **`components` without `--resolver`** has no document. With `--prune` it removes no set that records one, and says so in a warning.
+- **Give each document its own name.** Two of one name count as one. Token files with no `--name` take the name of their folder, so pass `--name`. A real run with `--prune` and `--allow-breaking` stops without it, before it writes anything, and says the name in use now. To keep that name, pass it; a new one makes it a renamed document, as below. `--prune --dry-run` says in a note that the real run will need it.
+- **Before you rename a document, prune.** A set that no file declares any more keeps the old name, and no run under the new name lists it. To remove it later, run once with `--prune` under the old name, or delete it by hand.
+- **Give each component its own name.** Two documents that both declare a `Button` share one set, and each run takes it, with a warning that names the other document and the set. It then counts as built from the document that ran last: once that one drops its `Button`, its `--prune` lists the set, though the other still declares it.
 
 ### What a dry run tells you, and the exit code
 
@@ -909,7 +917,7 @@ Each set's line says how many members the real run would create, write to and de
 
 The exit code is 0 when every step succeeded, and 1 when a check failed, a variable plan stopped, Figma refused a step, the plugin went away, or another program holds port 3055, the only one the plugin may reach. A file with an error builds nothing; a warning stops nothing.
 
-**A dry run exits as the real run would.** It exits 1 when it lists a breaking step, or meets a file the run would refuse, such as one that drops its layout. Give the check the flags of the run after it: with `--allow-breaking` a breaking step no longer fails it, and a refusal still does. What `--prune` lists fails a dry run with or without `--allow-breaking`. What only the writing shows, such as a step Figma refuses, a dry run cannot foresee. Nor does it open a library that the file has not enabled yet, so what such a library would stop shows only in the real run.
+**A dry run exits as the real run would.** It exits 1 when it lists a breaking step, or meets a file the run would refuse, such as one that drops its layout. Give the check the flags of the run after it: with `--allow-breaking` a breaking step no longer fails it, and a refusal still does. What `--prune` lists fails a dry run with or without `--allow-breaking`. One stop is only a note there: a run with `--prune --allow-breaking` that needs `--name` stops, while its dry run says so and exits by what it lists. What only the writing shows, such as a step Figma refuses, a dry run cannot foresee. Nor does it open a library that the file has not enabled yet, so what such a library would stop shows only in the real run.
 
 ### A library and the files that use it
 
@@ -979,7 +987,7 @@ What differs from Figma:
 
   Delete the page and the next run starts over as a first run: it adopts what is there by name. So does undoing the first run's last step, *Toghen stamps*, which made the page.
 - **A font weight is bound where the family has its face.** A typography whose weight refers to a token follows that token's variable in FigCraft, shown under FigCraft's own name for the weight, such as `Semi Bold`. With no face of that weight, or with a `fontStyle` member, the style's face is written and not bound. FigCraft binds weights from 0.19.0, so a live run needs that version of the app too.
-- **A translucent colour follows its token whole.** In Figma a colour's alpha on a fill or a stroke is written as the paint's opacity and stays at the defaults. FigCraft paints a bound colour with its alpha, in each mode, so the run writes no opacity on the paint and has nothing to report.
+- **A translucent colour follows its token whole.** In Figma a colour's alpha on a fill or a stroke is written as the paint's opacity, the one of the modes the file pins around the layer; in another mode it stays as written. FigCraft paints a bound colour with its alpha, in each mode, so the run writes no opacity on the paint and has nothing to report.
 
   An opacity you set there by hand is kept and noted, like any other change. The one a version up to 0.1.22 left there, the colour's alpha a second time, is taken off by the next run; so is one of your own that happens to be the same.
 - **A collection's name is taken once.** Where the file uses a library whose collection has the same name, `sync` and `variables` stop before writing, a dry run included. Name the library with `--library` to write the variables there, or sync under another collection name: the UI kit FigCraft comes with cannot be named.

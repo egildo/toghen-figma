@@ -206,6 +206,75 @@ describe("a library collection's mode, into FigCraft", () => {
     }
   });
 
+  it("does not read a token of this file in a library's mode that a component pins, though the collections share a name", async () => {
+    const fake = await startFakeFigcraft(['app']);
+    try {
+      const tones = library(fake, 'tones', { tone: ['rest', 'error'] });
+      const pinned = 'component Chip\n\nFRAME Chip layoutMode=VERTICAL {\n    modes tone=error\n}\n';
+      assert.equal((await run(fake, CHIP, pinned, [tones])).code, 0);
+      const [rest, error] = ['VariableCollectionId:90/1', 'VariableCollectionId:90/2'];
+      fake.tabs[0].collections.push({
+        id: 'VariableCollectionId:90',
+        name: 'tone',
+        modes: [
+          { id: rest, name: 'rest' },
+          { id: error, name: 'error' },
+        ],
+      });
+      const number = (value: number) => ({ type: 'number', value });
+      fake.tabs[0].variables.push({
+        id: 'VariableID:90',
+        name: 'wide',
+        collection: 'VariableCollectionId:90',
+        resolvedType: 'number',
+        values: { [rest]: number(10), [error]: number(60) },
+      });
+      const board = (width: number) =>
+        `artboard Stage\n\nFRAME Stage {\n    INSTANCE I component=Chip width=(literal)${width} minWidth="{wide}"\n}\n`;
+      const taken = await run(fake, STAGE, board(20), [tones]);
+      assert.equal(taken.code, 0, taken.stdout + taken.stderr);
+      assert.match((await run(fake, STAGE, board(9), [tones])).stderr, /width is 9, under its minWidth \{wide\}, which is 10, /);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("writes a value in place in the mode a library's component pins, from the run that first copies it in", async () => {
+    const fake = await startFakeFigcraft(['app']);
+    try {
+      const kit = join(folder, 'kit.figcraft');
+      writeFileSync(kit, '');
+      const at = (value: number) => ({ at: { x: { $type: 'dimension', $value: { value, unit: 'px' } } } });
+      const files = {
+        'kit.resolver.json': JSON.stringify({
+          version: '2025-11-01',
+          name: 'Kit',
+          sets: { base: { sources: [at(10)] } },
+          modifiers: { theme: { default: 'light', contexts: { light: [], dark: [at(30)] } } },
+          resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
+        }),
+        [CHIP]: 'component Chip\n\nFRAME Chip layoutMode=VERTICAL {\n    modes theme=dark\n}\n',
+        [STAGE]: 'artboard Stage\n\nFRAME Stage {\n    INSTANCE I component=Chip x="{at.x}"\n}\n',
+      };
+      const into = async (...argv: string[]) => {
+        fake.active = 0;
+        const { code, stdout, stderr } = await command([...argv, '--figcraft', String(fake.port)], {
+          ...files,
+          [join(here, 'kit.resolver.json')]: files['kit.resolver.json'],
+        });
+        assert.equal(code, 0, stdout + stderr);
+        return stdout;
+      };
+      await into('sync', 'kit.resolver.json', CHIP, '--library', kit);
+      const use = ['components', STAGE, '--resolver', 'kit.resolver.json', '--use', kit];
+      assert.match(await into(...use), /"x" of "Stage\/I": the token is written as its value in theme=dark;/);
+      assert.equal(nodes(fake).find((node) => node.name === 'I')!.x, 30);
+      assert.match(await into(...use), /Stage: 0 steps/);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it('refuses a collection in this file and in a library, naming both, and writes nothing', async () => {
     const fake = await startFakeFigcraft(['app']);
     try {

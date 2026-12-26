@@ -2,8 +2,9 @@
  * The one place a field that carries a token is written, and read back.
  *
  * The rule, as `specs.md` says it once: a token goes on any field; it is bound where Figma can bind it (the field
- * table's `bind`); it is written as its resolved value where Figma cannot; and a written value follows one context
- * only, the declared defaults, said once per run and field in the report. A literal is written as given.
+ * table's `bind`); it is written as its resolved value where Figma cannot; and a written value is the token's in the
+ * modes the layer stands in (`Resolved.at`), the declared defaults where it stands in none, said once per run and field
+ * in the report. A literal is written as given.
  */
 
 import { FIELDS, GRID_FIELDS, PIXELS_ONLY_FIELDS, namesStyle } from '../../shared/components/fields.js';
@@ -33,8 +34,8 @@ export function bindAlpha(on: boolean): void {
 }
 export const bindsAlpha = (): boolean => alphaBinds;
 
-/** A colour token's alpha at the declared defaults, from the core; 1 when the core gives none. */
-function alphaOf(resolved: Resolved, path: string): number {
+/** A colour token's alpha, from the core; 1 when the core gives none. */
+export function alphaOf(resolved: Resolved, path: string): number {
   return (resolved.valueOf(path)?.value as RGBA | undefined)?.a ?? 1;
 }
 
@@ -49,7 +50,8 @@ function hexPaint(hex: string): SolidPaint {
  * The report's line for a field of a layer that is written, wholly or in part, as a token's value: once per run, field
  * and layer, in a dry run as in a real one. Undefined when nothing of it is.
  */
-export function valueLine(component: string, resolved: Resolved, layer: Layer, field: string): string | undefined {
+export function valueLine(component: string, given: Resolved, layer: Layer, field: string): string | undefined {
+  const resolved = given.at(layer);
   const spec = FIELDS[field];
   const value = layer.fields[field];
   if (!spec?.token || value === undefined) return undefined;
@@ -99,7 +101,7 @@ export function valueLine(component: string, resolved: Resolved, layer: Layer, f
     if (colour?.kind === 'token') [what, path] = ["a grid's colour", colour.path];
   }
   if (what === undefined) return undefined;
-  return `"${field}" of "${where}": ${what} is written as its value in "${context ?? resolved.valueOf(path)!.context}"; it will not follow the token until the next run`;
+  return `"${field}" of "${where}": ${what} is written as its value in ${resolved.modes || `"${context ?? resolved.valueOf(path)!.context}"`}; it will not follow the token until the next run`;
 }
 
 /** The lines a dry run's steps would say as they write: every field of a layer they create, and the fields they patch. */
@@ -128,7 +130,8 @@ const STYLES: Record<string, (node: SceneNode, build: Build, path: string) => Pr
 };
 
 /** Writes one field of a layer, as the field table says a token reaches it. */
-export async function writeField(build: Build, node: SceneNode, layer: Layer, field: string): Promise<FieldWrite> {
+export async function writeField(given: Build, node: SceneNode, layer: Layer, field: string): Promise<FieldWrite> {
+  const build = { ...given, resolved: given.resolved.at(layer) };
   const spec = FIELDS[field];
   const target = node as unknown as Record<string, unknown>;
   const line = valueLine(build.spec.name, build.resolved, layer, field);
@@ -146,7 +149,7 @@ export async function writeField(build: Build, node: SceneNode, layer: Layer, fi
       const variable = build.resolved.color(paint.path);
       // Measured: a paint bound again on an existing node keeps the colour it was given, and Figma draws that, so it is given the variable's.
       const { r, g, b } = variable.resolveForConsumer(node).value as RGBA;
-      // Measured: a paint's opacity does not bind (§14), so a colour's alpha is written as the paint's opacity, at the defaults.
+      // Measured: a paint's opacity does not bind (§14), so a colour's alpha is written as the paint's opacity.
       const alpha = alphaOf(build.resolved, paint.path);
       const solid: SolidPaint = alpha < 1 ? { type: 'SOLID', color: { r, g, b }, opacity: alpha } : { type: 'SOLID', color: { r, g, b } };
       if (alpha < 1) written = { how: 'value', context: build.resolved.valueOf(paint.path)!.context };
@@ -193,7 +196,7 @@ export async function writeField(build: Build, node: SceneNode, layer: Layer, fi
     return { how: 'plain' };
   }
   if (spec.value === 'dashes') {
-    // Measured: not bindable (`Unknown field`). A strokeStyle token is written as its dash array, at the defaults.
+    // Measured: not bindable (`Unknown field`). A strokeStyle token is written as its dash array.
     const dashes = layer.fields[field] as Value[];
     if (dashes[0]?.kind === 'token') {
       const { value: resolved, context } = build.resolved.valueOf(dashes[0].path)!;
@@ -338,7 +341,7 @@ function compositeWrite(resolved: Resolved, composite: Composite, before: FieldW
 /**
  * A gradient token's paint, each stop whose colour follows a token bound by writing the alias into the stop: the
  * helper refuses a gradient, and the alias in the stop reads back bound (measured §14). Positions and the transform are
- * the core's at the declared defaults.
+ * the core's.
  */
 export function gradientPaint(resolved: Resolved, composite: Composite): GradientPaint {
   const paint = composite.paint!;
@@ -367,7 +370,7 @@ export const literalBlur = (radius: number): Effect => ({ type: 'LAYER_BLUR', bl
 /** The colour a grid that names none is given. // unmeasured: that it is Figma's own for a new grid, red at 10% */
 const GRID_COLOUR: RGBA = { r: 1, g: 0, b: 0, a: 0.1 };
 
-/** A grid's colour, which Figma cannot bind: a token's value at the declared defaults, or a `(literal)` `#rrggbb[aa]`. */
+/** A grid's colour, which Figma cannot bind: a token's value, or a `(literal)` `#rrggbb[aa]`. */
 function gridColour(resolved: Resolved, value: Value | undefined): RGBA {
   if (value === undefined) return GRID_COLOUR;
   if (value.kind === 'token') return resolved.valueOf(value.path)!.value as RGBA;
@@ -492,8 +495,14 @@ export function resolvedFor(variable: Variable | undefined, atDefaults?: { value
     textStyles: () => [],
     pending: [],
     notes: [],
+    // A person's layer: the modes pinned on it by hand are not read.
+    at() {
+      return this;
+    },
+    modes: '',
     valueOf: () => atDefaults,
     numberOf: () => undefined,
+    pinsOf: () => undefined,
     composite: () => undefined,
     variable: bound,
     // A text field is bound whole; Apply writes no text, so no line height is written as a value.
