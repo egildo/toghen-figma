@@ -58,6 +58,7 @@ the target (the file FigCraft shows, or the --figcraft-file), accepts that libra
 more than once. In Figma it is the library's name, as the lock holds it; in FigCraft its .figcraft file, which the run enables and whose lock entry it
 refreshes first (a dry run neither). Without --use, every name is found in the file, as before.
 --dry-run plans every step and writes nothing, and exits as the run would: 1 where it lists a breaking step without --allow-breaking, or meets a file the run would not build.
+one stop is only a note there: --prune with --allow-breaking on token files with no --name.
 a plan prints its skips counted by cause, and lists the rows of every cause but unchanged, ten per cause and then how many more.
 --verbose lists every skip, the unchanged ones too, every style a plan writes, and every patch of a component set with the fields it writes.
 --skip-unchanged leaves unread each set and artboard whose stamp holds the fingerprint of what this run would write for it, and says it is unchanged.
