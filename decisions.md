@@ -2926,3 +2926,7 @@ A token's written value was compared with what its variable shows, on 400 random
 - **An alpha in Figma, where the modes gave the default's alpha when it was written.** Nothing is recorded there. If the tokens later change both, the opacity looks like a person's and stays. So does one 0.3.2 wrote before the default's alpha changed.
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+## Released: 0.3.3 (26 December 2026)
+
+The entries of 25 and 26 December 2026 above that no earlier release holds are in this version.
