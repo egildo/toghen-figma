@@ -2851,3 +2851,24 @@ Two documents that both declare a component of one name share its set. Each buil
 **Not covered:** the plugin's screen. Its Build pane sends no check, so a set it takes gets no warning.
 
 **Not measured:** Figma itself, the running FigCraft app, and the time the check takes in a large file, where it now looks for Toghen's sets once more.
+
+## Ruled and built: a removal needs a name that was given (26 December 2026)
+
+**Status:** built, not released. Answer 3 of the six questions of 26 December 2026.
+
+Token files with no `--name` take the name of their common folder. Two systems that each keep theirs in `tokens/` were one document, so a real `--prune` of one removed what the other had built.
+
+**Now** a real run with `--prune` and `--allow-breaking`, in `variables`, `sync` and `components`, stops where its token files have no `--name`: exit code 1, before it pairs, opens a file or sends anything. The message says the name in use, that another system whose folder has the same name would count as the same one, and to pass `--name "<that name>"` to keep it.
+
+- **One token file too.** lib names it after its folder, as it does several.
+- **It stops whether or not there is something to remove.** The run does not look first.
+- **A dry run with `--prune`** says in a `note:` that the real one will need `--name`, with `--allow-breaking` or without: most people list without it. Its exit code is as before.
+- **Not stopped:** `--prune` without `--allow-breaking`, which removes nothing; a run without `--prune`; `components` without `--resolver`, which has no document; and a resolver document, which ignores `--name`.
+
+**Breaks:** a script that runs `--prune --allow-breaking` on token files with no `--name` exits 1 until it passes one. The name in the message keeps everything as it is.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, the same output from both: two systems that each keep their files in a folder `tokens`, in one file. The real removal stopped in the three commands, with one file and with two, and the file stayed as it was, byte for byte. The dry runs, with `--allow-breaking` and without; `--prune` alone; a name of its own, which removed nothing of the other's; the name in use, which removed the variable no token had any more; a resolver document.
+
+**Not covered,** as ruled: resolver documents of one name, or with none, and two systems given one name on purpose.
+
+**Not measured:** Figma itself, and the running FigCraft app. The stop comes before either is reached.

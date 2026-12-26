@@ -101,6 +101,8 @@ export interface Source {
    * relative `$ref` resolves there as it did here.
    */
   load: Omit<Extract<Command, { type: 'LOAD_DOCUMENT' }>['payload'], 'dryRun'>;
+  /** The document's name where it is only that of the folder of its token files, given with no `--name`. */
+  folderName?: string;
 }
 
 /** The label of an entry in a message: its paths as typed, in order. */
@@ -143,8 +145,12 @@ export async function readSource(entry: string | string[], io: Io, { name, overr
     ...(name !== undefined ? { name } : {}),
     ...(overrides !== undefined ? { overrides } : {}),
   });
+  // The core tells the forms apart by `resolutionOrder`; a resolver document ignores `--name`.
+  const isResolver =
+    typeof absolute === 'string' && Array.isArray((JSON.parse(read.get(absolute)!) as { resolutionOrder?: unknown }).resolutionOrder);
   return {
     document,
+    ...(name === undefined && !isResolver ? { folderName: document.name } : {}),
     load: {
       files: [...read].map(([path, text]) => ({ path, text })),
       entry: absolute,
@@ -344,6 +350,21 @@ export async function run(args: RunArguments, io: RunIo): Promise<number> {
       source = await readSource(entry, io, args);
     } catch (error) {
       io.stderr(`${notLoaded(entry, error)}\n`);
+      return 1;
+    }
+  }
+  // What --prune removes goes by the document's name, and a folder's name may be another system's too.
+  if (args.prune && source?.folderName !== undefined) {
+    const named = `--name "${source.folderName}"`;
+    if (args.dryRun)
+      io.stdout(
+        `note: a run with --prune and --allow-breaking will need ${named}: the token files were given with no --name, so the name in use is only that of their folder.\n`,
+      );
+    else if (args.allowBreaking) {
+      io.stderr(
+        `--prune with --allow-breaking needs --name here, and nothing was written: the token files were given with no --name, so the name in use, "${source.folderName}", is only that of their folder. ` +
+          `Another system whose folder has the same name would count as the same one, and what it built would be removed too. To keep the name in use, pass ${named}.\n`,
+      );
       return 1;
     }
   }

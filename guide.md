@@ -323,7 +323,7 @@ note: 3 variables are left over: no token of the document has them any more; --p
 - **What counts** is what this document's sync wrote and nothing writes any more: also the variable of a part that is now a mode, one of a token only a context outside `figma.include` defines, and a style whose token is now a variable. A token the plan skips or refuses still has its variable. So does a style whose token only another context defines.
 - **What never counts:** what you made, your copies (one whose original goes loses its stamp, and the row says so), another document's, and anything in a collection the plan says it may not write to. A document with no token at all removes nothing.
 - **What you bound to one by hand** is not looked for: the run does not say a layer still uses it. A collection left empty stays.
-- **Two documents of one name** are one document to the sync: `--prune` with either lists the other's tokens, sets and artboards. Give each its own name.
+- **Two documents of one name** are one document to the sync: `--prune` with either lists the other's tokens, sets and artboards. Give each its own name; token files need `--name` before `--prune --allow-breaking` removes anything.
 
 ### Two documents in one file
 
@@ -881,7 +881,7 @@ The entry is one resolver document, one token file, or several token files merge
 | see every skip, every style written and every field patched | `--verbose` |
 | name the base collection something other than the document | `--collection <name>` |
 | build the sets on another page | `--page <name>`, a page the file already has: Toghen makes none |
-| name the collection token files make | `--name <name>` |
+| name the collection token files make | `--name <name>`, which `--prune` with `--allow-breaking` needs |
 | swap one file for another without editing the document | `--overrides <map.json>`, such as `{ "./brand.tokens.json": "./brand-dark.tokens.json" }` |
 | write into FigCraft, not through the plugin | `--figcraft` or `--figcraft-file`; see [FigCraft](#figcraft) |
 | give an artboard file its data | `--input <document>`; see [artboard files](#a-documentation-page-from-the-repository-artboard-files) |
@@ -903,7 +903,7 @@ Without it, a run only says in a note how many there are, and names up to ten of
 
 - **One built by 0.3.2 or earlier has no record,** so any run may name it and `--prune` list it. Its next build with a document records it, with `--skip-unchanged` too. Build both systems once before you prune such a file, and read the listing: a set no file declares any more is not built again, so it gets no record.
 - **`components` without `--resolver`** has no document. With `--prune` it removes no set that records one, and says so in a warning.
-- **Give each document its own name.** Two of one name count as one. Token files with no `--name` take the name of their folder, so pass `--name`.
+- **Give each document its own name.** Two of one name count as one. Token files with no `--name` take the name of their folder, so pass `--name`. A real run with `--prune` and `--allow-breaking` stops without it, before it writes anything, and says the name in use now. To keep that name, pass it; a new one makes it a renamed document, as below. `--prune --dry-run` says in a note that the real run will need it.
 - **Before you rename a document, prune.** A set that no file declares any more keeps the old name, and no run under the new name lists it. To remove it later, run once with `--prune` under the old name, or delete it by hand.
 - **Give each component its own name.** Two documents that both declare a `Button` share one set, and each run takes it, with a warning that names the other document and the set. It then counts as built from the document that ran last: once that one drops its `Button`, its `--prune` lists the set, though the other still declares it.
 

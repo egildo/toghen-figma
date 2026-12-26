@@ -242,3 +242,76 @@ describe('--prune for tokens', () => {
     assert.ok(!again.stdout.includes('is built from'), again.stdout);
   });
 });
+
+describe('--prune of token files named by their folder', () => {
+  let fake: FakeFigcraft;
+  beforeEach(async () => {
+    fake = await startFakeFigcraft();
+  });
+  afterEach(() => fake.close());
+
+  const TOKENS = JSON.stringify({ surface: color(0.9, 0.9, 0.9) });
+  const CARD = 'component Card\nFRAME Card layoutMode=VERTICAL\n';
+  const at = async (argv: string[], entry = TOKENS) => {
+    const from = fake.labels.length;
+    let stdout = '';
+    let stderr = '';
+    const io: Io = {
+      cwd: '/repo',
+      readFile: (path) => (path.endsWith('.json') ? entry : CARD),
+      stdout: (line) => (stdout += line),
+      stderr: (line) => (stderr += line),
+      pairingFile: '/never-written',
+    };
+    const code = await main([...argv, '--figcraft', String(fake.port)], io);
+    return { code, stdout, stderr, asked: fake.labels.length - from };
+  };
+  const ONE = ['design/tokens/a.tokens.json'];
+  const TWO = [...ONE, 'design/tokens/b.tokens.json'];
+  const CARDS = ['card.component.kdl'];
+  const PRUNE = ['--prune', '--allow-breaking'];
+  const COMMANDS: [string, string[]][] = [
+    ['variables, one file', ['variables', ...ONE]],
+    ['variables, two files', ['variables', ...TWO]],
+    ['sync', ['sync', ...TWO, ...CARDS]],
+    ['components', ['components', ...CARDS, '--resolver', ...ONE]],
+  ];
+  const STOPPED =
+    '--prune with --allow-breaking needs --name here, and nothing was written: the token files were given with no --name, so the name in use, ' +
+    '"tokens", is only that of their folder. Another system whose folder has the same name would count as the same one, and what it built ' +
+    'would be removed too. To keep the name in use, pass --name "tokens".\n';
+  const NOTE =
+    'note: a run with --prune and --allow-breaking will need --name "tokens": the token files were given with no --name, ' +
+    'so the name in use is only that of their folder.\n';
+
+  for (const [what, argv] of COMMANDS)
+    it(`${what}: the real removal stops before it reaches the file, and runs with that name`, async () => {
+      assert.deepEqual(await at([...argv, ...PRUNE]), { code: 1, stdout: '', stderr: STOPPED, asked: 0 });
+      const named = await at([...argv, ...PRUNE, '--name', 'tokens']);
+      assert.equal(named.code, 0, named.stdout + named.stderr);
+      assert.ok(named.asked > 0);
+    });
+
+  it('a dry run of it says so in a line and exits as before', async () => {
+    for (const [what, argv] of COMMANDS)
+      for (const flags of [['--prune'], PRUNE]) {
+        const dry = await at([...argv, ...flags, '--dry-run']);
+        assert.deepEqual([dry.code, dry.stdout.split(NOTE).length], [0, 2], `${what}: ${dry.stdout}${dry.stderr}`);
+        assert.ok(!(await at([...argv, ...flags, '--dry-run', '--name', 'tokens'])).stdout.includes('will need --name'));
+      }
+  });
+
+  it('every other run is as before: no --allow-breaking, no --prune, no tokens, a resolver document', async () => {
+    const sync = ['sync', ...TWO, ...CARDS];
+    for (const run of [
+      await at([...sync, '--prune']),
+      await at([...sync, '--allow-breaking']),
+      await at(['components', ...CARDS, ...PRUNE]),
+      await at(['variables', 'design/tokens/kit.json', ...PRUNE], document({ surface: color(0.9, 0.9, 0.9) })),
+      await at(['variables', 'design/tokens/kit.json', '--prune', '--dry-run'], document({ surface: color(0.9, 0.9, 0.9) })),
+    ]) {
+      assert.equal(run.code, 0, run.stdout + run.stderr);
+      assert.doesNotMatch(run.stdout + run.stderr, /--name/);
+    }
+  });
+});
