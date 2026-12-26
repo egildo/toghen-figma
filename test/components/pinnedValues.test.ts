@@ -11,6 +11,8 @@ import { main } from '../../cli/main.js';
 import { startFakeFigcraft } from '../support/fakeFigcraft.js';
 import { createFigmaMock, useFigmaMock } from '../support/figmaMock.js';
 import { oneFile } from '../support/oneFile.js';
+import { resolve } from '../../main/components/resolve.js';
+import type { Desired, Layer } from '../../shared/components/index.js';
 import { byAddress, planned, runFile, walk } from './support.js';
 
 type Node = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -226,6 +228,42 @@ describe('a value written in place, in the modes its layer stands in', () => {
     assert.match(warnings.join('\n'), /"x" of "Board\/Tag": the token is written as its value in tone=error;/);
   });
 
+  it('is what the variable of a folded token shows there, with two axes pinned', async () => {
+    const document = structuredClone(DOCUMENT) as Node;
+    document.sets.base.sources[0].ui = {
+      $extensions: { 'com.toghen': { css: { parts: { tone: { error: '.error' }, state: { hover: ':hover' } } } } },
+      chip: { x: dim(px(5)), error: { x: dim(px(70)) }, hover: { x: dim(px(80)) } },
+      // A part that is only its rest again, beside a part of what the rest is and with none; one of another type; one named.
+      tag: { x: dim('{ui.chip.x}'), error: { x: dim('{ui.tag.x}') } },
+      top: { x: dim('{ui.chip.x}'), hover: { x: dim('{ui.top.x}') } },
+      mid: { x: dim('{ui.wee.x}'), hover: { x: dim('{ui.mid.x}') } },
+      wee: { x: dim(px(2)), error: { x: dim(px(22)) } },
+      dot: { x: dim(px(6)), error: { x: ink(1) } },
+      rod: { x: dim(px(3)), hover: { x: dim(px(9)) } },
+      pin: { x: dim(px(4)), hover: { x: dim(px(44)) } },
+      nib: { x: dim('{ui.rod.hover.x}') },
+      cap: { x: dim('{ui.lid.hover.x}') },
+      lid: { x: dim(px(1)), hover: { x: dim('{ui.pin.x}') } },
+    };
+    mockOf().withCollection('state', ['rest', 'hover']).install();
+    await LOAD_DOCUMENT(oneFile(JSON.stringify(document), 'core.resolver.json'));
+    for (const [path, modes, value] of [
+      ['ui.chip.x', { tone: 'error', state: 'hover' }, 80],
+      ['ui.chip.x', { tone: 'error', state: 'rest' }, 70],
+      ['ui.tag.x', { tone: 'error' }, 5],
+      ['ui.top.x', { tone: 'error' }, 70],
+      ['ui.mid.x', { tone: 'error', state: 'hover' }, 22],
+      ['ui.dot.x', { tone: 'error' }, 6],
+      ['ui.nib.x', { state: 'hover' }, 9],
+      ['ui.cap.x', { state: 'hover' }, 4],
+    ] as const) {
+      const tree = { kind: 'FRAME', address: 'A', fields: { x: { kind: 'token', path }, modes }, children: [] } as unknown as Layer;
+      const desired = { component: { name: 'B', properties: [] }, members: [{ name: 'B', combination: {}, tree }] } as unknown as Desired;
+      const resolved = await resolve(desired, { dryRun: true });
+      assert.deepEqual([resolved.at(tree).valueOf(path)?.value, resolved.numberOf(path, modes)], [value, value], path);
+    }
+  });
+
   it('is said to be the default’s where a dry run cannot know the modes', async () => {
     const { run } = await start();
     const board = page('INSTANCE I component=Coming x="{at.x}"');
@@ -254,6 +292,24 @@ describe('a value written in place, in the modes its layer stands in', () => {
     // A mode the file still has and the document no longer does.
     await assert.rejects(run(frame('theme=gone', 'y="{at.y}"')), /on "y" .*, and the loaded design system has no theme=gone$/m);
     await run(frame('theme=gone', 'y="{at.x}"'));
+  });
+
+  it('is refused once, with no mode named, where the defaults have the same fault', async () => {
+    const { run } = await start();
+    for (const [field, why] of [
+      ['y="{nope}"', /^token \{nope\} \(line \d\) on "y" is written .* the loaded design system has no such token$/],
+      ['y="{veil}"', /^token \{veil\} \(line \d\) on "y" is written .*; it is a color, and "y" takes a dimension$/],
+    ] as const)
+      for (const last of ['', `\n FRAME C ${field}`])
+        await assert.rejects(
+          run(page(`FRAME A ${field} {\n modes theme=dark\n FRAME B ${field} {\n modes density=compact\n }\n }${last}`)),
+          (error: Error) => {
+            const lines = error.message.split('\n').slice(1);
+            assert.equal(lines.length, 1, error.message);
+            assert.match(lines[0].replace(/^\s*- /, ''), why);
+            return true;
+          },
+        );
   });
 });
 
@@ -307,6 +363,16 @@ describe('a set built with the values at the defaults', () => {
       assert.deepEqual([planned(report), report.notes, report.warnings], [[], [], []]);
       assert.equal(opacity(box), hand);
     }
+  });
+
+  it('leaves a paint a person bound to another colour, beside an alpha at the defaults', async () => {
+    const { mock, run, box } = await older();
+    const other = mock.variable('Core', 'solid')!;
+    box.fills = box.fills.map((paint: Node) => ({ ...paint, boundVariables: { color: { type: 'VARIABLE_ALIAS', id: other.id } } }));
+    const report = await run(text);
+    assert.deepEqual(planned(report), []);
+    assert.match(report.notes.join(), /"fills" was changed in Figma since Toghen wrote it, and was left as it is/);
+    assert.deepEqual([opacity(box), box.fills[0].boundVariables.color.id], [0.5, other.id]);
   });
 
   it('follows the modes the layer stands in when the file changes them', async () => {

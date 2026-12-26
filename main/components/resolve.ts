@@ -857,9 +857,26 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
   };
   // What a member or an artboard stands in outside its file, a page a person pinned, is not known here: its defaults.
   for (const member of desired.members) stand(member.tree, {}, member);
-  /** A problem with a value in a place: it names the modes that make it one. */
-  const problemIn = (place: Place, text: string): void =>
-    void problems.push(text.endsWith(place.modes) ? text : `${text}, in ${place.modes}`);
+  /**
+   * A problem with a token in a place. Where the token is the same at the defaults, or of a type the field takes in none, the
+   * modes do not make it one: it is said once, whatever the places. Any other names the modes that do.
+   */
+  const told = new Set<string>();
+  const problemIn = (place: Place, path: string, where: Wanted, text: string): void => {
+    const read = (from: Core | undefined): string | undefined => {
+      try {
+        return JSON.stringify([from?.valueOf(path), from?.raw(path)]);
+      } catch {
+        return undefined;
+      }
+    };
+    const usual = core?.valueOf(path)?.type;
+    if (place.core === core || (usual !== undefined && wrongType(usual, where)) || read(place.core) === read(core)) {
+      const key = `${where.field} ${path}`;
+      if (!told.has(key)) problems.push(text);
+      told.add(key);
+    } else problems.push(text.endsWith(place.modes) ? text : `${text}, in ${place.modes}`);
+  };
 
   // Gradients and effects (unit 4). A paint token the design system says is a gradient, and every token on `effects`, is
   // read from the core in each place: the Figma objects it makes, and the tokens its members refer to. A
@@ -880,7 +897,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     return end !== undefined && sum?.tokenByPath.has(end) ? referencePath(end) : path;
   };
   const unreadable = (place: Place, path: string, where: Wanted, what: string, error: unknown): void =>
-    problemIn(place, `token ${pathKey(path)}${at(where)} is a ${what} Figma cannot take: ${(error as Error).message}`);
+    problemIn(place, path, where, `token ${pathKey(path)}${at(where)} is a ${what} Figma cannot take: ${(error as Error).message}`);
   for (const place of places.values()) {
     const { core, composites } = place;
     for (const [path, where] of [...place.wanted.colors].filter(([candidate]) => core?.valueOf(candidate)?.type === 'gradient')) {
@@ -945,8 +962,8 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
         });
         composites.set(path, { effects, bound, written, context: core.context });
       } else if (type === undefined)
-        problemIn(place, `token ${pathKey(path)}${at(where)} on "effects": the loaded design system has no such token`);
-      else problemIn(place, `token ${pathKey(path)}${at(where)} ${wrongType(type, where)}`);
+        problemIn(place, path, where, `token ${pathKey(path)}${at(where)} on "effects": the loaded design system has no such token`);
+      else problemIn(place, path, where, `token ${pathKey(path)}${at(where)} ${wrongType(type, where)}`);
     }
   }
   // A paint that is a gradient in every place names no variable.
@@ -980,6 +997,8 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     if (!core || core.valueOf(path) === undefined) {
       problemIn(
         place,
+        path,
+        where,
         `${said}, and ${core ? 'the loaded design system has no such token' : 'no design system is loaded; load its resolver document in the plugin, or pass it to the command line'}`,
       );
       continue;
@@ -988,7 +1007,7 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     try {
       figmaValue = metricOf(field, core.raw(path));
     } catch (error) {
-      problemIn(place, `token ${pathKey(path)}${at(where)} on "${field}": ${(error as Error).message}`);
+      problemIn(place, path, where, `token ${pathKey(path)}${at(where)} on "${field}": ${(error as Error).message}`);
       continue;
     }
     if (figmaValue.unit === 'PIXELS') {
@@ -1037,10 +1056,15 @@ export async function resolve(desired: Desired, options: RunOptions): Promise<Re
     const answer = core.valueOf(path);
     const wrong = answer && wrongType(answer.type, where);
     if (answer === undefined)
-      problemIn(place, `token ${pathKey(path)}${at(where)} ${what}, and the loaded design system has no such token`);
-    else if (wrong) problemIn(place, `token ${pathKey(path)}${at(where)} ${what}; it ${wrong}`);
+      problemIn(place, path, where, `token ${pathKey(path)}${at(where)} ${what}, and the loaded design system has no such token`);
+    else if (wrong) problemIn(place, path, where, `token ${pathKey(path)}${at(where)} ${what}; it ${wrong}`);
     else if (answer.value === undefined)
-      problemIn(place, `token ${pathKey(path)}${at(where)} ${what}, and ${answer.why ?? 'its value is not one Figma can take there'}`);
+      problemIn(
+        place,
+        path,
+        where,
+        `token ${pathKey(path)}${at(where)} ${what}, and ${answer.why ?? 'its value is not one Figma can take there'}`,
+      );
     else values.set(path, { value: answer.value, context: core.context });
   };
   for (const place of places.values()) {
@@ -1466,19 +1490,22 @@ function coreAt(resolver: Resolver, sum: MultiModeResolution, defaults: Core, mo
     const type = defaults.valueOf(path)?.type ?? coreFor(path).valueOf(path)?.type;
     return type === undefined ? undefined : (defaultTokenTypeMap[type]?.variableType ?? type);
   };
+  /** A token, then each it is only a reference to. */
+  const chainOf = (path: string): string[] => {
+    const chain: string[] = [];
+    for (let at: string | undefined = path; at !== undefined && !chain.includes(at); at = whole(at)) chain.push(at);
+    return chain;
+  };
   const partOf = (rest: string): string | undefined => {
     const axes = [...(folds?.parts.get(rest) ?? [])].reverse();
     for (const [axis, byMode] of axes) {
       const part = byMode.get(modes[axis]);
       if (part === undefined || kindOf(part) !== kindOf(rest)) continue;
-      // A part that is only a reference back to its rest is none.
-      const seen = new Set<string>();
-      let end: string | undefined = part;
-      while (end !== undefined && end !== rest && !seen.has(end)) {
-        seen.add(end);
-        end = whole(end);
-      }
-      if (end !== rest) return part;
+      const chain = chainOf(part);
+      if (!chain.includes(rest)) return part;
+      // A part that is only a reference back to its rest is the rest alone, where what the rest refers to shows a part of its
+      // own in this mode; elsewhere it is none.
+      if (chainOf(rest).some((to) => to !== rest && folds?.parts.get(to)?.get(axis)?.has(modes[axis]))) return rest;
     }
     return undefined;
   };

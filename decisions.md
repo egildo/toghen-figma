@@ -2906,3 +2906,23 @@ On the tests' stand-in for Figma: the same cases, the alpha corrected once and t
 - **An instance of a component that the same dry run would change** is read with the pins the component has now.
 
 **Not measured:** Figma itself, and the running FigCraft app.
+
+## Checked: the values written in the modes a layer stands in (26 December 2026)
+
+**Status:** built, not released. A second reading of the entry before this one, with a measure of its own. It found two faults and repaired them.
+
+- **A token that is wrong everywhere was said once for each set of modes,** and a line named modes that had nothing to do with it: `the loaded design system has no such token, in theme=dark`. A problem the defaults have too is now said once, with no modes. A problem of the pinned modes alone names them, as before.
+- **A folded part that is only a reference back to its rest** (`tag.error.x` is `{tag.x}`, and `tag.x` is `{chip.x}`) gave the part of what the rest refers to, `chip.error.x`. Its variable shows the rest alone. The written value is now that one.
+
+**Measured** headless on random documents of three modifiers, with references, `calc()` and a default that is not the first context, 14 with `figcraft-cli` 0.20.0 and 12 with 0.21.0. The layers stood in nested frames, instances, slots, and a variant whose guard pins a mode. Each board was built by this version, and built by 0.3.2 and then run once by this one. 5,442 and 4,564 values were read from the saved files and compared with ones computed apart: none wrong. After 0.3.2 alone 1,141 of 2,721 and 1,102 of 2,282 were wrong. The modes in 2,469 and 2,066 report lines were the layer's. The next run planned no step and left the document as it was. Half of the documents were run before the two repairs, which these documents do not reach.
+
+A token's written value was compared with what its variable shows, on 400 random documents of two folded axes and two modifiers, with references and no computed value, and again with none in the modifiers: 4,649 tokens in random modes, 11 of them not the same (the first line below). With 0.20.0, a dash pattern refused in a pinned mode alone, and one refused at the defaults alone, through `check` and `sync`.
+
+**Not covered:**
+
+- **A chain of references that passes a part and then reaches a component with a part of its own.** `a.hover.x` is `{b.x}`, and the layer stands in `state=hover` and `tone=error`, where `b` has a part. The variable shows `b.error.x`; the written value is `b.x` alone.
+- **A pin the file no longer writes.** The run leaves it on the layer, as it leaves every field a file drops, and says so. It then counts as one a person pins: what is bound follows it, and what is written takes the value without it. Take the pin off by hand, or write the mode you want.
+- **`check`** reads the tokens at the defaults. A value refused in a pinned mode alone passes it, and the run stops at that file, after the tokens and the files before it. One refused at the defaults alone is refused by `check`, and so by a run of the command, as before.
+- **An alpha in Figma, where the modes gave the default's alpha when it was written.** Nothing is recorded there. If the tokens later change both, the opacity looks like a person's and stays. So does one 0.3.2 wrote before the default's alpha changed.
+
+**Not measured:** Figma itself, and the running FigCraft app.
