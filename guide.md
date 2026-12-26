@@ -905,7 +905,7 @@ Without it, a run only says in a note how many there are, and names up to ten of
 - **`components` without `--resolver`** has no document. With `--prune` it removes no set that records one, and says so in a warning.
 - **Give each document its own name.** Two of one name count as one. Token files with no `--name` take the name of their folder, so pass `--name`.
 - **Before you rename a document, prune.** A set that no file declares any more keeps the old name, and no run under the new name lists it. To remove it later, run once with `--prune` under the old name, or delete it by hand.
-- **Give each component its own name.** Two documents that both declare a `Button` share one set, and each run takes it. It then counts as built from the document that ran last: once that one drops its `Button`, its `--prune` lists the set, though the other still declares it.
+- **Give each component its own name.** Two documents that both declare a `Button` share one set, and each run takes it, with a warning that names the other document and the set. It then counts as built from the document that ran last: once that one drops its `Button`, its `--prune` lists the set, though the other still declares it.
 
 ### What a dry run tells you, and the exit code
 

@@ -645,6 +645,8 @@ async function runSteps(
       io.stdout(`note: ${checked.payload.undeclared}\n`);
     // With --prune and no token document, the sets whose stamps name one are not this run's to remove.
     if (checked.type === 'COMPONENTS_CHECKED' && checked.payload.kept !== undefined) io.stdout(`warning: ${checked.payload.kept}\n`);
+    // Sets another token document built that this run takes: one warning for each document.
+    for (const line of (checked.type === 'COMPONENTS_CHECKED' && checked.payload.taken) || []) io.stdout(`warning: ${line}\n`);
   }
 
   // The component files go in dependency order, in a real run and a dry run alike (`shared/components/order.ts`):

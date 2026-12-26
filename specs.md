@@ -1850,6 +1850,7 @@ The design is [specs/2026-10-27-prune](specs/2026-10-27-prune/spec.md).
 
 - **No record** reads as before: any run may list it, until the next run with a document finishes it.
 - **No document.** A `components` run without `--resolver` writes no record and keeps the one there. With `--prune` it leaves each recorded set alone and says why (`keptLine`). The command sends `noDocument`, since the plugin may still hold a document from an earlier load.
+- **Another document's set, declared by this run too,** is taken, and its record becomes this run's. The check says so in one warning for each other document (*ruled and built 26 December 2026*; `takenLines`), in the manner of `takenFromOthers` for variables. It changes no exit code. `skipUnchanged` reads such a set, so the warning is true there too.
 
 **Breaking, as a stray is.** Removing a set loses what instances in other files depend on, which the run cannot see. So each is a breaking line; a real run without `--allow-breaking` stops before its first write, and with it the end of the run removes them, after the strays, and says each: `removed the set "Gone" (12:3) from page "Old"`. A person's copy of one, or of what is in it, stays and loses its stamp, said on the same line. A dry run lists them and exits 1 on the command line: that dry run is the listing a script fails on, and no separate command is needed.
 

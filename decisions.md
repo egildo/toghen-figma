@@ -2831,3 +2831,23 @@ A token with a value lib refuses, in a context that another modifier covers at i
 **Not covered:** a token that has a refused value and also refers to itself round a circle between contexts. `dependsOn()` throws there too, and the plan stops, now with the error that names the circle.
 
 **Not measured:** Figma itself, the running FigCraft app, and a browser.
+
+## Ruled and built: a run says which sets it takes from another document (26 December 2026)
+
+**Status:** built, not released. Answer 2 of the six questions of 26 December 2026. It closes the line *Not covered: two documents that both declare a component of one name* of the entry *Ruled and built: a set says which token document it was built from*.
+
+Two documents that both declare a component of one name share its set. Each build took it and recorded its own name, and nothing said so.
+
+**Now** a `components` or `sync` run, dry or real, gives one warning for each other document that built a set or an artboard its files declare, as a sync does for variables (16a): `1 set is built from the token document "Kit": "Card"; this run takes it, and it counts as built from this run's document from now on. If both documents are built into this file, each run takes it back.`
+
+- **It is said by the check,** before anything is written, once a run. A run that then stops at a breaking step has said it too, as a variable plan has.
+- **Ten names at most,** then how many more, as the note of what no file declares.
+- **No warning** where the set records no document, or this one, or where the run has none. A person's copy is not looked at.
+- **`--skip-unchanged`** already read a set recorded for another document, so none is warned of and then skipped.
+- **Nothing else changes:** not the exit code, not what is written.
+
+**Measured** headless with `figcraft-cli` 0.20.0 and 0.21.0, the same output from both: two sets and an artboard of one document, declared by another, in a dry `sync` and a dry `components` with `--skip-unchanged`; one set taken, and the next run silent; a run that takes from two other documents; a run with no document. The exit code was 0 in each, and the dry runs left the file as it was, byte for byte. On the tests' stand-in for Figma: the same cases, a set with no record and a person's copy.
+
+**Not covered:** the plugin's screen. Its Build pane sends no check, so a set it takes gets no warning.
+
+**Not measured:** Figma itself, the running FigCraft app, and the time the check takes in a large file, where it now looks for Toghen's sets once more.

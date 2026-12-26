@@ -193,7 +193,7 @@ Where nothing matches, the plan is one `SKIP`, `no nodes matched query`.
 | `LIBRARY_KEYS_READ` | `LibraryKeys` | What a library file says of its own keys. Answers `LIBRARY_KEYS` |
 | `SELECTION_CHANGED` | `{ ids, names, count, pageId }` | Selection changed, or answered by `GET_SELECTION`. A change of page raises it too, and `pageId`, the page in view, says so |
 | `COMPONENTS_FINISHED` | `{ removed: string[], moved: string[], notes: string[] }` | Answer to `FINISH_COMPONENTS`: one line for each thing removed, moved or noticed ([The end of a run](#the-end-of-a-run)) |
-| `COMPONENTS_CHECKED` | `{ files: number, strays?: string[], orphans?: string[], undeclared?: string, kept?: string }` | Answer to `CHECK_COMPONENTS` when no file has a problem; otherwise it is an `ERROR` with `problems`. `files` is how many were checked. `strays`, the members outside any set, one breaking line each, and `orphans`, the sets and artboards no file declares (with `prune` only), are present when there are some; unless the check was for a dry run or `allowBreaking`, they are `problems` instead. `undeclared`, without `prune` only, is one note that counts and names the same sets and artboards; absent when there are none. `kept`, with `prune` and `noDocument` only, is one warning that counts and names those left alone because their stamps name a document |
+| `COMPONENTS_CHECKED` | `{ files: number, strays?: string[], orphans?: string[], undeclared?: string, kept?: string, taken?: string[] }` | Answer to `CHECK_COMPONENTS` when no file has a problem; otherwise it is an `ERROR` with `problems`. `files` is how many were checked. `strays`, the members outside any set, one breaking line each, and `orphans`, the sets and artboards no file declares (with `prune` only), are present when there are some; unless the check was for a dry run or `allowBreaking`, they are `problems` instead. `undeclared`, without `prune` only, is one note that counts and names the same sets and artboards; absent when there are none. `kept`, with `prune` and `noDocument` only, is one warning that counts and names those left alone because their stamps name a document. `taken` holds one warning for each other token document that built sets or artboards these files declare, which the run is about to take; absent when there are none, and with `noDocument` |
 | `COMPONENT_RUN` | `{ component: string, report: CompactReport }` | Answer to `RUN_COMPONENT`: the engine's `Report` with each step summarised ([`CompactReport`](#the-report-over-the-socket)). A run the engine stopped arrives as `ERROR` with `problems` |
 | `ERROR` | `{ message, code, commandType, problems? }` | Any command that could not complete. `problems` is present for `COMPONENT_RUN_FAILED`, every reason the engine stopped, and for `INVALID_TEMPLATE` from `KEEP_TEMPLATE`, every problem of the file: one per entry, with the headline in `message` |
 
@@ -879,6 +879,14 @@ To standard output, one JSON array: per file, in the order given, `{ file, compo
 
 The style plan is given the same `--collection` as the variable plan, so its bindings find the variables that plan made. A second name makes a second copy of every base token, and a later component build then finds each name in two collections and stops. After a document is renamed, giving its old collection's name here keeps that collection and takes its variables over; the component build that stops says so.
 
+#### Sets another document built
+
+A set or an artboard that a file of the run declares, and whose stamp names a token document other than the run's, is taken by the run. The check says so before anything is written, dry or real, in one line for each other document, with ten names at most:
+
+`warning: 1 set and 1 artboard are built from the token document "Kit": "Card", "Board"; this run takes them, and they count as built from this run's document from now on. If both documents are built into this file, each run takes them back.`
+
+It changes no exit code, and nothing of what is written. There is none for a set that names no document, nor in a run with no token document, which keeps the record. `--skip-unchanged` does not skip such a set.
+
 #### Removing what has no source
 
 With `--prune` the files given are the whole system for the file the run writes (`prune` of `CHECK_COMPONENTS`).
@@ -962,7 +970,7 @@ In this order, each step printing what it did:
 4. **Variables.** `PLAN_VARIABLE_SYNC`, printed as [a plan](#how-a-plan-is-printed), then `EXECUTE_VARIABLE_SYNC`. A step with a failed operation stops the run, exit code 1.
 5. **Styles.** The same with `PLAN_STYLE_SYNC` and `EXECUTE_STYLE_SYNC`. A dry run sends the plan the variables its variable plan would create, as `pending`.
 6. **Each component file**, one at a time, in the order above, with `RUN_COMPONENT` carrying its text, name and options, and its [report](#how-a-report-is-printed) printed. After a run the engine stopped, the command goes on to the next file, with the exit code set to 1.
-7. **The end of the run.** `FINISH_COMPONENTS`, once: strays removed when `--allow-breaking`, then the restack; a line each for what was removed, moved and noted. The check in step 3 lists the strays as `breaking:` lines, and stops the run without the flag; it prints [the note](#removing-what-has-no-source) of what no file declares too.
+7. **The end of the run.** `FINISH_COMPONENTS`, once: strays removed when `--allow-breaking`, then the restack; a line each for what was removed, moved and noted. The check in step 3 lists the strays as `breaking:` lines, and stops the run without the flag; it prints [the note](#removing-what-has-no-source) of what no file declares too, and [a warning](#sets-another-document-built) for each other document whose sets the run takes.
 8. **What no token has any more**, with `--prune` and `--allow-breaking` when no step failed: `PLAN_STYLE_SYNC` and `PLAN_VARIABLE_SYNC` again, each with `prune: 'remove'` and executed.
 9. **Exit.** The socket is closed with the normal code, and the plugin, which retries, finds the next run by itself. Any other connection to the port, such as a browser tab's, is dropped, so it does not keep the command from ending. The exit code is 0 when every step succeeded and 1 when a check failed, a breaking step was not allowed, Figma refused a step, or the plugin went away.
 

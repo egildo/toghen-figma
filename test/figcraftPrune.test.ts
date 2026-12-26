@@ -223,4 +223,22 @@ describe('--prune for tokens', () => {
     assert.equal(await main(['components', 'loose.component.kdl', '--figcraft', String(fake.port)], io), 0, said);
     assert.match((await sync(BEFORE, note('lead'), '--prune', '--dry-run')).stdout, /breaking: the set "Loose"/);
   });
+
+  it('says which sets another document built, dry and real, with the same exit code, and once', async () => {
+    const other = BEFORE.replace('"Demo"', '"Other"');
+    const card = 'component Card\nFRAME Card layoutMode=VERTICAL\n';
+    const TAKEN =
+      'warning: 1 set is built from the token document "Demo": "Card"; this run takes it, and it counts as built from this run\'s ' +
+      'document from now on. If both documents are built into this file, each run takes it back.\n';
+    assert.equal((await sync(BEFORE, card)).code, 0);
+    assert.ok(!(await sync(BEFORE, card, '--dry-run')).stdout.includes('is built from'));
+    for (const flags of [['--dry-run'], ['--dry-run', '--skip-unchanged'], ['--skip-unchanged']]) {
+      const run = await sync(other, card, ...flags);
+      assert.equal(run.code, 0, run.stderr);
+      assert.equal(run.stdout.split(TAKEN).length, 2, `${flags}: ${run.stdout}`);
+    }
+    const again = await sync(other, card, '--skip-unchanged');
+    assert.match(again.stdout, /Card: unchanged/);
+    assert.ok(!again.stdout.includes('is built from'), again.stdout);
+  });
 });

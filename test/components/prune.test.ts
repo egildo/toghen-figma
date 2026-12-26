@@ -282,4 +282,54 @@ describe('two token documents in one file', () => {
       assert.equal(documentOf(mock, kept), 'Kit', 'nor does it change the record');
     }
   });
+
+  const takes = (what: string, names: string, other: string, [it, counts]: [string, string]): string =>
+    `${what} built from the token document "${other}": ${names}; this run takes ${it}, and ${counts} as built from this run's document from now on. ` +
+    `If both documents are built into this file, each run takes ${it} back.`;
+  const BUILDS = [
+    { fileName: 'gone.component.kdl', text: GONE },
+    { fileName: 'board.artboard.kdl', text: BOARD },
+  ];
+
+  it('a run that takes what others built says so, once for each other document, until it is its own', async () => {
+    const { mock } = await two();
+    load('Third');
+    const said = [
+      takes('1 set is', '"Kept"', 'Kit', ['it', 'it counts']),
+      takes('1 set and 1 artboard are', '"Gone", "Board"', 'Other', ['them', 'they count']),
+    ];
+    for (const options of [{}, { dryRun: false }, { dryRun: false, prune: true, allowBreaking: true }])
+      assert.deepEqual((await check(mock, [KEPT, ...BUILDS], options)).taken, said);
+    // Only what the run declares: the rest is not its to take.
+    assert.deepEqual((await check(mock, [KEPT])).taken, said.slice(0, 1));
+
+    await run(desiredFromText(KEPT.text));
+    assert.equal((await check(mock, [KEPT])).taken, undefined, 'it is its own now');
+    load('Kit');
+    assert.deepEqual((await check(mock, [KEPT])).taken, [takes('1 set is', '"Kept"', 'Third', ['it', 'it counts'])], 'and taken back');
+  });
+
+  it("says nothing with no document, with none recorded, for the same one, or of a person's copy", async () => {
+    const { mock, kept } = await two();
+    load('Other');
+    assert.equal((await check(mock, BUILDS)).taken, undefined, 'the same');
+    assert.equal((await check(mock, [KEPT], { noDocument: true })).taken, undefined, 'none loaded for the run');
+    load(undefined);
+    assert.equal((await check(mock, [KEPT, ...BUILDS])).taken, undefined, 'none loaded');
+
+    load('Third');
+    await run(desiredFromText(KEPT.text));
+    load('Kit');
+    const copy = (mock.node(kept) as Node).clone();
+    page('Page 1').appendChild(copy);
+    await run(desiredFromText(KEPT.text));
+    assert.equal(getStamp(copy)?.document, 'Third');
+    assert.equal((await check(mock, [KEPT])).taken, undefined, 'a copy');
+
+    const fresh = createFigmaMock().withPage('Page 1').install();
+    load(undefined);
+    await run(desiredFromText(KEPT.text));
+    load('Kit');
+    assert.equal((await check(fresh, [KEPT])).taken, undefined, 'none recorded');
+  });
 });

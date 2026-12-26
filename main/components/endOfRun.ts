@@ -107,12 +107,8 @@ export function notePruning(declared: Declared): void {
 /** The token document a set or an artboard frame was built from, where its stamp says it. */
 const builtFrom = (node: SceneNode): string | undefined => stampOn(node)?.document;
 
-/**
- * Toghen's sets and artboard frames on every page that no file declares, loading each page first. A copy is not one.
- * `ours` are the run's to remove: built from its document, or with none recorded. `others` were built from another
- * document, or from any where the run has none.
- */
-async function undeclared(declared: Declared): Promise<Record<'ours' | 'others', Array<Pick<Orphan, 'kind' | 'name' | 'node'>>>> {
+/** Toghen's sets and artboard frames on every page, sets first, loading each page first. A copy is not one. */
+async function boards(): Promise<Array<Pick<Orphan, 'kind' | 'name' | 'node'>>> {
   for (const page of figma.root.children) await page.loadAsync();
   const sets = (await sortNodes(findInEveryPage({ types: ['COMPONENT_SET'], sharedPluginData: stampedAs('component') }).filter(isStamped)))
     .ours as ComponentSetNode[];
@@ -122,12 +118,21 @@ async function undeclared(declared: Declared): Promise<Record<'ours' | 'others',
     const is = stampOn(node)?.is;
     return (node.type === 'COMPONENT_SET' ? is?.component : is?.artboard) ?? node.name;
   };
-  const found = [
-    ...sets.filter((node) => !declared.components.has(nameOf(node))).map((node) => ({ kind: 'set' as const, name: nameOf(node), node })),
-    ...frames
-      .filter((node) => !declared.artboards.has(nameOf(node)))
-      .map((node) => ({ kind: 'artboard' as const, name: nameOf(node), node })),
+  return [
+    ...sets.map((node) => ({ kind: 'set' as const, name: nameOf(node), node })),
+    ...frames.map((node) => ({ kind: 'artboard' as const, name: nameOf(node), node })),
   ];
+}
+
+const isDeclared = (declared: Declared, { kind, name }: Pick<Orphan, 'kind' | 'name'>): boolean =>
+  (kind === 'set' ? declared.components : declared.artboards).has(name);
+
+/**
+ * Those of them that no file declares. `ours` are the run's to remove: built from its document, or with none recorded.
+ * `others` were built from another document, or from any where the run has none.
+ */
+async function undeclared(declared: Declared): Promise<Record<'ours' | 'others', Array<Pick<Orphan, 'kind' | 'name' | 'node'>>>> {
+  const found = (await boards()).filter((one) => !isDeclared(declared, one));
   const isOurs = ({ node }: { node: SceneNode }): boolean => [undefined, declared.document].includes(builtFrom(node));
   return { ours: found.filter(isOurs), others: found.filter((one) => !isOurs(one)) };
 }
@@ -148,7 +153,7 @@ export const orphanLine = (orphan: Orphan): string =>
 /** How many names the note gives before it counts the rest. */
 const NAMED = 10;
 
-/** How many sets and artboards no file declares, and their names, ten at most. */
+/** How many sets and artboards these are, and their names, ten at most. */
 function countAndNames(found: ReadonlyArray<Pick<Orphan, 'kind' | 'name'>>): { count: string; names: string } {
   const counts = flatMap(['set', 'artboard'] as const, (kind) => {
     const count = found.filter((one) => one.kind === kind).length;
@@ -187,6 +192,29 @@ export async function keptLine(declared: Declared): Promise<string | undefined> 
     `${they} built from the token document${documents.length === 1 ? '' : 's'} ${documents.join(', ')}, and this run has no token document, ` +
     `so it cannot tell that ${are} its own; pass --resolver with that document to list or remove ${others.length === 1 ? 'it' : 'them'}.`
   );
+}
+
+/**
+ * One warning for each other document whose sets and artboards the run's files declare, so the run takes them: said by
+ * their stamps, which the run that finishes them writes anew, as `takenFromOthers` does for variables and styles.
+ */
+export async function takenLines(declared: Declared): Promise<string[]> {
+  if (declared.document === undefined) return [];
+  const others = new Map<string, Array<Pick<Orphan, 'kind' | 'name'>>>();
+  for (const { kind, name, node } of await boards()) {
+    const document = builtFrom(node);
+    if (document === undefined || document === declared.document || !isDeclared(declared, { kind, name })) continue;
+    others.set(document, [...(others.get(document) ?? []), { kind, name }]);
+  }
+  return [...others].map(([document, taken]) => {
+    const { count, names } = countAndNames(taken);
+    const [them, they] = taken.length === 1 ? ['it', 'it counts'] : ['them', 'they count'];
+    return (
+      `${count} built from the token document "${document}": ${names}; ` +
+      `this run takes ${them}, and ${they} as built from this run's document from now on. ` +
+      `If both documents are built into this file, each run takes ${them} back.`
+    );
+  });
 }
 
 // ---------------------------------------------------------------------------

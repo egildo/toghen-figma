@@ -9,6 +9,7 @@ import {
   notePruning,
   orphanLine,
   strayLine,
+  takenLines,
   undeclaredNote,
 } from '../components/endOfRun.js';
 import { checkComponents, runComponentFile } from '../components/file.js';
@@ -71,7 +72,9 @@ export async function CHECK_COMPONENTS(payload: CheckComponentsCommand['payload'
     kept = await keptLine(declared);
     if (orphans.length > 0 && !payload.dryRun && !payload.allowBreaking) problems.push(...orphans);
   } else if (problems.length === 0 && payload.files.length > 0) undeclared = await undeclaredNote(declared);
-  if (problems.length === 0)
+  if (problems.length === 0) {
+    // What another document built and this run is about to take: said before anything is written, as a sync's plan says it.
+    const taken = await takenLines(declared);
     return postToUi({
       type: 'COMPONENTS_CHECKED',
       payload: {
@@ -80,8 +83,10 @@ export async function CHECK_COMPONENTS(payload: CheckComponentsCommand['payload'
         ...(orphans.length > 0 ? { orphans } : {}),
         ...(undeclared !== undefined ? { undeclared } : {}),
         ...(kept !== undefined ? { kept } : {}),
+        ...(taken.length > 0 ? { taken } : {}),
       },
     });
+  }
   postToUi({
     type: 'ERROR',
     payload: {
