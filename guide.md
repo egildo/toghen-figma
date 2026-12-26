@@ -550,7 +550,7 @@ TEXT Label characters=(property)Label textStyle="{type.label}" {
 }
 ```
 
-A text with no style takes the fields themselves, each token bound on the whole text: `fontFamily`, `fontStyle`, `fontWeight`, `fontSize`, `lineHeight`, `letterSpacing`, `paragraphSpacing`, `paragraphIndent`, with `textCase` and the rest as plain values. A unitless line height or an `em` letter spacing cannot be bound, since Figma binds those in pixels, and is written as its value with a line in the report. Write one or the other: a style, or the fields.
+A text with no style takes the fields themselves, each token bound on the whole text: `fontFamily`, `fontStyle`, `fontWeight`, `fontSize`, `lineHeight`, `letterSpacing`, `paragraphSpacing`, `paragraphIndent`, with `textCase` and the rest as plain values. A unitless line height or an `em` letter spacing cannot be bound, since Figma binds those in pixels, and is written as its value with a line in the report. On a layer inside a pinned mode it is the value of that mode, and the line names it; pin another mode by hand and the value stays until the file says so. Write one or the other: a style, or the fields.
 
 ### Checking a file
 
@@ -987,7 +987,7 @@ What differs from Figma:
 
   Delete the page and the next run starts over as a first run: it adopts what is there by name. So does undoing the first run's last step, *Toghen stamps*, which made the page.
 - **A font weight is bound where the family has its face.** A typography whose weight refers to a token follows that token's variable in FigCraft, shown under FigCraft's own name for the weight, such as `Semi Bold`. With no face of that weight, or with a `fontStyle` member, the style's face is written and not bound. FigCraft binds weights from 0.19.0, so a live run needs that version of the app too.
-- **A translucent colour follows its token whole.** In Figma a colour's alpha on a fill or a stroke is written as the paint's opacity and stays at the defaults. FigCraft paints a bound colour with its alpha, in each mode, so the run writes no opacity on the paint and has nothing to report.
+- **A translucent colour follows its token whole.** In Figma a colour's alpha on a fill or a stroke is written as the paint's opacity, the one of the modes the file pins around the layer; in another mode it stays as written. FigCraft paints a bound colour with its alpha, in each mode, so the run writes no opacity on the paint and has nothing to report.
 
   An opacity you set there by hand is kept and noted, like any other change. The one a version up to 0.1.22 left there, the colour's alpha a second time, is taken off by the next run; so is one of your own that happens to be the same.
 - **A collection's name is taken once.** Where the file uses a library whose collection has the same name, `sync` and `variables` stop before writing, a dry run included. Name the library with `--library` to write the variables there, or sync under another collection name: the UI kit FigCraft comes with cannot be named.

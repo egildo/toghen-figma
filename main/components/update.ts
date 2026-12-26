@@ -177,7 +177,7 @@ export async function applyUpdate(setId: string, steps: Step[], desired: Desired
   // Last: what Figma reports once every step is in, or once one has failed.
   const stamp = async (): Promise<void> => {
     removeTracks(regrid, true);
-    await stampReceipts(written);
+    await stampReceipts(written, resolved);
     stampSet(set, spec, foreign);
   };
   await orStampWhatItWrote(async () => {
@@ -635,7 +635,7 @@ export async function applyArtboardUpdate(frameId: string, steps: Step[], desire
   };
   const stamp = (): Promise<void> => {
     removeTracks(regrid, true);
-    return stampReceipts(written);
+    return stampReceipts(written, resolved);
   };
   await orStampWhatItWrote(async () => {
     for (const step of steps) {

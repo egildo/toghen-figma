@@ -11,7 +11,7 @@
  * write, a dry run included.
  */
 
-import { bare, constrained, keyName, parseCombination, placed, renameAxis, slotKey } from '../shared/components/diff.js';
+import { bare, constrained, keyName, placed, renameAxis, slotKey } from '../shared/components/diff.js';
 import { FIELDS } from '../shared/components/fields.js';
 import type {
   ComponentRef,
@@ -42,6 +42,7 @@ import {
 } from '../main/components/apply.js';
 import { effectsOf, gradientPaint, layoutGridOf, literalBlur, plannedValueLines, withAlias } from '../main/components/fieldWriter.js';
 import { definitionsOf, stampReceipts, type Written } from '../main/components/receipt.js';
+import { modesAt, variantOf } from '../main/components/modesAt.js';
 import { preferredOf, type Resolved } from '../main/components/resolve.js';
 import { membersOf, stampedTree } from '../main/components/snapshot.js';
 import { isOwn, stampOn, strip, updateStamp, type Identity } from '../main/components/stamp.js';
@@ -213,10 +214,11 @@ const ROUNDED = ['width', 'height', 'x', 'y', 'rotation', 'lineHeight', 'letterS
 function unsettled(
   layer: Layer,
   parent: Layer | undefined,
-  resolved: Resolved,
+  given: Resolved,
   properties: readonly Property[],
   modes: Modes | undefined,
 ): Array<[field: string, why: string]> {
+  const resolved = given.at(layer);
   const out: Array<[string, string]> = [];
   const said = (of: Layer, field: string): unknown => (of.fields[field] as { value?: unknown } | undefined)?.value;
   const again = 'so every run would write it again';
@@ -243,7 +245,7 @@ function unsettled(
     if (v.kind === 'token')
       out.push([
         field,
-        `${field} follows {${v.path}}, written as ${value}${unit === 'PERCENT' ? '%' : ''}, ${rounds}; give the token a value that needs no more`,
+        `${field} follows {${v.path}}, written as ${value}${unit === 'PERCENT' ? '%' : ''}${resolved.modes && ` in ${resolved.modes}`}, ${rounds}; give the token a value that needs no more`,
       ]);
     else {
       const size = field === 'width' || field === 'height';
@@ -351,41 +353,6 @@ function unsettled(
   if (layer.fields.maxLines && layer.fields.maxHeight && said(layer, 'maxHeight') !== null)
     out.push(['maxLines', `it has maxLines and maxHeight, and FigCraft keeps one of the two, ${changed}; drop one`]);
   return out;
-}
-
-/** The variant an instance layer shows, or its component where that is no set; undefined while the file has none. */
-function variantOf(layer: Layer, resolved: Resolved, properties: readonly Property[]): ComponentNode | undefined {
-  try {
-    const usual = componentOf({ resolved, spec: { properties } }, layer);
-    const set = (layer.fields.set as SetField | undefined) ?? {};
-    const name = (parseCombination(usual.name) ?? []).map(([axis, value]) => `${axis}=${set[axis]?.value ?? value}`).join(', ');
-    const variants = usual.parent?.type === 'COMPONENT_SET' ? (usual.parent.children as ComponentNode[]) : [];
-    return variants.find((variant) => variant.name === name) ?? usual;
-  } catch (_notHereYet) {
-    return undefined;
-  }
-}
-
-/**
- * The modes a layer stands in, given those around it: an instance takes its component's pins, and its own win. `slot`:
- * those a layer in that slot of it stands in, where what holds the slot may pin its own. Undefined is not known.
- */
-function modesAt(
-  layer: Layer,
-  around: Modes | undefined,
-  resolved: Resolved,
-  properties: readonly Property[],
-  slot?: string,
-): Modes | undefined {
-  const pins = [around];
-  const main = layer.kind === 'INSTANCE' ? variantOf(layer, resolved, properties) : undefined;
-  if (layer.kind === 'INSTANCE') pins.push(main && resolved.pinsOf(main));
-  pins.push((layer.fields.modes as Modes | undefined) ?? {});
-  const holders: Array<Modes | undefined> = [];
-  let node: BaseNode | null | undefined = slot === undefined || !main ? undefined : slotNodesOf(main).find(({ name }) => name === slot);
-  for (; node && node.type !== 'COMPONENT'; node = node.parent) holders.unshift(resolved.pinsOf(node as SceneNode));
-  pins.push(...holders);
-  return pins.includes(undefined) ? undefined : Object.assign({}, ...pins);
 }
 
 /** Why a run cannot be built in FigCraft: each field, kind or property it would need that is not built here yet. */
@@ -523,7 +490,7 @@ function gridFor(grid: LayoutGrid): Record<string, unknown> {
  */
 function fieldCommands(
   batch: Batch,
-  build: Build,
+  run: Build,
   ref: Ref,
   layer: Layer,
   root: boolean,
@@ -531,6 +498,7 @@ function fieldCommands(
   held?: SceneNode,
   kept: readonly string[] = [],
 ): void {
+  const build = { ...run, resolved: run.resolved.at(layer) };
   const f = layer.fields;
   const has = (name: string): boolean => name in f && (!only || only.has(name));
   const set = (props: Record<string, unknown>): void => void batch.add('node.set', { ids: [ref], props });

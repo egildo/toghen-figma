@@ -11,7 +11,7 @@
  */
 
 import { hashOf } from '../../shared/components/diff.js';
-import type { ComponentRef } from '../../shared/components/model.js';
+import type { ComponentRef, Layer } from '../../shared/components/model.js';
 import type { Desired } from '../../shared/components/steps.js';
 import { VERSION } from '../../shared/version.js';
 import { aliasesIn } from '../utils/figmaTokenAdapter.js';
@@ -48,8 +48,10 @@ export async function fingerprintOf(desired: Desired, resolved: Resolved, page: 
       if (target) await reach(target);
     }
   };
-  const token = async (path: string, field: string): Promise<void> => {
-    const key = `${field} ${path}`;
+  const token = async (path: string, field: string, layer?: Layer): Promise<void> => {
+    // A layer in pinned modes has values of its own for what is written in place.
+    const here = layer ? resolved.at(layer) : resolved;
+    const key = `${field} ${path}${here.modes && ` in ${here.modes}`}`;
     if (key in tokens) return;
     const variable = attempt(() => resolved.variable(path));
     if (variable) await reach(variable);
@@ -62,9 +64,9 @@ export async function fingerprintOf(desired: Desired, resolved: Resolved, page: 
     tokens[key] = {
       variable: variable?.id ?? null,
       style: style ? style.id : null,
-      value: resolved.valueOf(path) ?? null,
-      composite: resolved.composite(path) ?? null,
-      text: resolved.textValue(field, path) ?? null,
+      value: here.valueOf(path) ?? null,
+      composite: here.composite(path) ?? null,
+      text: here.textValue(field, path) ?? null,
       stack: attempt(() => resolved.stack(path)) ?? null,
     };
   };
@@ -82,14 +84,14 @@ export async function fingerprintOf(desired: Desired, resolved: Resolved, page: 
   };
 
   // Every token and component a field names, wherever in the field's value it sits.
-  const visit = async (field: string, value: unknown): Promise<void> => {
+  const visit = async (field: string, value: unknown, layer: Layer): Promise<void> => {
     if (Array.isArray(value)) {
-      for (const item of value) await visit(field, item);
+      for (const item of value) await visit(field, item, layer);
       return;
     }
     if (typeof value !== 'object' || value === null) return;
     const v = value as { kind?: string; path?: string; key?: string; value?: unknown };
-    if (v.kind === 'token' && typeof v.path === 'string') return token(v.path, field);
+    if (v.kind === 'token' && typeof v.path === 'string') return token(v.path, field, layer);
     if (field === 'component' && v.kind === 'plain' && typeof v.value === 'string') return component({ name: v.value });
     if (field === 'component' && v.kind === 'key' && typeof v.key === 'string') return component({ key: v.key });
     if (field === 'modes' && v.kind === undefined) {
@@ -99,10 +101,10 @@ export async function fingerprintOf(desired: Desired, resolved: Resolved, page: 
       }
       return;
     }
-    for (const inner of Object.values(value)) await visit(field, inner);
+    for (const inner of Object.values(value)) await visit(field, inner, layer);
   };
-  const walk = async (layer: Desired['members'][number]['tree']): Promise<void> => {
-    for (const [field, value] of Object.entries(layer.fields)) await visit(field, value);
+  const walk = async (layer: Layer): Promise<void> => {
+    for (const [field, value] of Object.entries(layer.fields)) await visit(field, value, layer);
     for (const child of layer.children) await walk(child);
   };
   for (const member of desired.members) await walk(member.tree);

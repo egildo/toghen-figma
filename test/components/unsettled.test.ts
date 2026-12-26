@@ -16,6 +16,10 @@ import { sendFiles } from './support.js';
 
 /** The tokens a field takes as values: a line height of 4/3, one of 1.1 (which is not 110 in floating point), a place. */
 const resolved = {
+  at() {
+    return this;
+  },
+  modes: '',
   textValue: (_field: string, path: string) =>
     path === 'space.md' ? undefined : { value: { unit: 'PERCENT', value: path === 'odd' ? 133.33333 : 1.1 * 100 }, context: 'rest' },
   valueOf: (path: string) => ({ value: path === 'odd' ? 10.125 : 10, context: 'rest' }),

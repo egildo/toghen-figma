@@ -41,7 +41,7 @@ import {
 } from '@toghen/lib';
 import type { TokenTypeConversionMap } from '../../shared/tokenTypeMap.js';
 import { flatMap } from './lists.js';
-import { foldsOf, foldTokens, unfoldedFor, type ComponentFold, type PartReached } from './folds.js';
+import { foldsOf, foldTokens, unfoldedFor, type ComponentFold, type Folds, type PartReached } from './folds.js';
 import { figmaContexts, pathsInAnyMode, readToken, referrersOf, resolveSumModes, type MultiModeResolution } from './resolverModes.js';
 import { linkVariableName, tokenPathToVariableName } from './tokenPath.js';
 import { assignPurposes, scopesIn, type Declared } from './purpose.js';
@@ -149,6 +149,8 @@ export interface Sum {
   elsewhere(cell: SumCell, collection: string, mode: string): string;
   /** How each component's parts are laid out: which axes folded, and why the others did not. */
   layouts: ComponentFold[];
+  /** Which part each mode of a folded axis shows in place of a rest (`Folds.parts`). */
+  parts: Folds['parts'];
   /** What the variables have to say apart from a token's refusal: of their purposes, and of a computed value a context changes. */
   warnings: string[];
 }
@@ -433,6 +435,7 @@ function sumOf(resolver: Resolver, baseName: string, conversionMap: TokenTypeCon
     },
     elsewhere,
     layouts: folds.components,
+    parts: folds.parts,
     warnings,
   };
 }

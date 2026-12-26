@@ -16,7 +16,7 @@ import type { Desired, Report, RunOptions, Step } from '../../shared/components/
 import { applyCreateArtboard, applyCreateSet, meets, shownDefault, type Applied, type AppliedArtboard } from './apply.js';
 import { noteTouched, pageOf } from './endOfRun.js';
 import { ComponentRunError } from './errors.js';
-import { expectedOf, type Wiring } from './receipt.js';
+import { alphaMovedOf, expectedOf, type Wiring } from './receipt.js';
 import { bindAlpha, plannedValueLines } from './fieldWriter.js';
 import { preferredOf, resolve, type Resolved } from './resolve.js';
 import { copiesFinder, keepsNoStamp, outermost, stampOn, updateStamp } from './stamp.js';
@@ -154,6 +154,7 @@ async function withStrips(steps: Step[]): Promise<void> {
 /** What the diff compares each layer's receipt with: the receipt the file's value would leave. */
 const receiptsOf = (resolved: Resolved, wiring: Wiring, options: RunOptions): Receipts => ({
   expected: (layer) => expectedOf(layer, resolved, wiring),
+  alphaMoved: (layer, existing) => alphaMovedOf(layer, existing, resolved),
   component: (ref) => resolved.componentSource(ref),
   preferred: (value) => {
     const node = resolved.preferred(value);

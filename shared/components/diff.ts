@@ -54,6 +54,11 @@ export interface LayerSnapshot {
   layout?: { mode: string; rows: number; columns: number };
   /** Fields that lost their binding with their variable, which the sync removed: not drift, and written (`orphanedOf`). */
   orphaned?: string[];
+  /**
+   * Of each paint list Toghen wrote, a bound paint's opacity, and the alpha recorded with it (`BoundVariable.alpha`);
+   * nothing for any other paint. Absent where a bound colour brings its alpha.
+   */
+  opacities?: Record<string, Array<{ now: number; left?: number } | undefined>>;
 }
 
 export interface MemberSnapshot {
@@ -153,6 +158,8 @@ export function hashOf(value: unknown): string {
 /** What the diff is told about receipts: the receipt the file's value would leave on a layer (`expectedOf`), and whether drift is overwritten. */
 export interface Receipts {
   expected(layer: Layer): Record<string, string>;
+  /** The paint lists Toghen wrote with an alpha of other modes than the layer stands in now, as it left them (`alphaMovedOf`). */
+  alphaMoved?(layer: Layer, existing: LayerSnapshot): string[];
   overwriteDrift?: boolean;
   /** What the locator answered for a component the file names: its name, the key it imports (or would), and the declared library it came from. */
   component?(ref: ComponentRef): { name: string; key?: string; library?: string };
@@ -438,12 +445,14 @@ function diffMember(
   const patch = (layer: Layer, existing: LayerSnapshot | undefined, nodeId: string, name: string): void => {
     const declared = fieldNames(layer);
     const expected = existing && receipts ? receipts.expected(layer) : {};
+    const alphaMoved = (existing && receipts?.alphaMoved?.(layer, existing)) ?? [];
     const fields: string[] = [];
     const restamp: string[] = [];
     const kept: string[] = [];
     for (const field of declared) {
       const held = existing?.receipt[field];
       if (!held) fields.push(field);
+      else if (alphaMoved.includes(field) && [held, expected[field]].includes(existing.reported[field])) fields.push(field);
       else if (existing.reported[field] !== held && existing.reported[field] === expected[field]) restamp.push(field);
       else if (existing.orphaned?.includes(field)) fields.push(field);
       else if (existing.reported[field] !== held) {

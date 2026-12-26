@@ -2872,3 +2872,37 @@ Token files with no `--name` take the name of their common folder. Two systems t
 **Not covered,** as ruled: resolver documents of one name, or with none, and two systems given one name on purpose.
 
 **Not measured:** Figma itself, and the running FigCraft app. The stop comes before either is reached.
+
+## Ruled and built: a written value is the one of the modes the layer stands in (26 December 2026)
+
+**Status:** built, not released. Answer 6 of the six questions of 26 December 2026. It is the rest of the *Next step* in the entry *Built: the field writer* (22 October 2026), and closes the line *A value written in place of a binding* of the entry *a limit is read in the modes the layer stands in*.
+
+What a target cannot bind is written as the token's value. That value was always the one at the declared defaults. In a frame pinned to `theme=dark` the bound fields were dark, and the written ones light.
+
+**Now** the value is the token's in the modes the layer stands in, and the report names them: `"y" of "Card/Dot": the token is written as its value in theme=dark density=compact; it will not follow the token until the next run`.
+
+- **What it covers.** In both targets: `x`, `y`, `cornerSmoothing`, `dashPattern`, `listSpacing`, `maxLines`, a line height or letter spacing not in pixels, a gradient's positions, angle and written colours, the parts of a shadow that lead to no variable, and a layout grid's colour. In Figma alone, a colour's alpha as the paint's opacity.
+- **The modes** are those of the entry on limits, by the same function: the layer's own `modes`, then those around it, a folded part axis, an instance's component and variant, and a slot. Only the modes of the document's modifiers and folded axes count.
+- **The value** is the document's for those contexts together, so a token that two modifiers define takes both. For a folded axis it is the part's.
+- **A layer in no mode is written as before,** with the same line and the same fingerprint.
+- **A value refused only there** stops the run before anything is written, and its line ends with the modes: `…, in theme=dark`. A pinned mode the document no longer has stops it too, where the token depends on that modifier. FigCraft's two decimals are read in the modes too.
+- **A library's component, in FigCraft,** brings the collections it is pinned to with it as it is copied in. The run went on with the list of collections from before, so the first run could not name the pin and only the second could. It now lists them again after the copy. Measured with both versions: right from the first run, and nothing in the second.
+- **Where the modes are not known,** the defaults are used as before and the line says so. That is, in a dry run, an instance of a component the run would make or copy in; and in Figma, one of a library's component pinned in the library's own collection.
+- **A set already built is corrected by its next run.** Its receipts hold what was written, so they no longer agree with the file. Its fingerprint changes where a layer stands in a mode, so `--skip-unchanged` reads it once.
+- **The alpha in Figma, with ruling 8a of 24 October 2026 kept.** No receipt holds a bound paint's opacity, so nothing would have corrected one written at the defaults. The run now writes it again only where the opacity is still what Toghen left. The stamp records the alpha beside the bound variable where it is not the default's. With no record, Toghen left the default's. Any other opacity is a person's: no drift, no note, and no write.
+  - A person who set, on a set built before, exactly the default's alpha by hand cannot be told from Toghen, and is corrected once.
+  - An alpha a design system changes later still does not reach a layer in no mode, as since 8a.
+
+**Breaks:** nothing a file says. The next run writes such values again on layers in pinned modes.
+
+**Measured** headless, on random layers in pinned frames, instances, variants, slots and a folded axis, each value read from the saved file and compared with one computed apart: 252 layers with `figcraft-cli` 0.20.0 and 252 with 0.21.0, each set built by this version and built by 0.3.2 and then run once by this one. 1,834 and 1,804 values, none wrong. After 0.3.2 alone 353 of 917 and 370 of 902 were wrong. Half of the corrections were with `--skip-unchanged`. The next run planned no step and left the document as it was. 126 more layers in no mode, with 0.20.0: this version changed none that 0.3.2 had written.
+
+On the tests' stand-in for Figma: the same cases, the alpha corrected once and then left, an opacity set by hand kept before and after, and the modes changed in the file. Resolving a document of 3,000 tokens for two contexts together took under 50 ms, once per pair.
+
+**Not covered:**
+
+- **The Apply pane** still writes at the declared defaults, and its plan says so. The layer is a person's, and its pins are not in a file.
+- **A mode a person pins** on the page, on a set or on an instance is not read.
+- **An instance of a component that the same dry run would change** is read with the pins the component has now.
+
+**Not measured:** Figma itself, and the running FigCraft app.

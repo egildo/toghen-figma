@@ -1921,7 +1921,7 @@ interface Stamp {
   is: Identity;                      // what the object is
   id?: string;                       // the Figma id of the object it was written on; absent on a stamp written before it was recorded
   receipt: Record<string, string>;   // field Toghen owns → hash of what Figma reported right after the write
-  bound?: Record<string, { id: string; name: string }[]>; // a layer's field Toghen bound → the variables it was bound to when written; absent on a stamp written before it was recorded
+  bound?: Record<string, { id: string; name: string; alpha?: number }[]>; // a layer's field Toghen bound → the variables it was bound to when written; absent on a stamp written before it was recorded. `alpha`, in Figma: the opacity Toghen wrote beside a colour, where the layer's modes make it another than the default's
   placed?: { x: number; y: number }; // a set or an artboard's frame: where Toghen last put it
   fingerprint?: string;              // a set or an artboard's frame: what the last real run that finished it would write, hashed (`fingerprintOf`)
   document?: string;                 // a set or an artboard's frame: the token document of the last run with one that finished it, by the name token paths start with (`documentNameOf`)
@@ -2166,7 +2166,7 @@ function reportField(node: SceneNode, field: string): unknown;   // what the rec
 
 type FieldWrite =
   | { how: 'bound'; variable: Variable }   // the token's variable, bound by the table's `bind`
-  | { how: 'value'; context: string }      // a token on a field, or part of one, Figma cannot bind: its value at the defaults, named by mode
+  | { how: 'value'; context: string }      // a token on a field, or part of one, Figma cannot bind: its value in the modes the layer stands in, and their names
   | { how: 'style' }                       // a style made from the token (textStyle, effectStyle)
   | { how: 'plain' };                      // a literal, or #null
 ```
@@ -2174,14 +2174,14 @@ type FieldWrite =
 - **Bound.** A `field` binding is `setBoundVariable(bind.field, variable)`; a `paint` binding is `setBoundVariableForPaint` on each solid paint, given the colour the variable resolves to; a `text` binding is `setRangeBoundVariable(0, characters.length, bind.field, variable)`, after the characters. The variable is `Resolved.variable(path)`, of the type the table names.
 - **A line height or letter spacing.** Bound when its token is in pixels; written as its value (PERCENT, from a unitless line height or an `em` letter spacing, or AUTO) otherwise: `Resolved.textValue(field, path)` gives that value, from the core, and is undefined for a token in pixels. A `(literal)` is pixels.
 - **A font stack.** A `fontFamily` token whose value is a stack binds its variable, which holds the first family; the report says so once per run, field and layer: `"fontFamily" of "<component>/<address>": {<path>} is a font stack, and its variable holds the first family, "<family>"; "<rest>" is not used`.
-- **Written as a value.** The token's value is the core's at the declared defaults: `Resolved.valueOf(path)` gives it in Figma's representation with the defaults' mode name, from the loaded document only.
+- **Written as a value.** The token's value is the core's in the modes the layer stands in: `Resolved.at(layer).valueOf(path)` gives it in Figma's representation, from the loaded document only. `Resolved.at(layer).modes` names those modes as `theme=dark density=compact`, the document's modifiers in their order, then the folded axes. At the declared defaults it is empty, and the value carries the defaults' mode name. `at(layer)` answers for `composite` and `textValue` too; without it all three answer at the defaults.
 
-  `resolve()` asks for it for every token on a field without `bind`, and for every colour on a paint; a token that needs a value with no document loaded, one the document does not have, one whose type is not in the field's `types`, or one whose value Figma cannot take there, is a problem with its line.
+  `resolve()` asks for it for every token on a field without `bind`, and for every colour on a paint; a token that needs a value with no document loaded, one the document does not have, one whose type is not in the field's `types`, or one whose value Figma cannot take there, is a problem with its line. One that is a problem in the layer's modes alone ends with them, `…, in theme=dark`; a mode the document does not have reads `the loaded design system has no theme=<mode>`.
 
   A colour's alpha below 1 is written as the paint's `opacity`. A `strokeStyle` gives `valueOf` its dash array, `number[]` in pixels, for `dashPattern`.
-- **The report.** Each value written adds one line to the run's warnings, once per run, field and layer, and a dry run's warnings carry the same line for each field its steps would write as a value (`plannedValueLines`): `"<field>" of "<component>/<address>": <what> is written as its value in "<mode>"; it will not follow the token until the next run`.
+- **The report.** Each value written adds one line to the run's warnings, once per run, field and layer, and a dry run's warnings carry the same line for each field its steps would write as a value (`plannedValueLines`): `"<field>" of "<component>/<address>": <what> is written as its value in "<mode>"; it will not follow the token until the next run`. In pinned modes `in "<mode>"` reads `in theme=dark density=compact`. Where the modes are not known, as inside an instance of a component a dry run would make, it reads `in "<mode>", since the modes of what holds it are not known here`.
 - **Apply and the conventions.** `writeToken(node, field, path, resolved)` makes the layer (`applyLayer`) and the run around one call to `writeField`; `resolvedFor(variable, atDefaults?)` is the `Resolved` it reads, holding one token's variable and its value at the defaults. Apply's operations and a convention's `BIND_VARIABLE` on a `field` binding write through it. Neither writes a receipt.
-- **Composite tokens.** `Resolved.composite(path)` answers for a `gradient` token on a paint and a `shadow` or `dimension` token on `effects`, from the core at the declared defaults: the Figma objects (`paint` or `effects`, made by style sync's adapters), the token each bound part follows (`bound`, by `<index>.<field>`), the parts written as values in the file's words (`written`), and the defaults' mode name.
+- **Composite tokens.** `Resolved.composite(path)` answers for a `gradient` token on a paint and a `shadow` or `dimension` token on `effects`, from the core, at the declared defaults or, through `at(layer)`, in the layer's modes: the Figma objects (`paint` or `effects`, made by style sync's adapters), the token each bound part follows (`bound`, by `<index>.<field>`), the parts written as values in the file's words (`written`), and the name of the mode.
 
   A member that is a reference (`referencesOf`, through a reference that is the whole value) to a token with a variable is bound; any other is written.
 
@@ -2347,7 +2347,7 @@ Every name is looked up and none falls back: a name that matches nothing stops t
 | a token on `fontFamily`, `fontStyle`, `characters`, a `TEXT` property's value or default | the same, and a `STRING` variable |
 | a token on `visible`, a `BOOLEAN` property's value or default | the same, and a `BOOLEAN` variable |
 | a token on `fontWeight`, `fontSize`, `paragraphSpacing`, `paragraphIndent` | the same, and a `FLOAT` variable |
-| a token on `lineHeight` or `letterSpacing` | the core says its unit: in pixels, a `FLOAT` variable as above; otherwise its value at the declared defaults. Either way the resolver document must be loaded |
+| a token on `lineHeight` or `letterSpacing` | the core says its unit: in pixels, a `FLOAT` variable as above; otherwise its value in the modes the layer stands in. Either way the resolver document must be loaded |
 | a `textStyle` token | the text style with the same name, in the same way |
 | an `effectStyle` token | the effect style with the same name, in the same way |
 | `component=<Name>` | the one `COMPONENT` or `COMPONENT_SET` of that name in the file, ignoring members of sets; a set resolves to its default variant |
@@ -2492,6 +2492,7 @@ The set is never deleted and rebuilt: that would change its key and break every 
 | a field in a layer's receipt | Figma reports something else, and what the file's value would report | agreement: nothing written or noted, the receipt taken again (`restamp`) |
 | | Figma reports something else, and a variable the stamp's `bound` lists for it is gone, or its id names a variable of another name | its binding went with the variable, which the sync removed: written, not drift (`orphanedOf`). A stamp written before `bound` was recorded has none, so such a field stays drift until `overwriteDrift` |
 | | in FigCraft, Figma's paints differ from the receipt only by an opacity beside a bound colour, equal within a byte to the colour's own alpha at the default | Toghen wrote it up to 0.1.22: taken back, written, not drift (`alphaTwiceOf`). The same opacity set by hand cannot be told from it; any other is drift |
+| | in Figma, nothing else, and each bound paint's opacity is the one Toghen left (the stamp's `alpha`, or the default's alpha with none) where the layer's modes now give another | written (`alphaMovedOf`). Any other opacity is a person's: kept, not noted |
 | | an instance's component is gone, and the field is its `component`, named or taken from a property, or a `set <Property>` Figma reports another value of | they went with the component: written, not drift. One that takes its component from a property is swapped to that property's default |
 | | Figma reports something else | drift, edited by hand since Toghen wrote it: kept, and noted (`LEAVE`, `drift`) until someone settles it; with `overwriteDrift` the file's value is written over it, said as an `OVERWRITE` warning |
 | | the file's value would report something else | the file moved: written |

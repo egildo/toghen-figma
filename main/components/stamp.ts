@@ -62,6 +62,11 @@ export interface Identity {
 export interface BoundVariable {
   id: string;
   name: string;
+  /**
+   * In Figma, the alpha Toghen wrote as the paint's opacity beside a colour, where the modes the layer stands in make it
+   * another than the default's: what `alphaMovedOf` knows its own writing by. It is no part of the receipt.
+   */
+  alpha?: number;
 }
 
 /** What Toghen keeps on an object it wrote. */

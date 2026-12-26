@@ -207,7 +207,11 @@ export function placeInCells({ regrid }: Build, node: SceneNode, { row, column, 
   if (columnSpan !== 1) child.gridColumnSpan = columnSpan;
 }
 
-export function componentOf(build: Build, value: Value | undefined, address: string): ComponentNode {
+export function componentOf(
+  build: { resolved: Pick<Resolved, 'component'>; spec: { properties: readonly Property[] } },
+  value: Value | undefined,
+  address: string,
+): ComponentNode {
   if (value?.kind === 'plain' && typeof value.value === 'string') return build.resolved.component({ name: value.value });
   if (value?.kind === 'key') return build.resolved.component({ key: value.key });
   if (value?.kind === 'property') {
@@ -872,7 +876,7 @@ export async function applyCreateSet(step: Extract<Step, { kind: 'CREATE_SET' }>
     editProperties(set, component);
     // Last: what Figma reports once the members are in the set and its properties are settled.
     stampSet(set, component);
-    await stampReceipts(written);
+    await stampReceipts(written, resolved);
 
     return { setId: set.id, created: members.map((member) => member.name), warnings };
   });
@@ -902,7 +906,7 @@ export async function applyCreateArtboard(step: Extract<Step, { kind: 'CREATE_AR
     stampNew(build, made, member.tree, { artboard: member.name });
     await applyFields(build, made, member.tree, true);
     await buildChildren(build, made, member.tree);
-    await stampReceipts(build.written);
+    await stampReceipts(build.written, resolved);
     return made;
   });
 
